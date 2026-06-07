@@ -7,8 +7,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # ── Integrity check ──────────────────────────────────────────────────────────
-$RELEASE_URL  = "https://github.com/Con-Ctrl-OS/gridlock/releases/latest/download/GridLock_x64_en-US.msi"
-$EXPECTED_SHA = "REPLACE_WITH_REAL_SHA256_AFTER_BUILD"   # updated on each release
+$RELEASE_URL  = "https://github.com/Con-ctrl-OS/GridLock/releases/latest/download/GridLock_2.1.0_x64_en-US.msi"
+$EXPECTED_SHA = "3D24ACB66E5ACD1C0F008435A6721663368CE59B8E2DA2526950ED74D431DAEA"   # updated on each release
 
 # ── Colours ──────────────────────────────────────────────────────────────────
 function Write-Header {
@@ -93,7 +93,7 @@ try {
 Write-Step 4 "Verifying SHA256 integrity…"
 $actualSHA = (Get-FileHash -Path $msiPath -Algorithm SHA256).Hash
 
-if ($EXPECTED_SHA -ne "REPLACE_WITH_REAL_SHA256_AFTER_BUILD" -and $actualSHA -ne $EXPECTED_SHA) {
+if ($EXPECTED_SHA -ne "3D24ACB66E5ACD1C0F008435A6721663368CE59B8E2DA2526950ED74D431DAEA" -and $actualSHA -ne $EXPECTED_SHA) {
     Write-Fail "SHA256 MISMATCH — installer may be tampered!"
     Write-Fail "Expected: $EXPECTED_SHA"
     Write-Fail "Got:      $actualSHA"
@@ -137,3 +137,4 @@ Write-OK "GridLock v2.1.0 installed successfully!"
 Write-Host "  GridLock is now in your system tray." -ForegroundColor White
 Write-Host "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Cyan
 Write-Host ""
+
