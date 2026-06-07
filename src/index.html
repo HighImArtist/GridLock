@@ -59,7 +59,17 @@
     border-bottom: 0.5px solid var(--border);
     display: flex; align-items: center;
     padding: 0 16px; gap: 8px; z-index: 1000;
+    cursor: default;
+    -webkit-app-region: no-drag;
   }
+  .titlebar-drag{
+    position:absolute;left:80px;right:220px;top:0;bottom:0;
+    -webkit-app-region: drag;
+    app-region: drag;
+    cursor: grab;
+  }
+  .dot{ -webkit-app-region: no-drag; }
+  .titlebar-right{ -webkit-app-region: no-drag; }
   .titlebar-dots{display:flex;gap:6px;}
   .dot{width:12px;height:12px;border-radius:50%;cursor:pointer;}
   .dot.close{background:#ff5f57;}
@@ -496,10 +506,11 @@
 <!-- TITLEBAR -->
 <div class="titlebar">
   <div class="titlebar-dots">
-    <div class="dot close"></div>
-    <div class="dot min"></div>
-    <div class="dot max"></div>
+    <div class="dot close" onclick="winClose()" title="Close"></div>
+    <div class="dot min" onclick="winMinimize()" title="Minimize"></div>
+    <div class="dot max" onclick="winMaximize()" title="Maximize"></div>
   </div>
+  <div class="titlebar-drag" data-tauri-drag-region></div>
   <div class="titlebar-title">GridLock — v2.1.0</div>
   <div class="titlebar-right">
     <div class="cpu-bar" id="cpu-display">CPU 23% · RAM 48%</div>
@@ -1471,6 +1482,27 @@
 // GRIDLOCK v2.1.0 — Full Runtime
 // Tauri invoke bridges replace fake stubs
 // ============================================================
+
+// ── Window Controls ───────────────────────────────────────
+async function winClose() {
+  if (isTauri) {
+    const { appWindow } = await import('https://cdn.skypack.dev/@tauri-apps/api/window');
+    appWindow.hide();
+  }
+}
+async function winMinimize() {
+  if (isTauri) {
+    const { appWindow } = await import('https://cdn.skypack.dev/@tauri-apps/api/window');
+    appWindow.minimize();
+  }
+}
+async function winMaximize() {
+  if (isTauri) {
+    const { appWindow } = await import('https://cdn.skypack.dev/@tauri-apps/api/window');
+    const maximized = await appWindow.isMaximized();
+    maximized ? appWindow.unmaximize() : appWindow.maximize();
+  }
+}
 
 // ── State ──────────────────────────────────────────────────
 let vpnConnected = false;
