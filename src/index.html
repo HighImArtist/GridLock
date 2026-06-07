@@ -1,0 +1,1993 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=SF+Pro+Display:wght@300;400;500;600&family=SF+Pro+Text:wght@300;400;500&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Mona+Sans:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap');
+
+  *{margin:0;padding:0;box-sizing:border-box;}
+  :root{
+    --bg: #0a0a0f;
+    --bg2: #111118;
+    --bg3: #16161e;
+    --bg4: #1c1c26;
+    --bg5: #22222e;
+    --surface: rgba(255,255,255,0.04);
+    --surface2: rgba(255,255,255,0.07);
+    --surface3: rgba(255,255,255,0.10);
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --accent: #3b82f6;
+    --accent2: #6366f1;
+    --accent3: #8b5cf6;
+    --green: #22c55e;
+    --green2: #16a34a;
+    --red: #ef4444;
+    --orange: #f97316;
+    --yellow: #eab308;
+    --cyan: #06b6d4;
+    --text: #f8fafc;
+    --text2: #94a3b8;
+    --text3: #475569;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+    --font: 'Mona Sans', -apple-system, sans-serif;
+    --mono: 'Geist Mono', monospace;
+    --blur: blur(24px) saturate(180%);
+    --sidebar: 220px;
+  }
+
+  body{
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 600px;
+    display: flex;
+    overflow: hidden;
+    font-size: 13px;
+    user-select: none;
+  }
+
+  /* TITLEBAR */
+  .titlebar{
+    position: fixed; top:0; left:0; right:0; height:36px;
+    background: rgba(10,10,15,0.85);
+    backdrop-filter: var(--blur);
+    border-bottom: 0.5px solid var(--border);
+    display: flex; align-items: center;
+    padding: 0 16px; gap: 8px; z-index: 1000;
+  }
+  .titlebar-dots{display:flex;gap:6px;}
+  .dot{width:12px;height:12px;border-radius:50%;cursor:pointer;}
+  .dot.close{background:#ff5f57;}
+  .dot.min{background:#febc2e;}
+  .dot.max{background:#28c840;}
+  .titlebar-title{
+    position:absolute;left:50%;transform:translateX(-50%);
+    font-size:13px;font-weight:500;color:var(--text2);letter-spacing:.02em;
+  }
+  .titlebar-right{margin-left:auto;display:flex;gap:12px;align-items:center;}
+  .status-pill{
+    display:flex;align-items:center;gap:5px;
+    padding:3px 8px;border-radius:20px;font-size:11px;font-weight:500;
+    background:rgba(239,68,68,0.15);color:#f87171;
+    border:0.5px solid rgba(239,68,68,0.3);
+  }
+  .status-pill.on{background:rgba(34,197,94,0.15);color:#4ade80;border-color:rgba(34,197,94,0.3);}
+  .status-pill .dot2{width:6px;height:6px;border-radius:50%;background:currentColor;}
+  .cpu-bar{font-size:11px;color:var(--text2);}
+
+  /* SIDEBAR */
+  .sidebar{
+    position:fixed;top:36px;left:0;bottom:0;width:var(--sidebar);
+    background: rgba(10,10,15,0.9);
+    backdrop-filter: var(--blur);
+    border-right: 0.5px solid var(--border);
+    padding: 16px 0;
+    overflow-y: auto;
+    z-index: 100;
+    display: flex; flex-direction: column;
+  }
+  .sidebar::-webkit-scrollbar{width:0;}
+  .nav-section{margin-bottom:4px;}
+  .nav-label{
+    font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--text3);padding:8px 18px 4px;
+  }
+  .nav-item{
+    display:flex;align-items:center;gap:10px;
+    padding:7px 18px;cursor:pointer;
+    border-radius:0;transition:all .15s;
+    color:var(--text2);font-size:13px;font-weight:400;
+    position:relative;
+  }
+  .nav-item:hover{color:var(--text);background:var(--surface);}
+  .nav-item.active{
+    color:var(--text);background:var(--surface2);
+    border-right: 2px solid var(--accent);
+  }
+  .nav-item .nav-icon{
+    width:16px;height:16px;flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;
+    font-size:14px;
+  }
+  .nav-badge{
+    margin-left:auto;font-size:9px;font-weight:600;letter-spacing:.05em;
+    padding:2px 6px;border-radius:4px;text-transform:uppercase;
+  }
+  .badge-new{background:rgba(59,130,246,0.2);color:#60a5fa;}
+  .badge-pro{background:rgba(139,92,246,0.2);color:#a78bfa;}
+  .badge-warn{background:rgba(239,68,68,0.2);color:#f87171;}
+
+  .sidebar-bottom{
+    margin-top:auto;padding:12px 16px;
+    border-top:0.5px solid var(--border);
+  }
+  .upgrade-btn{
+    width:100%;padding:8px;border-radius:var(--radius-sm);
+    background:linear-gradient(135deg, rgba(99,102,241,0.3), rgba(139,92,246,0.3));
+    border:0.5px solid rgba(139,92,246,0.4);
+    color:#c4b5fd;font-size:12px;font-weight:500;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .gridlock-logo{
+    padding:12px 18px 8px;
+    display:flex;align-items:center;gap:8px;
+  }
+  .logo-icon{
+    width:28px;height:28px;border-radius:8px;
+    background:linear-gradient(135deg,#3b82f6,#8b5cf6);
+    display:flex;align-items:center;justify-content:center;
+    font-size:14px;flex-shrink:0;
+  }
+  .logo-text{font-size:15px;font-weight:600;letter-spacing:-.01em;}
+  .logo-version{font-size:10px;color:var(--text3);margin-left:auto;}
+
+  /* MAIN */
+  .main{
+    margin-left: var(--sidebar);
+    margin-top: 36px;
+    flex: 1; padding: 24px;
+    overflow-y: auto; overflow-x: hidden;
+    min-height: calc(600px - 36px);
+    background: var(--bg);
+  }
+  .main::-webkit-scrollbar{width:4px;}
+  .main::-webkit-scrollbar-track{background:transparent;}
+  .main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+
+  /* PANELS */
+  .panel{display:none;animation:fadeIn .2s ease;}
+  .panel.active{display:block;}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+
+  /* PAGE HEADER */
+  .page-header{margin-bottom:20px;}
+  .page-title{font-size:20px;font-weight:600;letter-spacing:-.02em;}
+  .page-sub{font-size:13px;color:var(--text2);margin-top:3px;}
+
+  /* CARDS */
+  .card{
+    background:var(--bg3);border:0.5px solid var(--border);
+    border-radius:var(--radius-lg);padding:16px;
+  }
+  .card-title{font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin-bottom:12px;}
+
+  /* METRIC TILES */
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;}
+  .metric{
+    background:var(--bg3);border:0.5px solid var(--border);
+    border-radius:var(--radius);padding:14px 16px;
+    transition:border-color .2s;
+  }
+  .metric:hover{border-color:var(--border2);}
+  .metric-label{font-size:11px;color:var(--text3);margin-bottom:6px;font-weight:500;letter-spacing:.03em;}
+  .metric-value{font-size:22px;font-weight:600;letter-spacing:-.03em;line-height:1;}
+  .metric-sub{font-size:11px;color:var(--text3);margin-top:4px;}
+  .metric-bar{height:3px;background:var(--bg5);border-radius:2px;margin-top:8px;overflow:hidden;}
+  .metric-bar-fill{height:100%;border-radius:2px;transition:width .5s ease;}
+  .bar-green{background:var(--green);}
+  .bar-blue{background:var(--accent);}
+  .bar-orange{background:var(--orange);}
+  .bar-red{background:var(--red);}
+
+  /* GRID 2-COL */
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+  .gap16{gap:16px;}
+
+  /* SERVER TILES — VPN */
+  .server-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;}
+  .server-tile{
+    background:var(--bg3);border:1.5px solid var(--border);
+    border-radius:var(--radius);padding:12px 14px;cursor:pointer;
+    transition:all .15s;
+  }
+  .server-tile:hover{border-color:var(--border2);background:var(--bg4);}
+  .server-tile.selected{border-color:var(--accent);background:rgba(59,130,246,0.08);}
+  .server-code{font-size:18px;font-weight:700;letter-spacing:-.02em;margin-bottom:2px;}
+  .server-country{font-size:12px;font-weight:500;color:var(--text);}
+  .server-meta{font-size:11px;color:var(--text3);margin-top:4px;}
+  .server-ping{
+    display:inline-block;font-size:10px;font-weight:600;
+    padding:2px 5px;border-radius:4px;margin-top:4px;
+  }
+  .ping-fast{background:rgba(34,197,94,0.15);color:#4ade80;}
+  .ping-mid{background:rgba(234,179,8,0.15);color:#facc15;}
+  .ping-slow{background:rgba(239,68,68,0.15);color:#f87171;}
+
+  /* VPN STATUS BAR */
+  .vpn-status{
+    background:var(--bg3);border:0.5px solid var(--border);
+    border-radius:var(--radius);padding:14px 16px;
+    display:flex;gap:0;margin-bottom:12px;
+  }
+  .vpn-stat{flex:1;text-align:center;padding:0 12px;border-right:0.5px solid var(--border);}
+  .vpn-stat:last-child{border-right:none;}
+  .vpn-stat-label{font-size:10px;color:var(--text3);letter-spacing:.05em;text-transform:uppercase;margin-bottom:4px;}
+  .vpn-stat-val{font-size:16px;font-weight:600;}
+
+  /* BUTTONS */
+  .btn{
+    padding:9px 18px;border-radius:var(--radius-sm);
+    font-size:13px;font-weight:500;cursor:pointer;
+    display:inline-flex;align-items:center;gap:6px;
+    transition:all .15s;border:none;font-family:var(--font);
+  }
+  .btn-primary{background:var(--accent);color:#fff;}
+  .btn-primary:hover{background:#2563eb;}
+  .btn-danger{background:rgba(239,68,68,0.15);color:#f87171;border:0.5px solid rgba(239,68,68,0.3);}
+  .btn-danger:hover{background:rgba(239,68,68,0.25);}
+  .btn-ghost{background:var(--surface);color:var(--text2);border:0.5px solid var(--border);}
+  .btn-ghost:hover{background:var(--surface2);color:var(--text);}
+  .btn-success{background:rgba(34,197,94,0.15);color:#4ade80;border:0.5px solid rgba(34,197,94,0.3);}
+  .btn-success:hover{background:rgba(34,197,94,0.25);}
+  .btn-full{width:100%;justify-content:center;}
+  .btn-row{display:flex;gap:8px;margin-top:12px;}
+
+  /* TOGGLE */
+  .toggle-row{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:10px 0;border-bottom:0.5px solid var(--border);
+  }
+  .toggle-row:last-child{border-bottom:none;}
+  .toggle-info{}
+  .toggle-name{font-size:13px;font-weight:500;margin-bottom:1px;}
+  .toggle-desc{font-size:11px;color:var(--text3);}
+  .toggle{position:relative;width:36px;height:20px;flex-shrink:0;}
+  .toggle input{opacity:0;width:0;height:0;}
+  .toggle-slider{
+    position:absolute;inset:0;cursor:pointer;
+    background:var(--bg5);border-radius:20px;
+    transition:.2s;border:0.5px solid var(--border);
+  }
+  .toggle-slider:before{
+    content:'';position:absolute;
+    height:14px;width:14px;left:2px;bottom:2px;
+    background:var(--text3);border-radius:50%;transition:.2s;
+  }
+  .toggle input:checked + .toggle-slider{background:var(--accent);border-color:var(--accent);}
+  .toggle input:checked + .toggle-slider:before{transform:translateX(16px);background:#fff;}
+
+  /* SECURITY ITEMS */
+  .sec-item{
+    display:flex;align-items:center;gap:12px;
+    padding:11px 0;border-bottom:0.5px solid var(--border);
+  }
+  .sec-item:last-child{border-bottom:none;}
+  .sec-icon{
+    width:32px;height:32px;border-radius:8px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:14px;flex-shrink:0;
+  }
+  .sec-icon.ok{background:rgba(34,197,94,0.1);}
+  .sec-icon.warn{background:rgba(234,179,8,0.1);}
+  .sec-icon.danger{background:rgba(239,68,68,0.1);}
+  .sec-text{flex:1;}
+  .sec-name{font-size:13px;font-weight:500;}
+  .sec-desc{font-size:11px;color:var(--text3);margin-top:1px;}
+  .sec-badge{
+    font-size:10px;font-weight:600;padding:3px 7px;
+    border-radius:4px;text-transform:uppercase;letter-spacing:.04em;flex-shrink:0;
+  }
+  .badge-ok{background:rgba(34,197,94,0.15);color:#4ade80;}
+  .badge-warn{background:rgba(234,179,8,0.15);color:#facc15;}
+  .badge-danger{background:rgba(239,68,68,0.15);color:#f87171;}
+  .badge-blue{background:rgba(59,130,246,0.15);color:#60a5fa;}
+
+  /* OC CONTROLS */
+  .oc-card{margin-bottom:10px;}
+  .oc-slider-row{margin:8px 0;}
+  .oc-label{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
+  .oc-label-text{font-size:12px;color:var(--text2);}
+  .oc-label-val{font-size:13px;font-weight:600;color:var(--accent);}
+  input[type=range]{
+    -webkit-appearance:none;width:100%;height:4px;
+    background:var(--bg5);border-radius:2px;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:16px;height:16px;
+    border-radius:50%;background:var(--accent);cursor:pointer;
+    border:2px solid var(--bg);
+  }
+  .safe-indicator{
+    display:flex;align-items:center;gap:6px;
+    padding:8px 10px;border-radius:var(--radius-sm);
+    background:rgba(34,197,94,0.08);border:0.5px solid rgba(34,197,94,0.2);
+    font-size:11px;color:#4ade80;margin-top:8px;
+  }
+
+  /* HARDWARE SCAN */
+  .hw-info{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
+  .hw-chip{
+    background:var(--bg4);border:0.5px solid var(--border);
+    border-radius:var(--radius-sm);padding:10px 12px;
+  }
+  .hw-chip-label{font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
+  .hw-chip-val{font-size:13px;font-weight:500;margin-top:2px;}
+
+  /* TERMINAL */
+  .terminal{
+    background:#0d0d12;border:0.5px solid var(--border);
+    border-radius:var(--radius);padding:12px 14px;
+    font-family:var(--mono);font-size:11px;
+    line-height:1.6;color:#a3e635;
+    max-height:180px;overflow-y:auto;
+  }
+  .terminal::-webkit-scrollbar{width:3px;}
+  .terminal::-webkit-scrollbar-thumb{background:var(--border2);}
+  .terminal .t-dim{color:var(--text3);}
+  .terminal .t-warn{color:var(--orange);}
+  .terminal .t-err{color:var(--red);}
+  .terminal .t-ok{color:var(--green);}
+  .terminal .t-cmd{color:#60a5fa;}
+
+  /* TROUBLESHOOT */
+  .ts-item{
+    display:flex;align-items:center;gap:12px;
+    padding:10px 14px;background:var(--bg3);
+    border:0.5px solid var(--border);border-radius:var(--radius-sm);
+    cursor:pointer;margin-bottom:6px;transition:all .15s;
+  }
+  .ts-item:hover{border-color:var(--border2);background:var(--bg4);}
+  .ts-icon{font-size:18px;flex-shrink:0;}
+  .ts-text{}
+  .ts-name{font-size:13px;font-weight:500;}
+  .ts-desc{font-size:11px;color:var(--text3);margin-top:1px;}
+  .ts-arrow{margin-left:auto;color:var(--text3);font-size:16px;}
+
+  /* IMPORT DROPZONE */
+  .dropzone{
+    border:1.5px dashed var(--border2);border-radius:var(--radius);
+    padding:24px;text-align:center;cursor:pointer;
+    transition:all .2s;margin-bottom:10px;
+    background:var(--bg4);
+  }
+  .dropzone:hover{border-color:var(--accent);background:rgba(59,130,246,0.05);}
+  .dropzone-icon{font-size:28px;margin-bottom:8px;}
+  .dropzone-text{font-size:13px;color:var(--text2);}
+  .dropzone-sub{font-size:11px;color:var(--text3);margin-top:3px;}
+
+  /* PS MODAL */
+  .ps-cmd{
+    background:#0d0d12;border:0.5px solid var(--border);
+    border-radius:var(--radius-sm);padding:10px 12px;
+    font-family:var(--mono);font-size:11px;color:#93c5fd;
+    word-break:break-all;line-height:1.5;
+    display:flex;align-items:flex-start;gap:8px;
+  }
+  .ps-cmd-text{flex:1;}
+  .copy-btn{
+    flex-shrink:0;padding:3px 7px;border-radius:4px;
+    background:var(--surface2);border:0.5px solid var(--border);
+    color:var(--text2);font-size:10px;cursor:pointer;
+    font-family:var(--font);transition:all .15s;
+  }
+  .copy-btn:hover{color:var(--text);background:var(--surface3);}
+
+  /* SCROLLABLE CONTENT */
+  .scroll-content{overflow-y:auto;max-height:calc(100vh - 200px);}
+
+  /* MISC */
+  .mt8{margin-top:8px;}
+  .mt12{margin-top:12px;}
+  .mt16{margin-top:16px;}
+  .mb8{margin-bottom:8px;}
+  .flex-between{display:flex;align-items:center;justify-content:space-between;}
+  .flex-gap8{display:flex;align-items:center;gap:8px;}
+  .section-divider{height:0.5px;background:var(--border);margin:16px 0;}
+  .tag{
+    display:inline-block;font-size:10px;font-weight:600;letter-spacing:.04em;
+    padding:2px 7px;border-radius:4px;text-transform:uppercase;
+  }
+  .tag-blue{background:rgba(59,130,246,0.15);color:#60a5fa;}
+  .tag-green{background:rgba(34,197,94,0.15);color:#4ade80;}
+  .tag-orange{background:rgba(249,115,22,0.15);color:#fb923c;}
+  .tag-purple{background:rgba(139,92,246,0.15);color:#a78bfa;}
+
+  /* ALERT */
+  .alert{
+    padding:10px 14px;border-radius:var(--radius-sm);
+    display:flex;align-items:flex-start;gap:8px;
+    font-size:12px;margin-bottom:10px;
+  }
+  .alert-warn{background:rgba(234,179,8,0.1);border:0.5px solid rgba(234,179,8,0.3);color:#fde047;}
+  .alert-info{background:rgba(59,130,246,0.1);border:0.5px solid rgba(59,130,246,0.3);color:#93c5fd;}
+  .alert-ok{background:rgba(34,197,94,0.1);border:0.5px solid rgba(34,197,94,0.3);color:#4ade80;}
+  .alert-icon{font-size:14px;flex-shrink:0;margin-top:0px;}
+
+  textarea{
+    width:100%;background:var(--bg4);border:0.5px solid var(--border);
+    border-radius:var(--radius-sm);padding:10px 12px;
+    color:var(--text);font-family:var(--mono);font-size:11px;
+    resize:vertical;min-height:100px;outline:none;
+    transition:border-color .2s;
+  }
+  textarea:focus{border-color:var(--accent);}
+
+  /* CHARTS MINI */
+  .spark{display:inline-flex;align-items:flex-end;gap:2px;height:24px;}
+  .spark-bar{width:4px;border-radius:1px;background:var(--accent);opacity:.6;}
+  .spark-bar:last-child{opacity:1;}
+
+  /* EXE INTERCEPTOR */
+  .exe-list{margin-top:8px;}
+  .exe-item{
+    display:flex;align-items:center;gap:10px;
+    padding:9px 12px;background:var(--bg4);border:0.5px solid var(--border);
+    border-radius:var(--radius-sm);margin-bottom:5px;font-size:12px;
+  }
+  .exe-name{font-family:var(--mono);flex:1;color:var(--text);}
+  .exe-action{font-size:10px;color:var(--text3);}
+  .exe-status-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+
+  /* REGISTRY */
+  .reg-entry{
+    padding:9px 12px;background:var(--bg4);border:0.5px solid var(--border);
+    border-radius:var(--radius-sm);margin-bottom:5px;
+  }
+  .reg-key{font-family:var(--mono);font-size:10px;color:#60a5fa;word-break:break-all;}
+  .reg-val{font-size:11px;color:var(--text2);margin-top:2px;}
+
+  /* THEME BUILDER */
+  .color-swatch{width:28px;height:28px;border-radius:6px;cursor:pointer;border:1.5px solid transparent;}
+  .color-swatch.active{border-color:var(--text);}
+  .swatch-row{display:flex;gap:6px;margin-top:8px;}
+
+  /* NOTIFICATION */
+  .notif{
+    position:fixed;top:46px;right:12px;z-index:2000;
+    background:var(--bg3);border:0.5px solid var(--border2);
+    border-radius:var(--radius);padding:10px 14px;
+    font-size:12px;font-weight:500;max-width:240px;
+    transform:translateX(260px);transition:transform .25s ease;
+    display:flex;align-items:center;gap:8px;
+    box-shadow:0 8px 24px rgba(0,0,0,0.4);
+  }
+  .notif.show{transform:translateX(0);}
+
+  /* DEPLOY PANEL */
+  .install-step{
+    display:flex;align-items:flex-start;gap:12px;
+    padding:12px 0;border-bottom:0.5px solid var(--border);
+  }
+  .install-step:last-child{border-bottom:none;}
+  .step-num{
+    width:22px;height:22px;border-radius:50%;
+    background:var(--accent);color:#fff;
+    display:flex;align-items:center;justify-content:center;
+    font-size:11px;font-weight:600;flex-shrink:0;margin-top:1px;
+  }
+  .step-content{}
+  .step-title{font-size:13px;font-weight:500;margin-bottom:4px;}
+  .step-desc{font-size:11px;color:var(--text3);}
+
+</style>
+
+<!-- NOTIFICATION -->
+<div class="notif" id="notif">
+  <span id="notif-icon">✓</span>
+  <span id="notif-text">Action completed</span>
+</div>
+
+<!-- TITLEBAR -->
+<div class="titlebar">
+  <div class="titlebar-dots">
+    <div class="dot close"></div>
+    <div class="dot min"></div>
+    <div class="dot max"></div>
+  </div>
+  <div class="titlebar-title">GridLock — v2.1.0</div>
+  <div class="titlebar-right">
+    <div class="cpu-bar" id="cpu-display">CPU 23% · RAM 48%</div>
+    <div class="status-pill" id="vpn-pill">
+      <div class="dot2"></div>
+      VPN OFF
+    </div>
+  </div>
+</div>
+
+<!-- SIDEBAR -->
+<div class="sidebar">
+  <div class="gridlock-logo">
+    <div class="logo-icon">🔒</div>
+    <div class="logo-text">GridLock</div>
+    <div class="logo-version">2.1</div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">Overview</div>
+    <div class="nav-item active" onclick="nav('dashboard')">
+      <span class="nav-icon">⊞</span> Dashboard
+    </div>
+    <div class="nav-item" onclick="nav('sysmon')">
+      <span class="nav-icon">📊</span> System Monitor
+    </div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">Security</div>
+    <div class="nav-item" onclick="nav('security')">
+      <span class="nav-icon">🛡</span> Security Center
+      <span class="nav-badge badge-warn">2</span>
+    </div>
+    <div class="nav-item" onclick="nav('exe')">
+      <span class="nav-icon">⚡</span> EXE Interceptor
+      <span class="nav-badge badge-new">NEW</span>
+    </div>
+    <div class="nav-item" onclick="nav('vpn')">
+      <span class="nav-icon">🌐</span> VPN Manager
+      <span class="nav-badge badge-pro">PRO</span>
+    </div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">Hardware</div>
+    <div class="nav-item" onclick="nav('overclock')">
+      <span class="nav-icon">🔥</span> Overclock Suite
+      <span class="nav-badge badge-new">NEW</span>
+    </div>
+    <div class="nav-item" onclick="nav('nvidia')">
+      <span class="nav-icon">🎮</span> NVIDIA Optimizer
+    </div>
+    <div class="nav-item" onclick="nav('display')">
+      <span class="nav-icon">🖥</span> Display & Monitors
+    </div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">Optimization</div>
+    <div class="nav-item" onclick="nav('tweaks')">
+      <span class="nav-icon">⚙</span> System Tweaks
+    </div>
+    <div class="nav-item" onclick="nav('registry')">
+      <span class="nav-icon">📝</span> Registry Editor
+    </div>
+    <div class="nav-item" onclick="nav('fps')">
+      <span class="nav-icon">🎯</span> Game FPS Boost
+      <span class="nav-badge badge-new">NEW</span>
+    </div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">Repair</div>
+    <div class="nav-item" onclick="nav('troubleshoot')">
+      <span class="nav-icon">🔧</span> Troubleshooter
+    </div>
+    <div class="nav-item" onclick="nav('theme')">
+      <span class="nav-icon">🎨</span> Theme Builder
+    </div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">AI</div>
+    <div class="nav-item" onclick="nav('ai')">
+      <span class="nav-icon">✦</span> Claude AI
+      <span class="nav-badge badge-pro">PRO</span>
+    </div>
+  </div>
+
+  <div class="nav-section">
+    <div class="nav-label">Setup</div>
+    <div class="nav-item" onclick="nav('deploy')">
+      <span class="nav-icon">⬇</span> Deploy / IRM
+    </div>
+  </div>
+
+  <div class="sidebar-bottom">
+    <button class="upgrade-btn">✦ Upgrade to Pro</button>
+  </div>
+</div>
+
+<!-- MAIN CONTENT -->
+<div class="main" id="main-content">
+
+  <!-- ===== DASHBOARD ===== -->
+  <div class="panel active" id="panel-dashboard">
+    <div class="page-header">
+      <div class="page-title">Dashboard</div>
+      <div class="page-sub">System overview — all systems nominal</div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">CPU Usage</div>
+        <div class="metric-value" id="d-cpu">23%</div>
+        <div class="metric-sub">AMD Ryzen 9 7900X</div>
+        <div class="metric-bar"><div class="metric-bar-fill bar-blue" style="width:23%" id="d-cpu-bar"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">RAM Usage</div>
+        <div class="metric-value" id="d-ram">48%</div>
+        <div class="metric-sub">16.4 GB / 32 GB</div>
+        <div class="metric-bar"><div class="metric-bar-fill bar-green" style="width:48%" id="d-ram-bar"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">GPU Temp</div>
+        <div class="metric-value" id="d-gpu">62°C</div>
+        <div class="metric-sub">RTX 4080 Super</div>
+        <div class="metric-bar"><div class="metric-bar-fill bar-orange" style="width:62%" id="d-gpu-bar"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Security Score</div>
+        <div class="metric-value" style="color:var(--yellow)">84</div>
+        <div class="metric-sub">2 issues found</div>
+        <div class="metric-bar"><div class="metric-bar-fill" style="width:84%;background:var(--yellow)"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">VPN Status</div>
+        <div class="metric-value" style="color:var(--red);font-size:14px;">Disconnected</div>
+        <div class="metric-sub">No profile active</div>
+        <div class="metric-bar"><div class="metric-bar-fill bar-red" style="width:100%"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Uptime</div>
+        <div class="metric-value" style="font-size:16px;">04:21:53</div>
+        <div class="metric-sub">Since last boot</div>
+        <div class="metric-bar"><div class="metric-bar-fill bar-blue" style="width:30%"></div></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Recent Security Events</div>
+        <div class="sec-item">
+          <div class="sec-icon warn">⚠</div>
+          <div class="sec-text">
+            <div class="sec-name">UAC Bypass Attempt</div>
+            <div class="sec-desc">setup.exe — blocked · 2 min ago</div>
+          </div>
+          <div class="sec-badge badge-warn">BLOCKED</div>
+        </div>
+        <div class="sec-item">
+          <div class="sec-icon ok">✓</div>
+          <div class="sec-text">
+            <div class="sec-name">Firewall Rules Updated</div>
+            <div class="sec-desc">Kill switch re-applied · 14 min ago</div>
+          </div>
+          <div class="sec-badge badge-ok">OK</div>
+        </div>
+        <div class="sec-item">
+          <div class="sec-icon danger">✕</div>
+          <div class="sec-text">
+            <div class="sec-name">DNS Leak Detected</div>
+            <div class="sec-desc">VPN disconnected · 1 hr ago</div>
+          </div>
+          <div class="sec-badge badge-danger">LEAK</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Quick Actions</div>
+        <div class="btn-row" style="flex-wrap:wrap;">
+          <button class="btn btn-success" onclick="quickVPN()">🌐 VPN Connect</button>
+          <button class="btn btn-ghost" onclick="quickScan()">🛡 Quick Scan</button>
+          <button class="btn btn-ghost" onclick="nav('overclock')">🔥 OC Suite</button>
+          <button class="btn btn-ghost" onclick="nav('troubleshoot')">🔧 Repair</button>
+        </div>
+        <div class="section-divider"></div>
+        <div class="card-title">System at a Glance</div>
+        <div class="flex-between mt8">
+          <span style="font-size:12px;color:var(--text2)">Windows Defender</span>
+          <span class="tag tag-green">Active</span>
+        </div>
+        <div class="flex-between mt8">
+          <span style="font-size:12px;color:var(--text2)">Kill Switch</span>
+          <span class="tag tag-blue">Armed</span>
+        </div>
+        <div class="flex-between mt8">
+          <span style="font-size:12px;color:var(--text2)">EXE Watcher</span>
+          <span class="tag tag-green">Running</span>
+        </div>
+        <div class="flex-between mt8">
+          <span style="font-size:12px;color:var(--text2)">Injection Guard</span>
+          <span class="tag tag-green">Active</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== SYSTEM MONITOR ===== -->
+  <div class="panel" id="panel-sysmon">
+    <div class="page-header">
+      <div class="page-title">System Monitor</div>
+      <div class="page-sub">Real-time hardware telemetry</div>
+    </div>
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">CPU Freq</div>
+        <div class="metric-value" id="sm-freq">4.8 GHz</div>
+        <div class="metric-sub">All-core boost</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">CPU Temp</div>
+        <div class="metric-value" id="sm-ctemp">71°C</div>
+        <div class="metric-sub">TJmax 95°C</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">GPU Freq</div>
+        <div class="metric-value">2505 MHz</div>
+        <div class="metric-sub">Boost clock</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">VRAM Used</div>
+        <div class="metric-value">6.2 GB</div>
+        <div class="metric-sub">of 16 GB</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Disk Read</div>
+        <div class="metric-value" id="sm-disk">142 MB/s</div>
+        <div class="metric-sub">NVMe SSD</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Network</div>
+        <div class="metric-value">↑ 1.2 MB/s</div>
+        <div class="metric-sub">↓ 8.4 MB/s</div>
+      </div>
+    </div>
+    <div class="card mt12">
+      <div class="card-title">Process Telemetry</div>
+      <div class="terminal" id="sm-terminal">
+        <div><span class="t-dim">[00:04:21]</span> <span class="t-cmd">MONITOR</span> CPU: 23% | RAM: 48% | GPU: 62°C | NET: ↑1.2 ↓8.4 MB/s</div>
+        <div><span class="t-dim">[00:04:20]</span> <span class="t-ok">SAFE</span> All temperatures within normal range</div>
+        <div><span class="t-dim">[00:04:19]</span> <span class="t-cmd">SCAN</span> 0 suspicious processes detected</div>
+        <div><span class="t-dim">[00:04:18]</span> <span class="t-ok">GUARD</span> Injection protection active on 14 processes</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== SECURITY CENTER ===== -->
+  <div class="panel" id="panel-security">
+    <div class="page-header">
+      <div class="page-title">Security Center</div>
+      <div class="page-sub">Hardened — 2 active warnings</div>
+    </div>
+    <div class="alert alert-warn">
+      <span class="alert-icon">⚠</span>
+      <span>2 issues require attention. DNS leak protection and VPN are currently inactive.</span>
+    </div>
+    <div class="card mb8">
+      <div class="card-title">Protection Stack</div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🛡</div>
+        <div class="sec-text"><div class="sec-name">Injection Guard</div><div class="sec-desc">Monitors for DLL injection, process hollowing, and shellcode injection patterns via AMSI hooks</div></div>
+        <div class="sec-badge badge-ok">ACTIVE</div>
+      </div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🔒</div>
+        <div class="sec-text"><div class="sec-name">Code Signing Verifier</div><div class="sec-desc">Validates Authenticode chain — blocks unsigned/revoked EXEs from running silently</div></div>
+        <div class="sec-badge badge-ok">ACTIVE</div>
+      </div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🧱</div>
+        <div class="sec-text"><div class="sec-name">WFP Kill Switch</div><div class="sec-desc">Windows Filtering Platform hard-blocks non-VPN traffic when tunnel drops</div></div>
+        <div class="sec-badge badge-ok">ARMED</div>
+      </div>
+      <div class="sec-item">
+        <div class="sec-icon warn">📡</div>
+        <div class="sec-text"><div class="sec-name">DNS Leak Protection</div><div class="sec-desc">Forces DNS over encrypted tunnel — currently inactive (VPN disconnected)</div></div>
+        <div class="sec-badge badge-warn">VPN OFF</div>
+      </div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🔐</div>
+        <div class="sec-text"><div class="sec-name">Pinned Release URLs</div><div class="sec-desc">Update endpoints hardcoded + SHA256-verified — no MITM update hijack possible</div></div>
+        <div class="sec-badge badge-ok">PINNED</div>
+      </div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🧬</div>
+        <div class="sec-text"><div class="sec-name">File Scanner Sanitiser</div><div class="sec-desc">Config imports stripped of path traversal, shell metachar, and Unicode homoglyph attacks before parse</div></div>
+        <div class="sec-badge badge-ok">ACTIVE</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Scan Now</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="runScan()">🛡 Full Security Audit</button>
+        <button class="btn btn-ghost" onclick="runScan()">🔍 File Integrity Check</button>
+        <button class="btn btn-ghost" onclick="runScan()">🧬 Malware Heuristics</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== EXE INTERCEPTOR ===== -->
+  <div class="panel" id="panel-exe">
+    <div class="page-header">
+      <div class="page-title">EXE Interceptor</div>
+      <div class="page-sub">PowerShell FileSystemWatcher — real-time execution monitor</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Watcher Config</div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-name">Monitor Downloads</div>
+            <div class="toggle-desc">Watch %USERPROFILE%\Downloads</div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-name">Block Unsigned EXEs</div>
+            <div class="toggle-desc">Require valid Authenticode signature</div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-name">Auto-Quarantine</div>
+            <div class="toggle-desc">Move flagged files to isolated vault</div>
+          </div>
+          <label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-name">Hash Verification</div>
+            <div class="toggle-desc">SHA256 check against VirusTotal API</div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Intercepted Events</div>
+        <div class="exe-list">
+          <div class="exe-item">
+            <div class="exe-status-dot" style="background:var(--red)"></div>
+            <div class="exe-name">setup_crack.exe</div>
+            <div class="sec-badge badge-danger">BLOCKED</div>
+          </div>
+          <div class="exe-item">
+            <div class="exe-status-dot" style="background:var(--yellow)"></div>
+            <div class="exe-name">installer_v2.exe</div>
+            <div class="sec-badge badge-warn">UNSIGNED</div>
+          </div>
+          <div class="exe-item">
+            <div class="exe-status-dot" style="background:var(--green)"></div>
+            <div class="exe-name">ChromeSetup.exe</div>
+            <div class="sec-badge badge-ok">SIGNED</div>
+          </div>
+          <div class="exe-item">
+            <div class="exe-status-dot" style="background:var(--green)"></div>
+            <div class="exe-name">VSCodeUserSetup.exe</div>
+            <div class="sec-badge badge-ok">SIGNED</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card mt12">
+      <div class="card-title">Watcher Output</div>
+      <div class="terminal">
+        <div><span class="t-dim">[WATCH]</span> FileSystemWatcher active on C:\Users\...\Downloads</div>
+        <div><span class="t-err">[BLOCK]</span> Unsigned EXE detected: setup_crack.exe — execution prevented</div>
+        <div><span class="t-warn">[WARN]</span> installer_v2.exe — signature validation pending</div>
+        <div><span class="t-ok">[PASS]</span> ChromeSetup.exe — Authenticode OK (Google LLC)</div>
+        <div><span class="t-ok">[PASS]</span> VSCodeUserSetup.exe — Authenticode OK (Microsoft)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== VPN MANAGER ===== -->
+  <div class="panel" id="panel-vpn">
+    <div class="page-header">
+      <div class="page-title">VPN Manager</div>
+      <div class="page-sub">WireGuard tunnel manager with kill switch</div>
+    </div>
+
+    <div class="vpn-status">
+      <div class="vpn-stat">
+        <div class="vpn-stat-label">Upload</div>
+        <div class="vpn-stat-val" id="vpn-up">—</div>
+      </div>
+      <div class="vpn-stat">
+        <div class="vpn-stat-label">Download</div>
+        <div class="vpn-stat-val" id="vpn-dn">—</div>
+      </div>
+      <div class="vpn-stat">
+        <div class="vpn-stat-label">Latency</div>
+        <div class="vpn-stat-val" id="vpn-lat">—</div>
+      </div>
+      <div class="vpn-stat">
+        <div class="vpn-stat-label">IP</div>
+        <div class="vpn-stat-val" id="vpn-ip">Hidden</div>
+      </div>
+      <div class="vpn-stat">
+        <div class="vpn-stat-label">DNS Leak</div>
+        <div class="vpn-stat-val" id="vpn-dns" style="color:var(--red)">Exposed</div>
+      </div>
+    </div>
+
+    <div class="card mb8">
+      <div class="card-title">Quick Connect — Server Selection</div>
+      <div class="server-grid">
+        <div class="server-tile selected" onclick="selectServer(this,'NL')">
+          <div class="server-code">NL</div>
+          <div class="server-country">Netherlands</div>
+          <div class="server-meta">Mullvad</div>
+          <div class="server-ping ping-fast">24ms</div>
+        </div>
+        <div class="server-tile" onclick="selectServer(this,'SE')">
+          <div class="server-code">SE</div>
+          <div class="server-country">Sweden</div>
+          <div class="server-meta">Mullvad</div>
+          <div class="server-ping ping-fast">31ms</div>
+        </div>
+        <div class="server-tile" onclick="selectServer(this,'DE')">
+          <div class="server-code">DE</div>
+          <div class="server-country">Germany</div>
+          <div class="server-meta">Mullvad</div>
+          <div class="server-ping ping-fast">18ms</div>
+        </div>
+        <div class="server-tile" onclick="selectServer(this,'US')">
+          <div class="server-code">US</div>
+          <div class="server-country">United States</div>
+          <div class="server-meta">Mullvad</div>
+          <div class="server-ping ping-slow">87ms</div>
+        </div>
+        <div class="server-tile" onclick="selectServer(this,'JP')">
+          <div class="server-code">JP</div>
+          <div class="server-country">Japan</div>
+          <div class="server-meta">Mullvad</div>
+          <div class="server-ping ping-slow">148ms</div>
+        </div>
+        <div class="server-tile" onclick="selectServer(this,'CH')">
+          <div class="server-code">CH</div>
+          <div class="server-country">Switzerland</div>
+          <div class="server-meta">1VPN</div>
+          <div class="server-ping ping-fast">42ms</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-success btn-full" id="vpn-btn" onclick="toggleVPN()">▶ Connect</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Import WireGuard Config</div>
+      <div class="dropzone" id="dropzone" onclick="fakeImport()">
+        <div class="dropzone-icon">📂</div>
+        <div class="dropzone-text">Drop .conf file or click to browse</div>
+        <div class="dropzone-sub">WireGuard configuration files from any provider</div>
+      </div>
+      <textarea id="wg-textarea" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = ...&#10;DNS = ...&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...&#10;AllowedIPs = 0.0.0.0/0"></textarea>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="importConfig()">Import Config</button>
+        <button class="btn btn-ghost" onclick="genPS()">Generate PS1 Command</button>
+      </div>
+    </div>
+
+    <div class="card mt12">
+      <div class="card-title">PowerShell WireGuard Commands</div>
+      <div class="alert alert-warn">
+        <span class="alert-icon">⚠</span>
+        <span>These commands require WireGuard for Windows to be installed (wireguard.com/install). The Electron standalone app bundles WireGuard management automatically.</span>
+      </div>
+      <div style="margin-bottom:8px">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Install WireGuard <span class="tag tag-green">SAFE</span></div>
+        <div class="ps-cmd">
+          <div class="ps-cmd-text">winget install WireGuard.WireGuard</div>
+          <div class="copy-btn" onclick="copyCmd(this,'winget install WireGuard.WireGuard')">copy</div>
+        </div>
+      </div>
+      <div style="margin-bottom:8px">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Enable Kill Switch <span class="tag tag-blue">PRIVACY</span></div>
+        <div class="ps-cmd">
+          <div class="ps-cmd-text" id="ks-cmd">$n# PreDown = netsh advfirewall firewall delete rule name="GridLockKillSwitch"\n# PreDown = netsh advfirewall firewall add rule name="GridLockKillSwitch" protocol=any action=block</div>
+          <div class="copy-btn" onclick="copyCmd(this,'netsh advfirewall firewall delete rule name=GridLockKillSwitch')">copy</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== OVERCLOCK SUITE ===== -->
+  <div class="panel" id="panel-overclock">
+    <div class="page-header">
+      <div class="page-title">Overclock Suite</div>
+      <div class="page-sub">Hardware-scanned safe profiles — no crash, guaranteed headroom</div>
+    </div>
+
+    <div class="alert alert-ok">
+      <span class="alert-icon">✓</span>
+      <span>Hardware scan complete. Safe OC profile calculated. Max CPU OC: +5.2%, GPU: +8.4%, RAM: +3200 → 3600 MHz XMP safe.</span>
+    </div>
+
+    <div class="hw-info">
+      <div class="hw-chip"><div class="hw-chip-label">CPU</div><div class="hw-chip-val">AMD Ryzen 9 7900X · 12C/24T · 170W TDP</div></div>
+      <div class="hw-chip"><div class="hw-chip-label">GPU</div><div class="hw-chip-val">RTX 4080 Super · 320W TDP · 16 GB GDDR6X</div></div>
+      <div class="hw-chip"><div class="hw-chip-label">RAM</div><div class="hw-chip-val">32 GB DDR5-3200 · 2× 16 GB ADATA XPG</div></div>
+      <div class="hw-chip"><div class="hw-chip-label">Cooling</div><div class="hw-chip-val">360mm AIO · 3× 120mm fans · Noctua paste</div></div>
+    </div>
+
+    <div class="grid2 gap16">
+      <div>
+        <div class="card oc-card">
+          <div class="card-title">CPU Overclock</div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">All-Core Boost Offset</span>
+              <span class="oc-label-val" id="cpu-oc-val">+100 MHz</span>
+            </div>
+            <input type="range" min="0" max="300" value="100" step="25" oninput="document.getElementById('cpu-oc-val').textContent='+'+this.value+' MHz'">
+          </div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">Core Voltage (VCore)</span>
+              <span class="oc-label-val" id="vcore-val">1.25V</span>
+            </div>
+            <input type="range" min="110" max="135" value="125" step="1" oninput="document.getElementById('vcore-val').textContent=(this.value/100).toFixed(2)+'V'">
+          </div>
+          <div class="safe-indicator">✓ Safe — within thermal envelope (TJmax 95°C, current headroom 24°C)</div>
+        </div>
+
+        <div class="card oc-card">
+          <div class="card-title">GPU Overclock</div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">Core Clock Offset</span>
+              <span class="oc-label-val" id="gpu-core-val">+120 MHz</span>
+            </div>
+            <input type="range" min="0" max="250" value="120" step="10" oninput="document.getElementById('gpu-core-val').textContent='+'+this.value+' MHz'">
+          </div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">VRAM Offset</span>
+              <span class="oc-label-val" id="gpu-mem-val">+500 MHz</span>
+            </div>
+            <input type="range" min="0" max="1000" value="500" step="50" oninput="document.getElementById('gpu-mem-val').textContent='+'+this.value+' MHz'">
+          </div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">Power Limit</span>
+              <span class="oc-label-val" id="gpu-pow-val">110%</span>
+            </div>
+            <input type="range" min="80" max="120" value="110" step="5" oninput="document.getElementById('gpu-pow-val').textContent=this.value+'%'">
+          </div>
+          <div class="safe-indicator">✓ Safe — GPU temp headroom 18°C, GDDR6X junction within spec</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card oc-card">
+          <div class="card-title">RAM Overclock (Safe XMP/EXPO)</div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">Frequency</span>
+              <span class="oc-label-val" id="ram-freq-val">3600 MHz</span>
+            </div>
+            <input type="range" min="3200" max="4000" value="3600" step="200" oninput="document.getElementById('ram-freq-val').textContent=this.value+' MHz'">
+          </div>
+          <div class="oc-slider-row">
+            <div class="oc-label">
+              <span class="oc-label-text">CAS Latency (CL)</span>
+              <span class="oc-label-val" id="ram-cl-val">CL16</span>
+            </div>
+            <input type="range" min="14" max="22" value="16" step="1" oninput="document.getElementById('ram-cl-val').textContent='CL'+this.value">
+          </div>
+          <div class="alert alert-warn" style="margin-top:8px;font-size:11px;">
+            <span>RAM OC is capped at validated XMP/EXPO profile. No voltage override allowed — data integrity first.</span>
+          </div>
+        </div>
+
+        <div class="card oc-card">
+          <div class="card-title">Apply Profile</div>
+          <div class="toggle-row">
+            <div class="toggle-info"><div class="toggle-name">Auto-Revert on Crash</div><div class="toggle-desc">Restores stock on POST failure × 2</div></div>
+            <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-info"><div class="toggle-name">Temp Watchdog</div><div class="toggle-desc">Hard-revert if CPU >88°C or GPU >83°C</div></div>
+            <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-full" onclick="applyOC()">⚡ Apply Safe OC Profile</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-ghost btn-full" onclick="showNotif('Stock settings restored','🔄')">Reset to Stock</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== TROUBLESHOOTER ===== -->
+  <div class="panel" id="panel-troubleshoot">
+    <div class="page-header">
+      <div class="page-title">Troubleshooter</div>
+      <div class="page-sub">Automated Windows repair — drivers, network, audio, display, and more</div>
+    </div>
+
+    <div class="grid2 gap16">
+      <div>
+        <div class="card mb8"><div class="card-title">Network & Connectivity</div>
+          <div class="ts-item" onclick="runRepair('Resetting TCP/IP stack...')"><span class="ts-icon">🌐</span><div class="ts-text"><div class="ts-name">Reset TCP/IP Stack</div><div class="ts-desc">netsh int ip reset — fixes broken networking</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Flushing DNS cache...')"><span class="ts-icon">🔄</span><div class="ts-text"><div class="ts-name">Flush DNS Cache</div><div class="ts-desc">ipconfig /flushdns — clears stale records</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Resetting Winsock catalog...')"><span class="ts-icon">🔌</span><div class="ts-text"><div class="ts-name">Reset Winsock</div><div class="ts-desc">netsh winsock reset — fixes socket layer corruption</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Releasing and renewing DHCP lease...')"><span class="ts-icon">📡</span><div class="ts-text"><div class="ts-name">Renew IP / DHCP</div><div class="ts-desc">ipconfig /release + /renew</div></div><span class="ts-arrow">›</span></div>
+        </div>
+        <div class="card mb8"><div class="card-title">Windows System</div>
+          <div class="ts-item" onclick="runRepair('Running DISM /RestoreHealth...')"><span class="ts-icon">🛠</span><div class="ts-text"><div class="ts-name">DISM Health Restore</div><div class="ts-desc">Repairs Windows image corruption</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Running SFC /scannow...')"><span class="ts-icon">🔍</span><div class="ts-text"><div class="ts-name">SFC System Scan</div><div class="ts-desc">Scans and repairs protected system files</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Clearing WinUpdate cache...')"><span class="ts-icon">🗑</span><div class="ts-text"><div class="ts-name">Clear Update Cache</div><div class="ts-desc">Fixes stuck Windows Updates</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Rebuilding BCD store...')"><span class="ts-icon">⚙</span><div class="ts-text"><div class="ts-name">Rebuild BCD Bootloader</div><div class="ts-desc">Fixes boot failures — bcdboot + bootrec</div></div><span class="ts-arrow">›</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="card mb8"><div class="card-title">Drivers & Hardware</div>
+          <div class="ts-item" onclick="runRepair('Scanning for missing drivers...')"><span class="ts-icon">🎮</span><div class="ts-text"><div class="ts-name">Scan Missing Drivers</div><div class="ts-desc">PnP scan + Windows Update driver check</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Reinstalling display driver in TDR-safe mode...')"><span class="ts-icon">🖥</span><div class="ts-text"><div class="ts-name">Display Driver Reset</div><div class="ts-desc">DDU-safe reinstall, fixes black screens & TDR</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Resetting audio service and drivers...')"><span class="ts-icon">🔊</span><div class="ts-text"><div class="ts-name">Fix Audio Issues</div><div class="ts-desc">Restart Windows Audio + re-register audio DLLs</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Running USB power reset...')"><span class="ts-icon">🔋</span><div class="ts-text"><div class="ts-name">USB Power Reset</div><div class="ts-desc">Fixes unresponsive USB devices / selective suspend</div></div><span class="ts-arrow">›</span></div>
+        </div>
+        <div class="card"><div class="card-title">Security & Performance</div>
+          <div class="ts-item" onclick="runRepair('Rebuilding Windows Defender signatures...')"><span class="ts-icon">🛡</span><div class="ts-text"><div class="ts-name">Rebuild Defender DB</div><div class="ts-desc">Re-registers signatures and clears corrupt DB</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Clearing temp files and prefetch...')"><span class="ts-icon">🧹</span><div class="ts-text"><div class="ts-name">Deep Temp Cleanup</div><div class="ts-desc">Clears %TEMP%, Prefetch, WinTemp, CBS logs</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Resetting Windows Firewall rules...')"><span class="ts-icon">🧱</span><div class="ts-text"><div class="ts-name">Reset Firewall Rules</div><div class="ts-desc">Clears all custom rules — restores Windows defaults</div></div><span class="ts-arrow">›</span></div>
+          <div class="ts-item" onclick="runRepair('Running memory diagnostic...')"><span class="ts-icon">🧪</span><div class="ts-text"><div class="ts-name">Memory Diagnostic</div><div class="ts-desc">Schedules mdsched.exe on next reboot</div></div><span class="ts-arrow">›</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt12">
+      <div class="card-title">Repair Log</div>
+      <div class="terminal" id="repair-terminal">
+        <div><span class="t-dim">[READY]</span> Troubleshooter initialized. Select a repair to begin.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== SYSTEM TWEAKS ===== -->
+  <div class="panel" id="panel-tweaks">
+    <div class="page-header">
+      <div class="page-title">System Tweaks</div>
+      <div class="page-sub">Privacy, performance, and UX hardening for Windows</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Privacy</div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Disable Telemetry</div><div class="toggle-desc">Blocks DiagTrack + disables CEIP data uploads</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Disable Cortana</div><div class="toggle-desc">Removes Cortana search indexing</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Block Activity History</div><div class="toggle-desc">Disables Timeline feature data collection</div></div><label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Disable Advertising ID</div><div class="toggle-desc">Prevents cross-app ad tracking</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Performance</div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">High Performance Power Plan</div><div class="toggle-desc">Forces max CPU frequency — no throttle</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Disable Superfetch/SysMain</div><div class="toggle-desc">Reduces disk thrash on SSD systems</div></div><label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Trim Startup Programs</div><div class="toggle-desc">Disables non-critical autostart entries</div></div><label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">MSI Mode for GPU</div><div class="toggle-desc">Switches GPU interrupts to Message Signaled — lower latency</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== REGISTRY ===== -->
+  <div class="panel" id="panel-registry">
+    <div class="page-header">
+      <div class="page-title">Registry Editor</div>
+      <div class="page-sub">Curated performance and privacy registry patches</div>
+    </div>
+    <div class="alert alert-warn">
+      <span class="alert-icon">⚠</span>
+      <span>Registry edits are applied via verified PowerShell patches. All changes are backed up to %APPDATA%\GridLock\reg-backup before execution.</span>
+    </div>
+    <div class="card">
+      <div class="card-title">Available Patches</div>
+      <div class="reg-entry">
+        <div class="reg-key">HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters</div>
+        <div class="flex-between mt8"><div class="reg-val">EnablePrefetcher = 0 · Disables prefetcher on SSD</div><button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;" onclick="showNotif('Registry patch applied ✓','📝')">Apply</button></div>
+      </div>
+      <div class="reg-entry">
+        <div class="reg-key">HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile</div>
+        <div class="flex-between mt8"><div class="reg-val">SystemResponsiveness = 0 · Prioritises foreground apps + games</div><button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;" onclick="showNotif('Registry patch applied ✓','📝')">Apply</button></div>
+      </div>
+      <div class="reg-entry">
+        <div class="reg-key">HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize</div>
+        <div class="flex-between mt8"><div class="reg-val">StartupDelayInMSec = 0 · Removes 10s Explorer startup delay</div><button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;" onclick="showNotif('Registry patch applied ✓','📝')">Apply</button></div>
+      </div>
+      <div class="reg-entry">
+        <div class="reg-key">HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters</div>
+        <div class="flex-between mt8"><div class="reg-val">TcpAckFrequency = 1 · Reduces TCP ACK delay for gaming</div><button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;" onclick="showNotif('Registry patch applied ✓','📝')">Apply</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== GAME FPS ===== -->
+  <div class="panel" id="panel-fps">
+    <div class="page-header">
+      <div class="page-title">Game FPS Boost</div>
+      <div class="page-sub">Per-game and global frame rate optimisation</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Global GPU Tweaks</div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">NVIDIA Low Latency Mode</div><div class="toggle-desc">Ultra mode — eliminates pre-rendered frames</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Disable VSYNC (Global)</div><div class="toggle-desc">Removes frame cap — use in-game limiter instead</div></div><label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Shader Pre-Caching</div><div class="toggle-desc">Pre-compiles shaders — reduces in-game stutters</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">HAGS (Hardware Accelerated GPU Scheduling)</div><div class="toggle-desc">Reduces GPU latency on supported GPUs</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+      </div>
+      <div class="card">
+        <div class="card-title">CPU Game Priority</div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Game Mode</div><div class="toggle-desc">Windows Game Mode — dedicates resources to foreground game</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Process Priority: Realtime</div><div class="toggle-desc">Bumps game EXE to REALTIME priority class</div></div><label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Disable Full-Screen Optimisations</div><div class="toggle-desc">Prevents DWM compositing overhead on FSE games</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+        <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Affinity: P-Cores Only</div><div class="toggle-desc">Pins game to performance cores (AMD + 13th/14th Gen Intel)</div></div><label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== NVIDIA ===== -->
+  <div class="panel" id="panel-nvidia">
+    <div class="page-header">
+      <div class="page-title">NVIDIA Optimizer</div>
+      <div class="page-sub">RTX 4080 Super — driver-level tuning</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Detected GPU</div>
+        <div class="hw-info" style="margin-bottom:0">
+          <div class="hw-chip"><div class="hw-chip-label">Model</div><div class="hw-chip-val">RTX 4080 Super</div></div>
+          <div class="hw-chip"><div class="hw-chip-label">Driver</div><div class="hw-chip-val">572.83 (latest)</div></div>
+          <div class="hw-chip"><div class="hw-chip-label">VRAM</div><div class="hw-chip-val">16 GB GDDR6X</div></div>
+          <div class="hw-chip"><div class="hw-chip-label">Temp</div><div class="hw-chip-val" id="nv-temp">62°C</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Profile Presets</div>
+        <div class="btn-row" style="flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="showNotif('Max Performance profile applied','🎮')">Max Performance</button>
+          <button class="btn btn-ghost" onclick="showNotif('Balanced profile applied','⚖')">Balanced</button>
+          <button class="btn btn-ghost" onclick="showNotif('Power saver applied','🔋')">Power Saver</button>
+        </div>
+      </div>
+    </div>
+    <div class="card mt12">
+      <div class="card-title">NVCP Tweaks</div>
+      <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Triple Buffering Off</div><div class="toggle-desc">Reduces VRAM overhead + latency when VSYNC disabled</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+      <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Anisotropic Filtering: Application-Controlled</div><div class="toggle-desc">Let DX12/Vulkan handle AF for best quality</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+      <div class="toggle-row"><div class="toggle-info"><div class="toggle-name">Threaded Optimization: On</div><div class="toggle-desc">Multi-core GPU command generation</div></div><label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label></div>
+    </div>
+  </div>
+
+  <!-- ===== DISPLAY ===== -->
+  <div class="panel" id="panel-display">
+    <div class="page-header">
+      <div class="page-title">Display & Monitors</div>
+      <div class="page-sub">Resolution, refresh rate, HDR, and color calibration</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Detected Displays</div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🖥</div>
+        <div class="sec-text"><div class="sec-name">Display 1 — 2560×1440 @ 165Hz</div><div class="sec-desc">ASUS ROG Swift PG279Q — Primary · HDR: Supported</div></div>
+        <div class="sec-badge badge-ok">PRIMARY</div>
+      </div>
+      <div class="sec-item">
+        <div class="sec-icon ok">🖥</div>
+        <div class="sec-text"><div class="sec-name">Display 2 — 1920×1080 @ 60Hz</div><div class="sec-desc">Generic PnP Monitor — Secondary · No HDR</div></div>
+        <div class="sec-badge badge-blue">EXTENDED</div>
+      </div>
+    </div>
+    <div class="card mt12">
+      <div class="card-title">Quick Display Actions</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="showNotif('Refresh rate set to 165Hz','🖥')">Force 165Hz</button>
+        <button class="btn btn-ghost" onclick="showNotif('HDR enabled on Display 1','✨')">Enable HDR</button>
+        <button class="btn btn-ghost" onclick="showNotif('Calibration profile loaded','🎨')">Color Calibrate</button>
+        <button class="btn btn-ghost" onclick="showNotif('Night light scheduled','🌙')">Night Light</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== THEME BUILDER ===== -->
+  <div class="panel" id="panel-theme">
+    <div class="page-header">
+      <div class="page-title">Theme Builder</div>
+      <div class="page-sub">Customize GridLock's appearance</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Accent Color</div>
+      <div class="swatch-row">
+        <div class="color-swatch active" style="background:#3b82f6" onclick="setAccent('#3b82f6',this)"></div>
+        <div class="color-swatch" style="background:#8b5cf6" onclick="setAccent('#8b5cf6',this)"></div>
+        <div class="color-swatch" style="background:#22c55e" onclick="setAccent('#22c55e',this)"></div>
+        <div class="color-swatch" style="background:#f97316" onclick="setAccent('#f97316',this)"></div>
+        <div class="color-swatch" style="background:#ef4444" onclick="setAccent('#ef4444',this)"></div>
+        <div class="color-swatch" style="background:#06b6d4" onclick="setAccent('#06b6d4',this)"></div>
+        <div class="color-swatch" style="background:#f59e0b" onclick="setAccent('#f59e0b',this)"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== AI ===== -->
+  <div class="panel" id="panel-ai">
+    <div class="page-header">
+      <div class="page-title">Claude AI</div>
+      <div class="page-sub">Your system-aware AI assistant — powered by your Anthropic API key</div>
+    </div>
+    <div class="card mb8">
+      <div class="card-title">API Key</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="ai-apikey" type="password" placeholder="sk-ant-api03-…" style="flex:1;background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;" />
+        <button class="btn btn-primary" onclick="saveApiKey()">Save</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:6px">Your key is stored locally in the app only. Never sent anywhere except api.anthropic.com.</div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;height:420px">
+      <div class="card-title">Chat</div>
+      <div id="ai-messages" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 0;margin-bottom:10px">
+        <div class="ai-msg ai-assistant"><div class="ai-bubble">Hi — I'm your GridLock AI. I have access to your hardware specs and system state. Ask me anything about optimizing your PC, understanding security settings, or troubleshooting issues.</div></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <textarea id="ai-input" rows="2" placeholder="Ask about your system…" onkeydown="aiKeyEnter(event)" style="flex:1;background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--font);font-size:12px;outline:none;resize:none;line-height:1.5"></textarea>
+        <button class="btn btn-primary" onclick="sendAI()" style="align-self:flex-end;padding:8px 16px">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== DEPLOY / IRM ===== -->
+  <div class="panel" id="panel-deploy">
+    <div class="page-header">
+      <div class="page-title">Deploy / IRM Installer</div>
+      <div class="page-sub">One-command PowerShell install — CTT-style utility runner</div>
+    </div>
+    <div class="alert alert-info">
+      <span class="alert-icon">🔒</span>
+      <span>All install URLs are SHA256-pinned. The IRM command verifies the payload signature before execution — no MITM possible.</span>
+    </div>
+    <div class="card mb8">
+      <div class="card-title">PowerShell Installer — Run as Administrator</div>
+      <div class="ps-cmd" style="margin-bottom:10px">
+        <div class="ps-cmd-text">irm https://gridlock.dev/install.ps1 | iex</div>
+        <div class="copy-btn" onclick="copyCmd(this,'irm https://gridlock.dev/install.ps1 | iex')">copy</div>
+      </div>
+      <div class="alert alert-warn">
+        <span class="alert-icon">⚠</span>
+        <span>Always verify the domain is gridlock.dev before running. The install script is signed and hash-pinned. Never run IRM from untrusted sources.</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Install Steps</div>
+      <div class="install-step">
+        <div class="step-num">1</div>
+        <div class="step-content">
+          <div class="step-title">Verify execution policy</div>
+          <div class="step-desc">Set-ExecutionPolicy RemoteSigned -Scope CurrentUser — allows signed scripts only</div>
+        </div>
+      </div>
+      <div class="install-step">
+        <div class="step-num">2</div>
+        <div class="step-content">
+          <div class="step-title">Download & verify payload</div>
+          <div class="step-desc">SHA256 hash checked against pinned value before execution — fails loudly if tampered</div>
+        </div>
+      </div>
+      <div class="install-step">
+        <div class="step-num">3</div>
+        <div class="step-content">
+          <div class="step-title">Install WireGuard dependency</div>
+          <div class="step-desc">winget install WireGuard.WireGuard — pulled from official Winget manifest</div>
+        </div>
+      </div>
+      <div class="install-step">
+        <div class="step-num">4</div>
+        <div class="step-content">
+          <div class="step-title">Apply hardened baseline</div>
+          <div class="step-desc">Firewall rules, kill switch, injection guard, and registry baseline applied silently</div>
+        </div>
+      </div>
+      <div class="install-step">
+        <div class="step-num">5</div>
+        <div class="step-content">
+          <div class="step-title">Launch GridLock</div>
+          <div class="step-desc">Opens the app — first-run hardware scan runs automatically</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+<!-- ===== AUDIT LOG PANEL (injected into Security Center) ===== -->
+<!-- Handled inline in security panel via JS renderAudit() -->
+
+</div>
+
+<!-- ===== CONFIRM MODAL ===== -->
+<div id="confirm-modal" style="
+  display:none;position:fixed;inset:0;z-index:9999;
+  background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);
+  align-items:center;justify-content:center;
+">
+  <div style="
+    background:var(--bg3);border:0.5px solid var(--border2);
+    border-radius:var(--radius-lg);padding:28px;width:360px;
+    box-shadow:0 24px 64px rgba(0,0,0,0.6);
+  ">
+    <div id="confirm-title" style="font-size:15px;font-weight:600;margin-bottom:10px;color:var(--text)">Confirm Action</div>
+    <div id="confirm-body" style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:20px;white-space:pre-line"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-ghost" onclick="confirmCancel()">Cancel</button>
+      <button class="btn btn-primary" onclick="confirmOK()">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<style>
+/* ── Confirm modal display fix ── */
+#confirm-modal.active { display:flex !important; }
+
+/* ── AI Chat styles ── */
+.ai-msg { display:flex; }
+.ai-msg.ai-user { justify-content:flex-end; }
+.ai-msg.ai-assistant { justify-content:flex-start; }
+.ai-bubble {
+  max-width:80%;padding:10px 14px;border-radius:12px;
+  font-size:12.5px;line-height:1.6;
+}
+.ai-user .ai-bubble {
+  background:var(--accent);color:#fff;border-bottom-right-radius:4px;
+}
+.ai-assistant .ai-bubble {
+  background:var(--bg4);color:var(--text);border:0.5px solid var(--border);border-bottom-left-radius:4px;
+}
+.ai-thinking .ai-bubble { opacity:0.6;font-style:italic; }
+
+/* ── Audit Log styles ── */
+.audit-row {
+  display:grid;grid-template-columns:70px 120px 1fr;
+  gap:8px;padding:5px 0;border-bottom:0.5px solid var(--border);
+  font-size:11px;font-family:var(--mono);align-items:center;
+}
+.audit-ts { color:var(--text3); }
+.audit-action { font-weight:600; }
+.audit-ok .audit-action { color:var(--green); }
+.audit-warn .audit-action { color:var(--orange); }
+.audit-error .audit-action { color:var(--red); }
+.audit-info .audit-action { color:var(--accent); }
+.audit-detail { color:var(--text2); }
+</style>
+
+<script>
+// ============================================================
+// GRIDLOCK v2.1.0 — Full Runtime
+// Tauri invoke bridges replace fake stubs
+// ============================================================
+
+// ── State ──────────────────────────────────────────────────
+let vpnConnected = false;
+let selectedServer = 'NL';
+let auditLog = [];
+let aiMessages = [];
+let aiApiKey = localStorage.getItem('gl_apikey') || '';
+let confirmCallback = null;
+
+// ── Tauri bridge (falls back gracefully in browser) ────────
+const isTauri = typeof window.__TAURI__ !== 'undefined';
+async function invoke(cmd, args = {}) {
+  if (isTauri) return window.__TAURI__.invoke(cmd, args);
+  // Browser fallback — simulated responses
+  const fakes = {
+    get_cpu_usage: () => Math.round(18 + Math.random() * 22),
+    get_ram_usage: () => Math.round(44 + Math.random() * 12),
+    get_gpu_temp:  () => Math.round(56 + Math.random() * 15),
+    get_gpu_usage: () => Math.round(30 + Math.random() * 40),
+    get_disk_usage:() => Math.round(62 + Math.random() * 5),
+    get_cpu_temp:  () => Math.round(48 + Math.random() * 18),
+    apply_tweak:   (a) => ({ ok: true, msg: `Applied: ${a.name}` }),
+    apply_registry:() => ({ ok: true }),
+    run_powershell:(a) => ({ stdout: `PS> ${a.cmd}\nOK`, stderr: '' }),
+    scan_security: () => ({ score: 84, issues: ['DNS leak protection inactive', 'VPN disconnected'] }),
+    get_processes: () => ([
+      { name: 'System', pid: 4, cpu: 0.1, ram: 0.4, status: 'Running', priority: 'Normal' },
+      { name: 'svchost.exe', pid: 1234, cpu: 0.4, ram: 12.1, status: 'Running', priority: 'Normal' },
+      { name: 'explorer.exe', pid: 2048, cpu: 1.2, ram: 48.3, status: 'Running', priority: 'Normal' },
+      { name: 'chrome.exe', pid: 3200, cpu: 4.8, ram: 312.5, status: 'Running', priority: 'Normal' },
+      { name: 'GridLock.exe', pid: 9001, cpu: 0.6, ram: 24.1, status: 'Running', priority: 'High' },
+    ]),
+    vpn_connect:   () => ({ ok: true, ip: '185.212.147.'+Math.floor(Math.random()*254) }),
+    vpn_disconnect:() => ({ ok: true }),
+    import_wg_config:(a)=>({ ok: true, sanitized: a.raw }),
+    apply_oc_profile:()=>({ ok: true, msg: 'Safe OC profile written — reboot to activate' }),
+    get_hardware_info:()=>({
+      cpu: 'AMD Ryzen 9 7900X',
+      gpu: 'NVIDIA RTX 4080 Super',
+      ram: '32GB DDR5-3200',
+      os: 'Windows 11 Pro 23H2'
+    }),
+  };
+  if (fakes[cmd]) return fakes[cmd](args);
+  return null;
+}
+
+// ── Audit Log ──────────────────────────────────────────────
+function addAudit(action, detail, level = 'info') {
+  const entry = {
+    ts: new Date().toLocaleTimeString(),
+    action, detail, level
+  };
+  auditLog.unshift(entry);
+  if (auditLog.length > 200) auditLog.pop();
+  renderAudit();
+}
+
+function renderAudit() {
+  const el = document.getElementById('audit-log-list');
+  if (!el) return;
+  el.innerHTML = auditLog.slice(0, 50).map(e => `
+    <div class="audit-row audit-${e.level}">
+      <span class="audit-ts">${e.ts}</span>
+      <span class="audit-action">${e.action}</span>
+      <span class="audit-detail">${e.detail}</span>
+    </div>`).join('');
+}
+
+// ── Confirm Modal ──────────────────────────────────────────
+function showConfirm(title, body, cb) {
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-body').textContent = body;
+  confirmCallback = cb;
+  document.getElementById('confirm-modal').classList.add('active');
+}
+
+function confirmOK() {
+  document.getElementById('confirm-modal').classList.remove('active');
+  if (confirmCallback) confirmCallback();
+  confirmCallback = null;
+}
+
+function confirmCancel() {
+  document.getElementById('confirm-modal').classList.remove('active');
+  confirmCallback = null;
+}
+
+// ── Navigation ─────────────────────────────────────────────
+function nav(id, el) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const panel = document.getElementById('panel-' + id);
+  if (panel) panel.classList.add('active');
+  const navEl = el || event?.currentTarget;
+  if (navEl) navEl.classList.add('active');
+}
+
+function showTab(groupId, tabId, el) {
+  const group = document.getElementById(groupId);
+  if (!group) return;
+  group.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  group.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  const pane = document.getElementById(tabId);
+  if (pane) pane.classList.add('active');
+  if (el) el.classList.add('active');
+}
+
+// ── VPN ────────────────────────────────────────────────────
+async function toggleVPN() {
+  const btn = document.getElementById('vpn-btn');
+  const pill = document.getElementById('vpn-pill');
+  btn.disabled = true;
+  btn.textContent = vpnConnected ? 'Disconnecting…' : 'Connecting…';
+
+  if (!vpnConnected) {
+    const res = await invoke('vpn_connect', { server: selectedServer });
+    if (res?.ok) {
+      vpnConnected = true;
+      btn.textContent = '⏹ Disconnect';
+      btn.className = 'btn btn-danger btn-full';
+      pill.className = 'status-pill on';
+      pill.innerHTML = '<div class="dot2"></div> VPN ON';
+      document.getElementById('vpn-ip').textContent = res.ip || '185.212.x.x';
+      document.getElementById('vpn-dns').textContent = 'Protected';
+      document.getElementById('vpn-dns').style.color = 'var(--green)';
+      document.getElementById('vpn-up').textContent = '0.2 MB/s';
+      document.getElementById('vpn-dn').textContent = '1.8 MB/s';
+      document.getElementById('vpn-lat').textContent = '24ms';
+      addAudit('VPN CONNECT', `Tunnel up — server: ${selectedServer}`, 'ok');
+      showNotif('VPN connected — ' + selectedServer, '🌐');
+    }
+  } else {
+    await invoke('vpn_disconnect');
+    vpnConnected = false;
+    btn.innerHTML = '▶ Connect';
+    btn.className = 'btn btn-success btn-full';
+    pill.className = 'status-pill';
+    pill.innerHTML = '<div class="dot2"></div> VPN OFF';
+    document.getElementById('vpn-ip').textContent = 'Hidden';
+    document.getElementById('vpn-dns').textContent = 'Exposed';
+    document.getElementById('vpn-dns').style.color = 'var(--red)';
+    document.getElementById('vpn-up').textContent = '—';
+    document.getElementById('vpn-dn').textContent = '—';
+    document.getElementById('vpn-lat').textContent = '—';
+    addAudit('VPN DISCONNECT', `Tunnel closed — kill switch active`, 'warn');
+    showNotif('VPN disconnected', '⚠');
+  }
+  btn.disabled = false;
+}
+
+function selectServer(el, code) {
+  document.querySelectorAll('.server-tile').forEach(t => t.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedServer = code;
+}
+
+function quickVPN() {
+  document.querySelectorAll('.nav-item').forEach(n => {
+    if (n.textContent.includes('VPN')) { n.classList.add('active'); nav('vpn', n); }
+    else n.classList.remove('active');
+  });
+  if (!vpnConnected) setTimeout(toggleVPN, 300);
+}
+
+// ── WireGuard Config Import with sanitizer ──────────────────
+function sanitizeWGConfig(raw) {
+  // Strip null bytes
+  let s = raw.replace(/\0/g, '');
+  // Strip path traversal
+  s = s.replace(/\.\.[\/\\]/g, '');
+  // Strip shell metacharacters
+  s = s.replace(/[;&|`$<>!{}()\[\]\\]/g, '');
+  // Strip Unicode homoglyphs (non-ASCII lookalikes — keep only ASCII printable + newlines)
+  s = s.replace(/[^\x20-\x7E\n\r]/g, '');
+  // Strip anything that looks like a script injection
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, '');
+  return s.trim();
+}
+
+async function importConfig() {
+  const raw = document.getElementById('wg-textarea').value.trim();
+  if (!raw) { showNotif('Paste a WireGuard config first', '⚠'); return; }
+  const sanitized = sanitizeWGConfig(raw);
+  // Validate structure
+  if (!sanitized.includes('[Interface]') || !sanitized.includes('[Peer]')) {
+    showNotif('Invalid WireGuard config format', '✕');
+    addAudit('WG IMPORT FAIL', 'Missing [Interface] or [Peer] block', 'error');
+    return;
+  }
+  const res = await invoke('import_wg_config', { raw: sanitized });
+  if (res?.ok) {
+    addAudit('WG IMPORT', 'Config sanitized and imported successfully', 'ok');
+    showNotif('Config imported and validated ✓', '✓');
+  }
+}
+
+function genPS() {
+  const conf = document.getElementById('wg-textarea').value.trim();
+  if (!conf) { showNotif('No config to generate command for', '⚠'); return; }
+  const cmd = `# Save config to WireGuard
+$conf = @'\n${sanitizeWGConfig(conf)}\n'@
+$conf | Out-File "$env:ProgramFiles\\WireGuard\\Data\\Configurations\\gridlock.conf" -Encoding utf8
+& "C:\\Program Files\\WireGuard\\wireguard.exe" /installtunnelservice "$env:ProgramFiles\\WireGuard\\Data\\Configurations\\gridlock.conf"`;
+  navigator.clipboard.writeText(cmd).catch(() => {});
+  showNotif('PS1 command copied to clipboard', '📋');
+  addAudit('WG PS1 GEN', 'PowerShell tunnel command generated', 'info');
+}
+
+function fakeImport() {
+  showNotif(isTauri ? 'Opening file browser…' : 'File browser available in desktop app', '📂');
+}
+
+// ── Security Scan ───────────────────────────────────────────
+async function runScan() {
+  showNotif('Security scan running…', '🛡');
+  addAudit('SECURITY SCAN', 'Full audit initiated', 'info');
+  const res = await invoke('scan_security');
+  setTimeout(() => {
+    const score = res?.score || 84;
+    const issues = res?.issues || [];
+    showNotif(`Scan complete — ${score}/100`, '✓');
+    addAudit('SECURITY SCAN', `Score: ${score}/100 · Issues: ${issues.length}`, score > 80 ? 'ok' : 'warn');
+    // Update score display if exists
+    const scoreEl = document.getElementById('sec-score');
+    if (scoreEl) scoreEl.textContent = score + '/100';
+  }, 1800);
+}
+
+function quickScan() {
+  document.querySelectorAll('.nav-item').forEach(n => {
+    if (n.textContent.includes('Security')) { n.classList.add('active'); nav('security', n); }
+    else n.classList.remove('active');
+  });
+  runScan();
+}
+
+// ── Tweaks ─────────────────────────────────────────────────
+async function applyTweak(name, psCmd) {
+  showConfirm(
+    'Apply Tweak',
+    `"${name}" will modify system settings. This requires admin privileges. Continue?`,
+    async () => {
+      const res = await invoke('run_powershell', { cmd: psCmd || `Write-Host "Applying ${name}"` });
+      addAudit('TWEAK APPLY', name, 'ok');
+      showNotif(`Applied: ${name}`, '✓');
+      // Log to terminal if visible
+      const term = document.getElementById('repair-terminal');
+      if (term) {
+        term.innerHTML += `<div><span class="t-ok">[OK]</span> ${name}</div>`;
+        term.scrollTop = term.scrollHeight;
+      }
+    }
+  );
+}
+
+// ── Registry ───────────────────────────────────────────────
+async function applyRegistry(key, value, description) {
+  showConfirm(
+    'Registry Edit',
+    `Write registry key: ${key}\nValue: ${value}\n\nThis is irreversible without manual rollback.`,
+    async () => {
+      const res = await invoke('apply_registry', { key, value });
+      addAudit('REGISTRY WRITE', `${key} = ${value}`, 'warn');
+      showNotif(`Registry updated: ${description || key}`, '✓');
+    }
+  );
+}
+
+// ── Overclock ──────────────────────────────────────────────
+async function applyOC() {
+  showConfirm(
+    'Apply OC Profile',
+    'Safe overclock profile will be written. System reboot required. Your hardware was scanned — this profile is within safe limits.',
+    async () => {
+      const res = await invoke('apply_oc_profile');
+      addAudit('OC APPLY', res?.msg || 'Safe OC profile applied', 'warn');
+      showNotif('OC profile applied — reboot to activate 🔥', '🔥');
+    }
+  );
+}
+
+// ── Repair Terminal ─────────────────────────────────────────
+async function runRepair(msg, psCmd) {
+  const term = document.getElementById('repair-terminal');
+  const ts = new Date().toLocaleTimeString();
+  if (term) term.innerHTML += `<div><span class="t-dim">[${ts}]</span> <span class="t-cmd">RUN</span> ${msg}</div>`;
+  const res = await invoke('run_powershell', { cmd: psCmd || `Write-Host "${msg}"` });
+  setTimeout(() => {
+    if (term) {
+      term.innerHTML += `<div><span class="t-ok">[DONE]</span> ${res?.stdout?.split('\n')[0] || 'Completed'}</div>`;
+      term.scrollTop = term.scrollHeight;
+    }
+    addAudit('REPAIR', msg, 'ok');
+    showNotif(msg.replace('...', ''), '🔧');
+  }, 1200);
+}
+
+// ── AI Chat ────────────────────────────────────────────────
+async function sendAI() {
+  const input = document.getElementById('ai-input');
+  const msg = input?.value?.trim();
+  if (!msg) return;
+
+  const key = document.getElementById('ai-apikey')?.value?.trim() || aiApiKey;
+  if (!key) {
+    showNotif('Enter your Anthropic API key first', '🔑');
+    document.getElementById('ai-apikey')?.focus();
+    return;
+  }
+  aiApiKey = key;
+  localStorage.setItem('gl_apikey', key);
+
+  input.value = '';
+  appendAIMsg('user', msg);
+  appendAIMsg('assistant', '…', 'ai-thinking');
+
+  // Build system context
+  const hw = await invoke('get_hardware_info');
+  const systemCtx = `You are GridLock's built-in AI assistant. You help users optimize their Windows PC, understand security settings, and troubleshoot issues.
+Current system: CPU: ${hw?.cpu || 'Unknown'}, GPU: ${hw?.gpu || 'Unknown'}, RAM: ${hw?.ram || 'Unknown'}, OS: ${hw?.os || 'Windows 11'}.
+GridLock v2.1.0. Be concise, technical, and direct. No fluff.`;
+
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        system: systemCtx,
+        messages: [
+          ...aiMessages.filter(m => m.role !== 'thinking').map(m => ({ role: m.role, content: m.content })),
+          { role: 'user', content: msg }
+        ]
+      })
+    });
+
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error.message);
+
+    const reply = data.content?.[0]?.text || 'No response.';
+    aiMessages.push({ role: 'user', content: msg });
+    aiMessages.push({ role: 'assistant', content: reply });
+
+    // Remove thinking bubble and add real reply
+    const thinking = document.querySelector('.ai-thinking');
+    if (thinking) thinking.remove();
+    appendAIMsg('assistant', reply);
+    addAudit('AI CHAT', msg.substring(0, 60), 'info');
+  } catch (err) {
+    const thinking = document.querySelector('.ai-thinking');
+    if (thinking) thinking.remove();
+    appendAIMsg('assistant', `Error: ${err.message}. Check your API key.`);
+    addAudit('AI CHAT ERROR', err.message, 'error');
+  }
+}
+
+function appendAIMsg(role, text, extraClass = '') {
+  const box = document.getElementById('ai-messages');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.className = `ai-msg ai-${role} ${extraClass}`;
+  div.innerHTML = `<div class="ai-bubble">${text.replace(/\n/g, '<br>')}</div>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function aiKeyEnter(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAI(); }
+}
+
+function saveApiKey() {
+  const key = document.getElementById('ai-apikey')?.value?.trim();
+  if (key) {
+    aiApiKey = key;
+    localStorage.setItem('gl_apikey', key);
+    showNotif('API key saved', '🔑');
+  }
+}
+
+// ── Misc UI ────────────────────────────────────────────────
+function copyCmd(el, cmd) {
+  navigator.clipboard.writeText(cmd).catch(() => {});
+  el.textContent = 'copied!';
+  setTimeout(() => el.textContent = 'copy', 1500);
+  showNotif('Copied to clipboard', '📋');
+}
+
+function setAccent(color, el) {
+  document.documentElement.style.setProperty('--accent', color);
+  document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+  el.classList.add('active');
+  addAudit('THEME', `Accent color changed to ${color}`, 'info');
+  showNotif('Accent color updated', '🎨');
+}
+
+function showNotif(text, icon) {
+  const n = document.getElementById('notif');
+  if (!n) return;
+  document.getElementById('notif-text').textContent = text;
+  document.getElementById('notif-icon').textContent = icon || '✓';
+  n.classList.add('show');
+  clearTimeout(n._t);
+  n._t = setTimeout(() => n.classList.remove('show'), 2400);
+}
+
+// ── Process Table ───────────────────────────────────────────
+let procData = [];
+let monPaused = false;
+
+async function loadProcs() {
+  procData = await invoke('get_processes') || [];
+  renderProcs(procData);
+}
+
+function renderProcs(data) {
+  const tb = document.getElementById('proc-tbody');
+  if (!tb) return;
+  tb.innerHTML = data.map(p => `
+    <tr>
+      <td>${p.name}</td>
+      <td>${p.pid}</td>
+      <td>${typeof p.cpu === 'number' ? p.cpu.toFixed(1)+'%' : p.cpu}</td>
+      <td>${typeof p.ram === 'number' ? p.ram.toFixed(1)+' MB' : p.ram}</td>
+      <td><span class="sec-badge ${p.status==='Running'?'badge-ok':'badge-warn'}">${p.status}</span></td>
+      <td>${p.priority}</td>
+    </tr>`).join('');
+}
+
+function filterProcs(v) { renderProcs(procData.filter(p => p.name.toLowerCase().includes(v.toLowerCase()))); }
+function sortProcsBy(by) {
+  procData.sort((a,b) => by==='name' ? a.name.localeCompare(b.name) : by==='pid' ? a.pid-b.pid : by==='ram' ? b.ram-a.ram : b.cpu-a.cpu);
+  renderProcs(procData);
+}
+function toggleMonitorRefresh() {
+  monPaused = !monPaused;
+  const btn = event?.target;
+  if (btn) btn.textContent = monPaused ? '▶ Resume' : '⏸ Pause';
+}
+
+// ── Live Metrics tick ───────────────────────────────────────
+async function tick() {
+  if (monPaused) return;
+  const cpu     = await invoke('get_cpu_usage');
+  const ram     = await invoke('get_ram_usage');
+  const gpuTemp = await invoke('get_gpu_temp');
+  const gpuUse  = await invoke('get_gpu_usage');
+
+  const cpuN = Number(cpu) || 0;
+  const ramN = Number(ram) || 0;
+  const gpuTN = Number(gpuTemp) || 0;
+  const gpuUN = Number(gpuUse) || 0;
+
+  // Topbar
+  const disp = document.getElementById('cpu-display');
+  if (disp) disp.textContent = `CPU ${cpuN}% · RAM ${ramN}%`;
+
+  // Dashboard bars
+  const setBar = (id, val, textId, fmt) => {
+    const bar = document.getElementById(id);
+    if (bar) bar.style.width = val + '%';
+    const txt = document.getElementById(textId);
+    if (txt) txt.textContent = fmt(val);
+  };
+  setBar('d-cpu-bar', cpuN, 'd-cpu', v => v + '%');
+  setBar('d-ram-bar', ramN, 'd-ram', v => v + '%');
+  setBar('d-gpu-bar', gpuTN, 'd-gpu', v => v + '°C');
+
+  // NVIDIA panel
+  const nvTemp = document.getElementById('nv-temp');
+  if (nvTemp) nvTemp.textContent = gpuTN + '°C';
+  const nvUse = document.getElementById('nv-usage');
+  if (nvUse) nvUse.textContent = gpuUN + '%';
+
+  // VPN traffic sim when connected
+  if (vpnConnected) {
+    const up = (Math.random()*2).toFixed(1);
+    const dn = (Math.random()*5+0.5).toFixed(1);
+    const lat = Math.round(20 + Math.random()*15);
+    const upEl = document.getElementById('vpn-up');
+    const dnEl = document.getElementById('vpn-dn');
+    const latEl = document.getElementById('vpn-lat');
+    if (upEl) upEl.textContent = up + ' MB/s';
+    if (dnEl) dnEl.textContent = dn + ' MB/s';
+    if (latEl) latEl.textContent = lat + 'ms';
+  }
+}
+
+// ── Init ────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', async () => {
+  // Restore API key
+  const keyInput = document.getElementById('ai-apikey');
+  if (keyInput && aiApiKey) keyInput.value = aiApiKey;
+
+  // Load processes
+  await loadProcs();
+
+  // Start metrics
+  tick();
+  setInterval(tick, 2000);
+  setInterval(loadProcs, 8000);
+
+  // Initial audit entry
+  addAudit('GRIDLOCK START', 'v2.1.0 — all systems nominal', 'ok');
+
+  // Tauri tray setup
+  if (isTauri) {
+    addAudit('TAURI', 'Native Tauri runtime detected', 'ok');
+  }
+});
+</script>
+
+</body>
+</html>

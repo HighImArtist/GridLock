@@ -1,0 +1,37 @@
+[package]
+name = "gridlock"
+version = "2.1.0"
+description = "GridLock - Windows System Optimizer & Security Tool"
+authors = ["Con-Ctrl-OS"]
+license = "MIT"
+repository = "https://github.com/Con-Ctrl-OS/gridlock"
+edition = "2021"
+rust-version = "1.70"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "1.5", features = [] }
+
+[dependencies]
+tauri = { version = "=1.6.8", features = [
+  "custom-protocol",
+  "system-tray",
+  "fs-read-file",
+  "fs-write-file",
+  "fs-create-dir",
+  "http-all",
+  "os-all",
+  "notification-all",
+  "process-exit"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
