@@ -1,0 +1,321 @@
+{
+  "communities": {
+    "0": [
+      "option",
+      "src_tauri_main",
+      "src_tauri_main_apply_hardening",
+      "src_tauri_main_apply_oc_profile",
+      "src_tauri_main_apply_registry",
+      "src_tauri_main_apply_srp_policy",
+      "src_tauri_main_file_entropy",
+      "src_tauri_main_get_cpu_usage",
+      "src_tauri_main_get_disk_usage",
+      "src_tauri_main_get_gpu_temp",
+      "src_tauri_main_get_gpu_usage",
+      "src_tauri_main_get_hardware_info",
+      "src_tauri_main_get_processes",
+      "src_tauri_main_get_ram_usage",
+      "src_tauri_main_get_uptime",
+      "src_tauri_main_import_wg_config",
+      "src_tauri_main_install_watcher",
+      "src_tauri_main_kill_process",
+      "src_tauri_main_main",
+      "src_tauri_main_ps",
+      "src_tauri_main_read_mz_header",
+      "src_tauri_main_remove_watcher",
+      "src_tauri_main_rs_string",
+      "src_tauri_main_rs_value",
+      "src_tauri_main_run_powershell",
+      "src_tauri_main_run_repair",
+      "src_tauri_main_scan_file",
+      "src_tauri_main_scan_security",
+      "src_tauri_main_sha256_file",
+      "src_tauri_main_vpn_connect",
+      "src_tauri_main_vpn_disconnect",
+      "src_tauri_main_vpn_killswitch"
+    ],
+    "1": [
+      "src_tauri_tauri_conf_allowlist_all",
+      "src_tauri_tauri_conf_bundle_active",
+      "src_tauri_tauri_conf_bundle_category",
+      "src_tauri_tauri_conf_bundle_copyright",
+      "src_tauri_tauri_conf_bundle_externalbin",
+      "src_tauri_tauri_conf_bundle_icon",
+      "src_tauri_tauri_conf_bundle_identifier",
+      "src_tauri_tauri_conf_bundle_longdescription",
+      "src_tauri_tauri_conf_bundle_resources",
+      "src_tauri_tauri_conf_bundle_shortdescription",
+      "src_tauri_tauri_conf_bundle_targets",
+      "src_tauri_tauri_conf_security_csp",
+      "src_tauri_tauri_conf_systemtray_iconastemplate",
+      "src_tauri_tauri_conf_systemtray_iconpath",
+      "src_tauri_tauri_conf_systemtray_menuonleftclick",
+      "src_tauri_tauri_conf_tauri",
+      "src_tauri_tauri_conf_tauri_allowlist",
+      "src_tauri_tauri_conf_tauri_bundle",
+      "src_tauri_tauri_conf_tauri_security",
+      "src_tauri_tauri_conf_tauri_systemtray",
+      "src_tauri_tauri_conf_tauri_updater",
+      "src_tauri_tauri_conf_tauri_windows",
+      "src_tauri_tauri_conf_windows_certificatethumbprint",
+      "src_tauri_tauri_conf_windows_digestalgorithm",
+      "src_tauri_tauri_conf_windows_timestampurl"
+    ],
+    "2": [
+      "src_main",
+      "src_main_apply_hardening",
+      "src_main_apply_oc_profile",
+      "src_main_apply_registry",
+      "src_main_get_cpu_usage",
+      "src_main_get_disk_usage",
+      "src_main_get_gpu_temp",
+      "src_main_get_gpu_usage",
+      "src_main_get_hardware_info",
+      "src_main_get_processes",
+      "src_main_get_ram_usage",
+      "src_main_get_uptime",
+      "src_main_import_wg_config",
+      "src_main_main",
+      "src_main_ps",
+      "src_main_run_powershell",
+      "src_main_run_repair",
+      "src_main_scan_security",
+      "src_main_vpn_connect",
+      "src_main_vpn_disconnect",
+      "src_main_vpn_killswitch",
+      "src_tauri_src_main_rs_string",
+      "src_tauri_src_main_rs_value"
+    ],
+    "3": [
+      "anthropic-api",
+      "component-terminal",
+      "gridlock-app",
+      "module-ai-assistant",
+      "module-exe-interceptor",
+      "module-nvidia-optimizer",
+      "module-overclock",
+      "module-registry-editor",
+      "module-security-center",
+      "module-system-monitor",
+      "module-troubleshooter",
+      "readme-md",
+      "security-api-key-storage",
+      "security-csp",
+      "security-registry-allowlist",
+      "system-tray"
+    ],
+    "4": [
+      "icon-128x128",
+      "icon-32x32",
+      "icon-main",
+      "icon-set",
+      "icon-square107",
+      "icon-square142",
+      "icon-square150",
+      "icon-square284",
+      "icon-square30",
+      "icon-square310",
+      "icon-square44",
+      "icon-square71",
+      "icon-square89",
+      "icon-storelogo",
+      "windows-platform"
+    ],
+    "5": [
+      "package",
+      "package_dependencies",
+      "package_dependencies_tauri_apps_api",
+      "package_dependencies_tauri_apps_cli",
+      "package_description",
+      "package_name",
+      "package_private",
+      "package_scripts",
+      "package_scripts_build",
+      "package_scripts_dev",
+      "package_scripts_tauri",
+      "package_version"
+    ],
+    "6": [
+      "src_tauri_tauri_conf",
+      "src_tauri_tauri_conf_build",
+      "src_tauri_tauri_conf_build_beforebuildcommand",
+      "src_tauri_tauri_conf_build_beforedevcommand",
+      "src_tauri_tauri_conf_build_devpath",
+      "src_tauri_tauri_conf_build_distdir",
+      "src_tauri_tauri_conf_build_withglobaltauri",
+      "src_tauri_tauri_conf_package",
+      "src_tauri_tauri_conf_package_productname",
+      "src_tauri_tauri_conf_package_version",
+      "src_tauri_tauri_conf_schema"
+    ],
+    "7": [
+      "component-metric-tiles",
+      "component-sidebar",
+      "component-titlebar",
+      "component-toggle",
+      "css-design-system",
+      "module-dashboard",
+      "nodejs",
+      "src-index-html",
+      "tauri-framework"
+    ],
+    "8": [
+      "component-dropzone",
+      "component-server-tiles",
+      "module-vpn-manager",
+      "rust-lang",
+      "security-wfp-killswitch",
+      "security-wireguard-sanitizer"
+    ],
+    "9": [
+      "install",
+      "install_write_fail",
+      "install_write_header",
+      "install_write_ok",
+      "install_write_step",
+      "install_write_warn"
+    ],
+    "10": [
+      "claude_settings",
+      "claude_settings_hooks",
+      "claude_settings_hooks_pretooluse"
+    ],
+    "11": [
+      "install-script",
+      "security-sha256-installer",
+      "wireguard"
+    ],
+    "12": [
+      "src_tauri_build",
+      "src_tauri_build_main"
+    ]
+  },
+  "cohesion": {
+    "0": 0.1532258064516129,
+    "1": 0.08666666666666667,
+    "2": 0.20948616600790515,
+    "3": 0.15833333333333333,
+    "4": 0.13333333333333333,
+    "5": 0.16666666666666666,
+    "6": 0.18181818181818182,
+    "7": 0.25,
+    "8": 0.4,
+    "9": 0.3333333333333333,
+    "10": 0.6666666666666666,
+    "11": 0.6666666666666666,
+    "12": 1.0
+  },
+  "gods": [
+    {
+      "id": "src_tauri_main_ps",
+      "label": "ps()",
+      "degree": 18
+    },
+    {
+      "id": "src_tauri_main_rs_value",
+      "label": "Value",
+      "degree": 17
+    },
+    {
+      "id": "src_main_ps",
+      "label": "ps()",
+      "degree": 14
+    },
+    {
+      "id": "src_tauri_src_main_rs_value",
+      "label": "Value",
+      "degree": 12
+    },
+    {
+      "id": "src_tauri_tauri_conf_tauri_bundle",
+      "label": "bundle",
+      "degree": 12
+    },
+    {
+      "id": "src_tauri_main_rs_string",
+      "label": "String",
+      "degree": 11
+    },
+    {
+      "id": "src-index-html",
+      "label": "src/index.html",
+      "degree": 10
+    },
+    {
+      "id": "src_tauri_src_main_rs_string",
+      "label": "String",
+      "degree": 9
+    },
+    {
+      "id": "src_tauri_main_scan_file",
+      "label": "scan_file()",
+      "degree": 7
+    },
+    {
+      "id": "src_tauri_tauri_conf_tauri",
+      "label": "tauri",
+      "degree": 7
+    }
+  ],
+  "surprises": [
+    {
+      "source": "GridLock",
+      "target": "Icon Asset Set",
+      "source_files": [
+        "",
+        "src-tauri/icons/"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "branded_with",
+      "note": "Bridges community 3 \u2192 community 4"
+    },
+    {
+      "source": "GridLock",
+      "target": "install.ps1",
+      "source_files": [
+        "",
+        ""
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "installed_by",
+      "note": "Bridges community 3 \u2192 community 11"
+    },
+    {
+      "source": "GridLock",
+      "target": "Dashboard Module",
+      "source_files": [
+        "",
+        ""
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "has_module",
+      "note": "Bridges community 3 \u2192 community 7"
+    },
+    {
+      "source": "GridLock",
+      "target": "VPN Manager Module",
+      "source_files": [
+        "",
+        ""
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "has_module",
+      "note": "Bridges community 3 \u2192 community 8"
+    },
+    {
+      "source": "CSS Design System",
+      "target": "Icon Asset Set",
+      "source_files": [
+        "src/index.html",
+        "src-tauri/icons/"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "shares_accent_color",
+      "note": "Bridges community 4 \u2192 community 7"
+    }
+  ],
+  "tokens": {
+    "input": 53606,
+    "output": 9895
+  }
+}

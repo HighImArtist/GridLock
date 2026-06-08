@@ -1,0 +1,4202 @@
+{
+  "directed": false,
+  "multigraph": false,
+  "graph": {},
+  "nodes": [
+    {
+      "label": "settings.json",
+      "file_type": "code",
+      "source_file": ".claude/settings.json",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "claude_settings",
+      "community": 10,
+      "norm_label": "settings.json"
+    },
+    {
+      "label": "hooks",
+      "file_type": "code",
+      "source_file": ".claude/settings.json",
+      "source_location": "L2",
+      "_origin": "ast",
+      "id": "claude_settings_hooks",
+      "community": 10,
+      "norm_label": "hooks"
+    },
+    {
+      "label": "PreToolUse",
+      "file_type": "code",
+      "source_file": ".claude/settings.json",
+      "source_location": "L3",
+      "_origin": "ast",
+      "id": "claude_settings_hooks_pretooluse",
+      "community": 10,
+      "norm_label": "pretooluse"
+    },
+    {
+      "label": "install.ps1",
+      "file_type": "code",
+      "source_file": "install.ps1",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "install",
+      "community": 9,
+      "norm_label": "install.ps1"
+    },
+    {
+      "label": "Write-Header()",
+      "file_type": "code",
+      "source_file": "install.ps1",
+      "source_location": "L14",
+      "_origin": "ast",
+      "id": "install_write_header",
+      "community": 9,
+      "norm_label": "write-header()"
+    },
+    {
+      "label": "Write-Step()",
+      "file_type": "code",
+      "source_file": "install.ps1",
+      "source_location": "L29",
+      "_origin": "ast",
+      "id": "install_write_step",
+      "community": 9,
+      "norm_label": "write-step()"
+    },
+    {
+      "label": "Write-OK()",
+      "file_type": "code",
+      "source_file": "install.ps1",
+      "source_location": "L34",
+      "_origin": "ast",
+      "id": "install_write_ok",
+      "community": 9,
+      "norm_label": "write-ok()"
+    },
+    {
+      "label": "Write-Warn()",
+      "file_type": "code",
+      "source_file": "install.ps1",
+      "source_location": "L35",
+      "_origin": "ast",
+      "id": "install_write_warn",
+      "community": 9,
+      "norm_label": "write-warn()"
+    },
+    {
+      "label": "Write-Fail()",
+      "file_type": "code",
+      "source_file": "install.ps1",
+      "source_location": "L36",
+      "_origin": "ast",
+      "id": "install_write_fail",
+      "community": 9,
+      "norm_label": "write-fail()"
+    },
+    {
+      "label": "package.json",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "package",
+      "community": 5,
+      "norm_label": "package.json"
+    },
+    {
+      "label": "name",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L2",
+      "_origin": "ast",
+      "id": "package_name",
+      "community": 5,
+      "norm_label": "name"
+    },
+    {
+      "label": "version",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L3",
+      "_origin": "ast",
+      "id": "package_version",
+      "community": 5,
+      "norm_label": "version"
+    },
+    {
+      "label": "description",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L4",
+      "_origin": "ast",
+      "id": "package_description",
+      "community": 5,
+      "norm_label": "description"
+    },
+    {
+      "label": "private",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L5",
+      "_origin": "ast",
+      "id": "package_private",
+      "community": 5,
+      "norm_label": "private"
+    },
+    {
+      "label": "scripts",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L6",
+      "_origin": "ast",
+      "id": "package_scripts",
+      "community": 5,
+      "norm_label": "scripts"
+    },
+    {
+      "label": "tauri",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L7",
+      "_origin": "ast",
+      "id": "package_scripts_tauri",
+      "community": 5,
+      "norm_label": "tauri"
+    },
+    {
+      "label": "dev",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L8",
+      "_origin": "ast",
+      "id": "package_scripts_dev",
+      "community": 5,
+      "norm_label": "dev"
+    },
+    {
+      "label": "build",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L9",
+      "_origin": "ast",
+      "id": "package_scripts_build",
+      "community": 5,
+      "norm_label": "build"
+    },
+    {
+      "label": "dependencies",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L11",
+      "_origin": "ast",
+      "id": "package_dependencies",
+      "community": 5,
+      "norm_label": "dependencies"
+    },
+    {
+      "label": "@tauri-apps/api",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L12",
+      "_origin": "ast",
+      "id": "package_dependencies_tauri_apps_api",
+      "community": 5,
+      "norm_label": "@tauri-apps/api"
+    },
+    {
+      "label": "@tauri-apps/cli",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L13",
+      "_origin": "ast",
+      "id": "package_dependencies_tauri_apps_cli",
+      "community": 5,
+      "norm_label": "@tauri-apps/cli"
+    },
+    {
+      "label": "build.rs",
+      "file_type": "code",
+      "source_file": "src-tauri/build.rs",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "src_tauri_build",
+      "community": 12,
+      "norm_label": "build.rs"
+    },
+    {
+      "label": "main()",
+      "file_type": "code",
+      "source_file": "src-tauri/build.rs",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "src_tauri_build_main",
+      "community": 12,
+      "norm_label": "main()"
+    },
+    {
+      "label": "main.rs",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "src_tauri_main",
+      "community": 0,
+      "norm_label": "main.rs"
+    },
+    {
+      "label": "ps()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L22",
+      "_origin": "ast",
+      "id": "src_tauri_main_ps",
+      "community": 0,
+      "norm_label": "ps()"
+    },
+    {
+      "label": "String",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L22",
+      "_origin": "ast",
+      "id": "src_tauri_main_rs_string",
+      "community": 0,
+      "norm_label": "string"
+    },
+    {
+      "label": "run_powershell()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L41",
+      "_origin": "ast",
+      "id": "src_tauri_main_run_powershell",
+      "community": 0,
+      "norm_label": "run_powershell()"
+    },
+    {
+      "label": "Value",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L41",
+      "_origin": "ast",
+      "id": "src_tauri_main_rs_value",
+      "community": 0,
+      "norm_label": "value"
+    },
+    {
+      "label": "get_cpu_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L47",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_cpu_usage",
+      "community": 0,
+      "norm_label": "get_cpu_usage()"
+    },
+    {
+      "label": "get_ram_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L54",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_ram_usage",
+      "community": 0,
+      "norm_label": "get_ram_usage()"
+    },
+    {
+      "label": "get_disk_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L63",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_disk_usage",
+      "community": 0,
+      "norm_label": "get_disk_usage()"
+    },
+    {
+      "label": "get_gpu_temp()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L75",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_gpu_temp",
+      "community": 0,
+      "norm_label": "get_gpu_temp()"
+    },
+    {
+      "label": "get_gpu_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L81",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_gpu_usage",
+      "community": 0,
+      "norm_label": "get_gpu_usage()"
+    },
+    {
+      "label": "get_uptime()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L87",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_uptime",
+      "community": 0,
+      "norm_label": "get_uptime()"
+    },
+    {
+      "label": "get_hardware_info()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L93",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_hardware_info",
+      "community": 0,
+      "norm_label": "get_hardware_info()"
+    },
+    {
+      "label": "get_processes()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L112",
+      "_origin": "ast",
+      "id": "src_tauri_main_get_processes",
+      "community": 0,
+      "norm_label": "get_processes()"
+    },
+    {
+      "label": "apply_registry()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L135",
+      "_origin": "ast",
+      "id": "src_tauri_main_apply_registry",
+      "community": 0,
+      "norm_label": "apply_registry()"
+    },
+    {
+      "label": "scan_security()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L156",
+      "_origin": "ast",
+      "id": "src_tauri_main_scan_security",
+      "community": 0,
+      "norm_label": "scan_security()"
+    },
+    {
+      "label": "apply_hardening()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L172",
+      "_origin": "ast",
+      "id": "src_tauri_main_apply_hardening",
+      "community": 0,
+      "norm_label": "apply_hardening()"
+    },
+    {
+      "label": "vpn_connect()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L185",
+      "_origin": "ast",
+      "id": "src_tauri_main_vpn_connect",
+      "community": 0,
+      "norm_label": "vpn_connect()"
+    },
+    {
+      "label": "vpn_disconnect()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L197",
+      "_origin": "ast",
+      "id": "src_tauri_main_vpn_disconnect",
+      "community": 0,
+      "norm_label": "vpn_disconnect()"
+    },
+    {
+      "label": "vpn_killswitch()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L203",
+      "_origin": "ast",
+      "id": "src_tauri_main_vpn_killswitch",
+      "community": 0,
+      "norm_label": "vpn_killswitch()"
+    },
+    {
+      "label": "import_wg_config()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L214",
+      "_origin": "ast",
+      "id": "src_tauri_main_import_wg_config",
+      "community": 0,
+      "norm_label": "import_wg_config()"
+    },
+    {
+      "label": "apply_oc_profile()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L232",
+      "_origin": "ast",
+      "id": "src_tauri_main_apply_oc_profile",
+      "community": 0,
+      "norm_label": "apply_oc_profile()"
+    },
+    {
+      "label": "run_repair()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L244",
+      "_origin": "ast",
+      "id": "src_tauri_main_run_repair",
+      "community": 0,
+      "norm_label": "run_repair()"
+    },
+    {
+      "label": "scan_file()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L262",
+      "_origin": "ast",
+      "id": "src_tauri_main_scan_file",
+      "community": 0,
+      "norm_label": "scan_file()"
+    },
+    {
+      "label": "sha256_file()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L311",
+      "_origin": "ast",
+      "id": "src_tauri_main_sha256_file",
+      "community": 0,
+      "norm_label": "sha256_file()"
+    },
+    {
+      "label": "Option",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L311",
+      "_origin": "ast",
+      "id": "option",
+      "community": 0,
+      "norm_label": "option"
+    },
+    {
+      "label": "file_entropy()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L324",
+      "_origin": "ast",
+      "id": "src_tauri_main_file_entropy",
+      "community": 0,
+      "norm_label": "file_entropy()"
+    },
+    {
+      "label": "read_mz_header()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L350",
+      "_origin": "ast",
+      "id": "src_tauri_main_read_mz_header",
+      "community": 0,
+      "norm_label": "read_mz_header()"
+    },
+    {
+      "label": "apply_srp_policy()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L363",
+      "_origin": "ast",
+      "id": "src_tauri_main_apply_srp_policy",
+      "community": 0,
+      "norm_label": "apply_srp_policy()"
+    },
+    {
+      "label": "install_watcher()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L371",
+      "_origin": "ast",
+      "id": "src_tauri_main_install_watcher",
+      "community": 0,
+      "norm_label": "install_watcher()"
+    },
+    {
+      "label": "remove_watcher()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L383",
+      "_origin": "ast",
+      "id": "src_tauri_main_remove_watcher",
+      "community": 0,
+      "norm_label": "remove_watcher()"
+    },
+    {
+      "label": "kill_process()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L389",
+      "_origin": "ast",
+      "id": "src_tauri_main_kill_process",
+      "community": 0,
+      "norm_label": "kill_process()"
+    },
+    {
+      "label": "main()",
+      "file_type": "code",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L400",
+      "_origin": "ast",
+      "id": "src_tauri_main_main",
+      "community": 0,
+      "norm_label": "main()"
+    },
+    {
+      "label": "main.rs",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "src_main",
+      "community": 2,
+      "norm_label": "main.rs"
+    },
+    {
+      "label": "ps()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L21",
+      "_origin": "ast",
+      "id": "src_main_ps",
+      "community": 2,
+      "norm_label": "ps()"
+    },
+    {
+      "label": "String",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L21",
+      "_origin": "ast",
+      "id": "src_tauri_src_main_rs_string",
+      "community": 2,
+      "norm_label": "string"
+    },
+    {
+      "label": "run_powershell()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L40",
+      "_origin": "ast",
+      "id": "src_main_run_powershell",
+      "community": 2,
+      "norm_label": "run_powershell()"
+    },
+    {
+      "label": "Value",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L40",
+      "_origin": "ast",
+      "id": "src_tauri_src_main_rs_value",
+      "community": 2,
+      "norm_label": "value"
+    },
+    {
+      "label": "get_cpu_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L46",
+      "_origin": "ast",
+      "id": "src_main_get_cpu_usage",
+      "community": 2,
+      "norm_label": "get_cpu_usage()"
+    },
+    {
+      "label": "get_ram_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L53",
+      "_origin": "ast",
+      "id": "src_main_get_ram_usage",
+      "community": 2,
+      "norm_label": "get_ram_usage()"
+    },
+    {
+      "label": "get_disk_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L62",
+      "_origin": "ast",
+      "id": "src_main_get_disk_usage",
+      "community": 2,
+      "norm_label": "get_disk_usage()"
+    },
+    {
+      "label": "get_gpu_temp()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L74",
+      "_origin": "ast",
+      "id": "src_main_get_gpu_temp",
+      "community": 2,
+      "norm_label": "get_gpu_temp()"
+    },
+    {
+      "label": "get_gpu_usage()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L80",
+      "_origin": "ast",
+      "id": "src_main_get_gpu_usage",
+      "community": 2,
+      "norm_label": "get_gpu_usage()"
+    },
+    {
+      "label": "get_uptime()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L86",
+      "_origin": "ast",
+      "id": "src_main_get_uptime",
+      "community": 2,
+      "norm_label": "get_uptime()"
+    },
+    {
+      "label": "get_hardware_info()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L92",
+      "_origin": "ast",
+      "id": "src_main_get_hardware_info",
+      "community": 2,
+      "norm_label": "get_hardware_info()"
+    },
+    {
+      "label": "get_processes()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L111",
+      "_origin": "ast",
+      "id": "src_main_get_processes",
+      "community": 2,
+      "norm_label": "get_processes()"
+    },
+    {
+      "label": "apply_registry()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L134",
+      "_origin": "ast",
+      "id": "src_main_apply_registry",
+      "community": 2,
+      "norm_label": "apply_registry()"
+    },
+    {
+      "label": "scan_security()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L155",
+      "_origin": "ast",
+      "id": "src_main_scan_security",
+      "community": 2,
+      "norm_label": "scan_security()"
+    },
+    {
+      "label": "apply_hardening()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L171",
+      "_origin": "ast",
+      "id": "src_main_apply_hardening",
+      "community": 2,
+      "norm_label": "apply_hardening()"
+    },
+    {
+      "label": "vpn_connect()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L184",
+      "_origin": "ast",
+      "id": "src_main_vpn_connect",
+      "community": 2,
+      "norm_label": "vpn_connect()"
+    },
+    {
+      "label": "vpn_disconnect()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L196",
+      "_origin": "ast",
+      "id": "src_main_vpn_disconnect",
+      "community": 2,
+      "norm_label": "vpn_disconnect()"
+    },
+    {
+      "label": "vpn_killswitch()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L202",
+      "_origin": "ast",
+      "id": "src_main_vpn_killswitch",
+      "community": 2,
+      "norm_label": "vpn_killswitch()"
+    },
+    {
+      "label": "import_wg_config()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L213",
+      "_origin": "ast",
+      "id": "src_main_import_wg_config",
+      "community": 2,
+      "norm_label": "import_wg_config()"
+    },
+    {
+      "label": "apply_oc_profile()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L231",
+      "_origin": "ast",
+      "id": "src_main_apply_oc_profile",
+      "community": 2,
+      "norm_label": "apply_oc_profile()"
+    },
+    {
+      "label": "run_repair()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L243",
+      "_origin": "ast",
+      "id": "src_main_run_repair",
+      "community": 2,
+      "norm_label": "run_repair()"
+    },
+    {
+      "label": "main()",
+      "file_type": "code",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L256",
+      "_origin": "ast",
+      "id": "src_main_main",
+      "community": 2,
+      "norm_label": "main()"
+    },
+    {
+      "label": "tauri.conf.json",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf",
+      "community": 6,
+      "norm_label": "tauri.conf.json"
+    },
+    {
+      "label": "$schema",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L2",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_schema",
+      "community": 6,
+      "norm_label": "$schema"
+    },
+    {
+      "label": "build",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L3",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_build",
+      "community": 6,
+      "norm_label": "build"
+    },
+    {
+      "label": "beforeDevCommand",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L4",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_build_beforedevcommand",
+      "community": 6,
+      "norm_label": "beforedevcommand"
+    },
+    {
+      "label": "beforeBuildCommand",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L5",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_build_beforebuildcommand",
+      "community": 6,
+      "norm_label": "beforebuildcommand"
+    },
+    {
+      "label": "devPath",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L6",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_build_devpath",
+      "community": 6,
+      "norm_label": "devpath"
+    },
+    {
+      "label": "distDir",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L7",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_build_distdir",
+      "community": 6,
+      "norm_label": "distdir"
+    },
+    {
+      "label": "withGlobalTauri",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L8",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_build_withglobaltauri",
+      "community": 6,
+      "norm_label": "withglobaltauri"
+    },
+    {
+      "label": "package",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L10",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_package",
+      "community": 6,
+      "norm_label": "package"
+    },
+    {
+      "label": "productName",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L11",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_package_productname",
+      "community": 6,
+      "norm_label": "productname"
+    },
+    {
+      "label": "version",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L12",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_package_version",
+      "community": 6,
+      "norm_label": "version"
+    },
+    {
+      "label": "tauri",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L14",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri",
+      "community": 1,
+      "norm_label": "tauri"
+    },
+    {
+      "label": "allowlist",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L15",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri_allowlist",
+      "community": 1,
+      "norm_label": "allowlist"
+    },
+    {
+      "label": "all",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L16",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_allowlist_all",
+      "community": 1,
+      "norm_label": "all"
+    },
+    {
+      "label": "bundle",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L18",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri_bundle",
+      "community": 1,
+      "norm_label": "bundle"
+    },
+    {
+      "label": "active",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L19",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_active",
+      "community": 1,
+      "norm_label": "active"
+    },
+    {
+      "label": "targets",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L20",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_targets",
+      "community": 1,
+      "norm_label": "targets"
+    },
+    {
+      "label": "identifier",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L21",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_identifier",
+      "community": 1,
+      "norm_label": "identifier"
+    },
+    {
+      "label": "icon",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L22",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_icon",
+      "community": 1,
+      "norm_label": "icon"
+    },
+    {
+      "label": "resources",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L29",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_resources",
+      "community": 1,
+      "norm_label": "resources"
+    },
+    {
+      "label": "externalBin",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L30",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_externalbin",
+      "community": 1,
+      "norm_label": "externalbin"
+    },
+    {
+      "label": "copyright",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L31",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_copyright",
+      "community": 1,
+      "norm_label": "copyright"
+    },
+    {
+      "label": "category",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L32",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_category",
+      "community": 1,
+      "norm_label": "category"
+    },
+    {
+      "label": "shortDescription",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L33",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_shortdescription",
+      "community": 1,
+      "norm_label": "shortdescription"
+    },
+    {
+      "label": "longDescription",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L34",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_bundle_longdescription",
+      "community": 1,
+      "norm_label": "longdescription"
+    },
+    {
+      "label": "certificateThumbprint",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L36",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_windows_certificatethumbprint",
+      "community": 1,
+      "norm_label": "certificatethumbprint"
+    },
+    {
+      "label": "digestAlgorithm",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L37",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_windows_digestalgorithm",
+      "community": 1,
+      "norm_label": "digestalgorithm"
+    },
+    {
+      "label": "timestampUrl",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L38",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_windows_timestampurl",
+      "community": 1,
+      "norm_label": "timestampurl"
+    },
+    {
+      "label": "security",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L41",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri_security",
+      "community": 1,
+      "norm_label": "security"
+    },
+    {
+      "label": "csp",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L42",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_security_csp",
+      "community": 1,
+      "norm_label": "csp"
+    },
+    {
+      "label": "systemTray",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L44",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri_systemtray",
+      "community": 1,
+      "norm_label": "systemtray"
+    },
+    {
+      "label": "iconPath",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L45",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_systemtray_iconpath",
+      "community": 1,
+      "norm_label": "iconpath"
+    },
+    {
+      "label": "iconAsTemplate",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L46",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_systemtray_iconastemplate",
+      "community": 1,
+      "norm_label": "iconastemplate"
+    },
+    {
+      "label": "menuOnLeftClick",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L47",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_systemtray_menuonleftclick",
+      "community": 1,
+      "norm_label": "menuonleftclick"
+    },
+    {
+      "label": "updater",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L49",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri_updater",
+      "community": 1,
+      "norm_label": "updater"
+    },
+    {
+      "label": "windows",
+      "file_type": "code",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L52",
+      "_origin": "ast",
+      "id": "src_tauri_tauri_conf_tauri_windows",
+      "community": 1,
+      "norm_label": "windows"
+    },
+    {
+      "label": "GridLock",
+      "type": "application",
+      "god_node": true,
+      "properties": {
+        "version": "2.1.0",
+        "platform": "Windows 10/11",
+        "description": "Windows System Optimizer, Security Hardener & VPN Manager",
+        "license": "MIT",
+        "organization": "Con-Ctrl-OS",
+        "install_method": "PowerShell one-liner (irm | iex)",
+        "distribution": "MSI installer"
+      },
+      "source_files": [
+        "README.md"
+      ],
+      "file_type": "concept",
+      "id": "gridlock-app",
+      "community": 3,
+      "norm_label": "gridlock"
+    },
+    {
+      "label": "README.md",
+      "type": "document",
+      "file_type": "document",
+      "source_file": "README.md",
+      "properties": {
+        "sections": [
+          "Install",
+          "Features",
+          "Build from Source",
+          "Security Architecture",
+          "License"
+        ]
+      },
+      "id": "readme-md",
+      "community": 3,
+      "norm_label": "readme.md"
+    },
+    {
+      "label": "src/index.html",
+      "type": "source_file",
+      "file_type": "concept",
+      "source_file": "src/index.html",
+      "properties": {
+        "role": "Main Tauri WebView UI \u2014 HTML structure + full CSS design system",
+        "fonts": [
+          "Mona Sans",
+          "Geist Mono"
+        ],
+        "font_source": "Google Fonts"
+      },
+      "id": "src-index-html",
+      "community": 7,
+      "norm_label": "src/index.html"
+    },
+    {
+      "label": "App Icon 128\u00d7128",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/128x128.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 GridLock app icon at 128\u00d7128px",
+        "color": "#3b82f6",
+        "size_px": "128x128",
+        "context": "Tauri app icon, standard resolution"
+      },
+      "id": "icon-128x128",
+      "community": 4,
+      "norm_label": "app icon 128\u00d7128"
+    },
+    {
+      "label": "App Icon 32\u00d732",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/32x32.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 GridLock app icon at 32\u00d732px",
+        "color": "#3b82f6",
+        "size_px": "32x32",
+        "context": "Tauri app icon, small/taskbar size"
+      },
+      "id": "icon-32x32",
+      "community": 4,
+      "norm_label": "app icon 32\u00d732"
+    },
+    {
+      "label": "Square107x107Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square107x107Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP tile logo 107\u00d7107px",
+        "color": "#3b82f6",
+        "size_px": "107x107",
+        "context": "Windows Store / MSIX packaging tile"
+      },
+      "id": "icon-square107",
+      "community": 4,
+      "norm_label": "square107x107logo"
+    },
+    {
+      "label": "Square142x142Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square142x142Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP tile logo 142\u00d7142px",
+        "color": "#3b82f6",
+        "size_px": "142x142",
+        "context": "Windows Store / MSIX packaging tile"
+      },
+      "id": "icon-square142",
+      "community": 4,
+      "norm_label": "square142x142logo"
+    },
+    {
+      "label": "Square150x150Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square150x150Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP medium tile 150\u00d7150px",
+        "color": "#3b82f6",
+        "size_px": "150x150",
+        "context": "Windows Start menu medium tile"
+      },
+      "id": "icon-square150",
+      "community": 4,
+      "norm_label": "square150x150logo"
+    },
+    {
+      "label": "Square284x284Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square284x284Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP tile 284\u00d7284px",
+        "color": "#3b82f6",
+        "size_px": "284x284",
+        "context": "Windows Store / MSIX packaging tile, scaled"
+      },
+      "id": "icon-square284",
+      "community": 4,
+      "norm_label": "square284x284logo"
+    },
+    {
+      "label": "Square30x30Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square30x30Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP small tile 30\u00d730px",
+        "color": "#3b82f6",
+        "size_px": "30x30",
+        "context": "Windows taskbar / notification area small icon"
+      },
+      "id": "icon-square30",
+      "community": 4,
+      "norm_label": "square30x30logo"
+    },
+    {
+      "label": "Square310x310Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square310x310Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP large tile 310\u00d7310px",
+        "color": "#3b82f6",
+        "size_px": "310x310",
+        "context": "Windows Start menu large tile"
+      },
+      "id": "icon-square310",
+      "community": 4,
+      "norm_label": "square310x310logo"
+    },
+    {
+      "label": "Square44x44Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square44x44Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP app list icon 44\u00d744px",
+        "color": "#3b82f6",
+        "size_px": "44x44",
+        "context": "Windows app list / taskbar icon"
+      },
+      "id": "icon-square44",
+      "community": 4,
+      "norm_label": "square44x44logo"
+    },
+    {
+      "label": "Square71x71Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square71x71Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP small Start tile 71\u00d771px",
+        "color": "#3b82f6",
+        "size_px": "71x71",
+        "context": "Windows Start menu small tile"
+      },
+      "id": "icon-square71",
+      "community": 4,
+      "norm_label": "square71x71logo"
+    },
+    {
+      "label": "Square89x89Logo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/Square89x89Logo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows MSIX/UWP tile 89\u00d789px",
+        "color": "#3b82f6",
+        "size_px": "89x89",
+        "context": "Windows Store / MSIX packaging tile"
+      },
+      "id": "icon-square89",
+      "community": 4,
+      "norm_label": "square89x89logo"
+    },
+    {
+      "label": "StoreLogo",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/StoreLogo.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows Store submission logo",
+        "color": "#3b82f6",
+        "size_px": "50x50",
+        "context": "Microsoft Store / MSIX store listing logo"
+      },
+      "id": "icon-storelogo",
+      "community": 4,
+      "norm_label": "storelogo"
+    },
+    {
+      "label": "icon.png (master icon)",
+      "file_type": "image",
+      "source_file": "src-tauri/icons/icon.png",
+      "properties": {
+        "label": "logo",
+        "description": "Solid cobalt-blue (#3b82f6) square \u2014 master GridLock app icon at 512\u00d7512px, source for all resized variants",
+        "color": "#3b82f6",
+        "size_px": "512x512",
+        "context": "Master icon; Tauri generates all other sizes from this"
+      },
+      "id": "icon-main",
+      "community": 4,
+      "norm_label": "icon.png (master icon)"
+    },
+    {
+      "label": "Icon Asset Set",
+      "type": "asset_group",
+      "source_file": "src-tauri/icons/",
+      "properties": {
+        "description": "Full set of 14 app icons \u2014 all solid cobalt-blue (#3b82f6), matching --accent CSS variable. Covers Tauri desktop icons, Windows MSIX/UWP tile sizes, and Store logo.",
+        "icon_count": 14,
+        "brand_color": "#3b82f6",
+        "format": "PNG",
+        "generation": "Derived from icon.png master via Tauri icon generation tooling"
+      },
+      "file_type": "concept",
+      "id": "icon-set",
+      "community": 4,
+      "norm_label": "icon asset set"
+    },
+    {
+      "label": "Tauri",
+      "type": "framework",
+      "properties": {
+        "description": "Rust + WebView desktop framework; hosts the HTML/CSS/JS frontend",
+        "build_output": "src-tauri/target/release/bundle/msi/",
+        "config_dir": "src-tauri/"
+      },
+      "file_type": "concept",
+      "id": "tauri-framework",
+      "community": 7,
+      "norm_label": "tauri"
+    },
+    {
+      "label": "Rust",
+      "type": "technology",
+      "properties": {
+        "role": "Backend/systems layer \u2014 registry allowlist enforcement, WFP kill switch, WireGuard sanitizer"
+      },
+      "file_type": "concept",
+      "id": "rust-lang",
+      "community": 8,
+      "norm_label": "rust"
+    },
+    {
+      "label": "Node.js 18+",
+      "type": "technology",
+      "properties": {
+        "role": "Build toolchain for Tauri frontend; npm scripts"
+      },
+      "file_type": "concept",
+      "id": "nodejs",
+      "community": 7,
+      "norm_label": "node.js 18+"
+    },
+    {
+      "label": "WireGuard",
+      "type": "external_dependency",
+      "properties": {
+        "role": "VPN tunnel protocol",
+        "install": "Installed by GridLock installer if not present"
+      },
+      "file_type": "concept",
+      "id": "wireguard",
+      "community": 11,
+      "norm_label": "wireguard"
+    },
+    {
+      "label": "Anthropic Claude API",
+      "type": "external_service",
+      "properties": {
+        "endpoint": "api.anthropic.com",
+        "key_storage": "localStorage",
+        "csp_allowed": true,
+        "description": "Powers the AI Assistant module \u2014 BYOK (bring your own API key)"
+      },
+      "file_type": "concept",
+      "id": "anthropic-api",
+      "community": 3,
+      "norm_label": "anthropic claude api"
+    },
+    {
+      "label": "Windows 10/11",
+      "type": "platform",
+      "properties": {
+        "packaging": "MSI / MSIX",
+        "features_used": [
+          "WFP (Windows Filtering Platform)",
+          "Registry",
+          "FileSystemWatcher",
+          "System Tray"
+        ]
+      },
+      "file_type": "concept",
+      "id": "windows-platform",
+      "community": 4,
+      "norm_label": "windows 10/11"
+    },
+    {
+      "label": "Dashboard Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Live CPU, RAM, GPU metrics"
+      },
+      "file_type": "concept",
+      "id": "module-dashboard",
+      "community": 7,
+      "norm_label": "dashboard module"
+    },
+    {
+      "label": "System Monitor Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Process table, real-time performance"
+      },
+      "file_type": "concept",
+      "id": "module-system-monitor",
+      "community": 3,
+      "norm_label": "system monitor module"
+    },
+    {
+      "label": "Security Center Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Defender status, audit log, hardening score"
+      },
+      "file_type": "concept",
+      "id": "module-security-center",
+      "community": 3,
+      "norm_label": "security center module"
+    },
+    {
+      "label": "EXE Interceptor Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "FileSystemWatcher \u2014 blocks unsigned executables",
+        "mechanism": "FileSystemWatcher"
+      },
+      "file_type": "concept",
+      "id": "module-exe-interceptor",
+      "community": 3,
+      "norm_label": "exe interceptor module"
+    },
+    {
+      "label": "VPN Manager Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "WireGuard tunnel, WFP kill switch, DNS leak protection"
+      },
+      "file_type": "concept",
+      "id": "module-vpn-manager",
+      "community": 8,
+      "norm_label": "vpn manager module"
+    },
+    {
+      "label": "Overclock Suite Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Hardware-scanned safe OC profiles with sliders"
+      },
+      "file_type": "concept",
+      "id": "module-overclock",
+      "community": 3,
+      "norm_label": "overclock suite module"
+    },
+    {
+      "label": "Registry Editor Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Performance, Privacy, Network, Gaming tweaks via allowlisted registry paths"
+      },
+      "file_type": "concept",
+      "id": "module-registry-editor",
+      "community": 3,
+      "norm_label": "registry editor module"
+    },
+    {
+      "label": "NVIDIA Optimizer Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Latency, image quality, driver management"
+      },
+      "file_type": "concept",
+      "id": "module-nvidia-optimizer",
+      "community": 3,
+      "norm_label": "nvidia optimizer module"
+    },
+    {
+      "label": "Troubleshooter Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Windows repair commands"
+      },
+      "file_type": "concept",
+      "id": "module-troubleshooter",
+      "community": 3,
+      "norm_label": "troubleshooter module"
+    },
+    {
+      "label": "AI Assistant Module",
+      "type": "ui_module",
+      "properties": {
+        "description": "Claude AI with system context \u2014 BYOK",
+        "provider": "Anthropic"
+      },
+      "file_type": "concept",
+      "id": "module-ai-assistant",
+      "community": 3,
+      "norm_label": "ai assistant module"
+    },
+    {
+      "label": "System Tray",
+      "type": "ui_component",
+      "properties": {
+        "description": "App minimizes to tray, always available"
+      },
+      "file_type": "concept",
+      "id": "system-tray",
+      "community": 3,
+      "norm_label": "system tray"
+    },
+    {
+      "label": "WFP Kill Switch",
+      "type": "security_feature",
+      "properties": {
+        "description": "Windows Filtering Platform hard-blocks all non-VPN traffic when tunnel drops",
+        "level": "kernel",
+        "implementation": "Rust layer (not netsh)"
+      },
+      "file_type": "concept",
+      "id": "security-wfp-killswitch",
+      "community": 8,
+      "norm_label": "wfp kill switch"
+    },
+    {
+      "label": "WireGuard Config Sanitizer",
+      "type": "security_feature",
+      "properties": {
+        "description": "Strips null bytes, path traversal sequences, shell metacharacters, Unicode homoglyphs before parsing .conf imports"
+      },
+      "file_type": "concept",
+      "id": "security-wireguard-sanitizer",
+      "community": 8,
+      "norm_label": "wireguard config sanitizer"
+    },
+    {
+      "label": "Registry Allowlist",
+      "type": "security_feature",
+      "properties": {
+        "description": "Only HKCU:\\ and specific HKLM:\\ paths can be written; all others rejected at Rust layer",
+        "enforcement": "Rust backend"
+      },
+      "file_type": "concept",
+      "id": "security-registry-allowlist",
+      "community": 3,
+      "norm_label": "registry allowlist"
+    },
+    {
+      "label": "SHA256-Pinned Installer",
+      "type": "security_feature",
+      "properties": {
+        "description": "Payload hash verified before execution during installation"
+      },
+      "file_type": "concept",
+      "id": "security-sha256-installer",
+      "community": 11,
+      "norm_label": "sha256-pinned installer"
+    },
+    {
+      "label": "Content Security Policy",
+      "type": "security_feature",
+      "properties": {
+        "description": "Restricts connections to api.anthropic.com only",
+        "allowed_origins": [
+          "api.anthropic.com"
+        ]
+      },
+      "file_type": "concept",
+      "id": "security-csp",
+      "community": 3,
+      "norm_label": "content security policy"
+    },
+    {
+      "label": "API Key Storage",
+      "type": "security_feature",
+      "properties": {
+        "storage": "localStorage",
+        "transmission": "Only to Anthropic \u2014 never logged or relayed"
+      },
+      "file_type": "concept",
+      "id": "security-api-key-storage",
+      "community": 3,
+      "norm_label": "api key storage"
+    },
+    {
+      "label": "CSS Design System",
+      "type": "ui_system",
+      "source_file": "src/index.html",
+      "properties": {
+        "theme": "dark",
+        "primary_bg": "#0a0a0f",
+        "accent_color": "#3b82f6",
+        "secondary_accent": "#6366f1",
+        "tertiary_accent": "#8b5cf6",
+        "fonts": [
+          "Mona Sans",
+          "Geist Mono"
+        ],
+        "design_tokens": [
+          "--bg",
+          "--accent",
+          "--green",
+          "--red",
+          "--orange",
+          "--text",
+          "--radius",
+          "--sidebar"
+        ],
+        "blur_effect": "blur(24px) saturate(180%)"
+      },
+      "file_type": "concept",
+      "id": "css-design-system",
+      "community": 7,
+      "norm_label": "css design system"
+    },
+    {
+      "label": "Titlebar Component",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "features": [
+          "drag region (data-tauri-drag-region)",
+          "window controls (close/min/max)",
+          "CPU/RAM status bar",
+          "VPN status pill",
+          "app title"
+        ]
+      },
+      "file_type": "concept",
+      "id": "component-titlebar",
+      "community": 7,
+      "norm_label": "titlebar component"
+    },
+    {
+      "label": "Sidebar Navigation",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "width": "220px",
+        "features": [
+          "nav sections",
+          "nav items with icons",
+          "badges (new/pro/warn)",
+          "gridlock logo",
+          "sidebar bottom upgrade button"
+        ],
+        "scrollbar": "hidden"
+      },
+      "file_type": "concept",
+      "id": "component-sidebar",
+      "community": 7,
+      "norm_label": "sidebar navigation"
+    },
+    {
+      "label": "Metric Tiles",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "description": "Grid of live metric cards with value, label, sub-text, and mini progress bar"
+      },
+      "file_type": "concept",
+      "id": "component-metric-tiles",
+      "community": 7,
+      "norm_label": "metric tiles"
+    },
+    {
+      "label": "VPN Server Tiles",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "description": "3-column grid of selectable VPN server location tiles with ping badges (fast/mid/slow)"
+      },
+      "file_type": "concept",
+      "id": "component-server-tiles",
+      "community": 8,
+      "norm_label": "vpn server tiles"
+    },
+    {
+      "label": "Toggle Row Component",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "description": "Labeled toggle switch rows for enabling/disabling features"
+      },
+      "file_type": "concept",
+      "id": "component-toggle",
+      "community": 7,
+      "norm_label": "toggle row component"
+    },
+    {
+      "label": "Terminal Display",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "font": "Geist Mono",
+        "color": "#a3e635",
+        "bg": "#0d0d12",
+        "classes": [
+          "t-dim",
+          "t-warn",
+          "t-err",
+          "t-ok",
+          "t-cmd"
+        ]
+      },
+      "file_type": "concept",
+      "id": "component-terminal",
+      "community": 3,
+      "norm_label": "terminal display"
+    },
+    {
+      "label": "File Dropzone",
+      "type": "ui_component",
+      "source_file": "src/index.html",
+      "properties": {
+        "description": "Dashed-border drop target for importing WireGuard .conf files"
+      },
+      "file_type": "concept",
+      "id": "component-dropzone",
+      "community": 8,
+      "norm_label": "file dropzone"
+    },
+    {
+      "label": "install.ps1",
+      "type": "source_file",
+      "properties": {
+        "description": "One-command PowerShell installer hosted on GitHub raw",
+        "url": "https://raw.githubusercontent.com/Con-Ctrl-OS/gridlock/main/install.ps1",
+        "steps": [
+          "Verify Administrator",
+          "Install WireGuard",
+          "Download & SHA256-verify MSI",
+          "Apply security baseline",
+          "Install to system tray"
+        ]
+      },
+      "file_type": "concept",
+      "id": "install-script",
+      "community": 11,
+      "norm_label": "install.ps1"
+    }
+  ],
+  "links": [
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/settings.json",
+      "source_location": "L2",
+      "weight": 1.0,
+      "source": "claude_settings",
+      "target": "claude_settings_hooks",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/settings.json",
+      "source_location": "L3",
+      "weight": 1.0,
+      "source": "claude_settings_hooks",
+      "target": "claude_settings_hooks_pretooluse",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "install.ps1",
+      "source_location": "L36",
+      "weight": 1.0,
+      "source": "install",
+      "target": "install_write_fail",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "install.ps1",
+      "source_location": "L14",
+      "weight": 1.0,
+      "source": "install",
+      "target": "install_write_header",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "install.ps1",
+      "source_location": "L34",
+      "weight": 1.0,
+      "source": "install",
+      "target": "install_write_ok",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "install.ps1",
+      "source_location": "L29",
+      "weight": 1.0,
+      "source": "install",
+      "target": "install_write_step",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "install.ps1",
+      "source_location": "L35",
+      "weight": 1.0,
+      "source": "install",
+      "target": "install_write_warn",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L11",
+      "weight": 1.0,
+      "source": "package",
+      "target": "package_dependencies",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L4",
+      "weight": 1.0,
+      "source": "package",
+      "target": "package_description",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L2",
+      "weight": 1.0,
+      "source": "package",
+      "target": "package_name",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L5",
+      "weight": 1.0,
+      "source": "package",
+      "target": "package_private",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L6",
+      "weight": 1.0,
+      "source": "package",
+      "target": "package_scripts",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L3",
+      "weight": 1.0,
+      "source": "package",
+      "target": "package_version",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L9",
+      "weight": 1.0,
+      "source": "package_scripts",
+      "target": "package_scripts_build",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L8",
+      "weight": 1.0,
+      "source": "package_scripts",
+      "target": "package_scripts_dev",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L7",
+      "weight": 1.0,
+      "source": "package_scripts",
+      "target": "package_scripts_tauri",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L12",
+      "weight": 1.0,
+      "source": "package_dependencies",
+      "target": "package_dependencies_tauri_apps_api",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L13",
+      "weight": 1.0,
+      "source": "package_dependencies",
+      "target": "package_dependencies_tauri_apps_cli",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/build.rs",
+      "source_location": "L1",
+      "weight": 1.0,
+      "source": "src_tauri_build",
+      "target": "src_tauri_build_main",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L172",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_apply_hardening",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L232",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_apply_oc_profile",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L135",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_apply_registry",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L363",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_apply_srp_policy",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L324",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_file_entropy",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L47",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_cpu_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L63",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_disk_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L75",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_gpu_temp",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L81",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_gpu_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L93",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_hardware_info",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L112",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_processes",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L54",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_ram_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L87",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_get_uptime",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L214",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_import_wg_config",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L371",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_install_watcher",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L389",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_kill_process",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L400",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_main",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L22",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L350",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_read_mz_header",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L383",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_remove_watcher",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L41",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_run_powershell",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L244",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_run_repair",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L262",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_scan_file",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L156",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_scan_security",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L311",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_sha256_file",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L185",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_vpn_connect",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L197",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_vpn_disconnect",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L203",
+      "weight": 1.0,
+      "source": "src_tauri_main",
+      "target": "src_tauri_main_vpn_killswitch",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L180",
+      "weight": 1.0,
+      "source": "src_tauri_main_apply_hardening",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L239",
+      "weight": 1.0,
+      "source": "src_tauri_main_apply_oc_profile",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L151",
+      "weight": 1.0,
+      "source": "src_tauri_main_apply_registry",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L365",
+      "weight": 1.0,
+      "source": "src_tauri_main_apply_srp_policy",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L76",
+      "weight": 1.0,
+      "source": "src_tauri_main_get_gpu_temp",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L82",
+      "weight": 1.0,
+      "source": "src_tauri_main_get_gpu_usage",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L100",
+      "weight": 1.0,
+      "source": "src_tauri_main_get_hardware_info",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L378",
+      "weight": 1.0,
+      "source": "src_tauri_main_install_watcher",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L22",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_ps",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L384",
+      "weight": 1.0,
+      "source": "src_tauri_main_remove_watcher",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L42",
+      "weight": 1.0,
+      "source": "src_tauri_main_run_powershell",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L253",
+      "weight": 1.0,
+      "source": "src_tauri_main_run_repair",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L276",
+      "weight": 1.0,
+      "source": "src_tauri_main_scan_file",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L157",
+      "weight": 1.0,
+      "source": "src_tauri_main_scan_security",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L192",
+      "weight": 1.0,
+      "source": "src_tauri_main_vpn_connect",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L198",
+      "weight": 1.0,
+      "source": "src_tauri_main_vpn_disconnect",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L209",
+      "weight": 1.0,
+      "source": "src_tauri_main_vpn_killswitch",
+      "target": "src_tauri_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L172",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_apply_hardening",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L232",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_apply_oc_profile",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L135",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_apply_registry",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L87",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_get_uptime",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L214",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_import_wg_config",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L41",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_run_powershell",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L244",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_run_repair",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L262",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_scan_file",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L311",
+      "weight": 1.0,
+      "context": "generic_arg",
+      "source": "src_tauri_main_sha256_file",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L185",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_tauri_main_vpn_connect",
+      "target": "src_tauri_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L41",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_run_powershell",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L172",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_apply_hardening",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L232",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_apply_oc_profile",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L135",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_apply_registry",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L363",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_apply_srp_policy",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L93",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_get_hardware_info",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L112",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_get_processes",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L214",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_import_wg_config",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L371",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_install_watcher",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L389",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_kill_process",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L383",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_remove_watcher",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L244",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_run_repair",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L262",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_scan_file",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L156",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_scan_security",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L185",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_vpn_connect",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L197",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_vpn_disconnect",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L203",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_vpn_killswitch",
+      "target": "src_tauri_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L281",
+      "weight": 1.0,
+      "source": "src_tauri_main_scan_file",
+      "target": "src_tauri_main_file_entropy",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L284",
+      "weight": 1.0,
+      "source": "src_tauri_main_scan_file",
+      "target": "src_tauri_main_read_mz_header",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L271",
+      "weight": 1.0,
+      "source": "src_tauri_main_scan_file",
+      "target": "src_tauri_main_sha256_file",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/main.rs",
+      "source_location": "L311",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_tauri_main_sha256_file",
+      "target": "option",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L171",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_apply_hardening",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L231",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_apply_oc_profile",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L134",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_apply_registry",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L46",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_cpu_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L62",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_disk_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L74",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_gpu_temp",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L80",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_gpu_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L92",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_hardware_info",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L111",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_processes",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L53",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_ram_usage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L86",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_get_uptime",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L213",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_import_wg_config",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L256",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_main",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L21",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L40",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_run_powershell",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L243",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_run_repair",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L155",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_scan_security",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L184",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_vpn_connect",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L196",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_vpn_disconnect",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L202",
+      "weight": 1.0,
+      "source": "src_main",
+      "target": "src_main_vpn_killswitch",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L179",
+      "weight": 1.0,
+      "source": "src_main_apply_hardening",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L238",
+      "weight": 1.0,
+      "source": "src_main_apply_oc_profile",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L150",
+      "weight": 1.0,
+      "source": "src_main_apply_registry",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L75",
+      "weight": 1.0,
+      "source": "src_main_get_gpu_temp",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L81",
+      "weight": 1.0,
+      "source": "src_main_get_gpu_usage",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L99",
+      "weight": 1.0,
+      "source": "src_main_get_hardware_info",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L21",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_ps",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L41",
+      "weight": 1.0,
+      "source": "src_main_run_powershell",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L252",
+      "weight": 1.0,
+      "source": "src_main_run_repair",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L156",
+      "weight": 1.0,
+      "source": "src_main_scan_security",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L191",
+      "weight": 1.0,
+      "source": "src_main_vpn_connect",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L197",
+      "weight": 1.0,
+      "source": "src_main_vpn_disconnect",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L208",
+      "weight": 1.0,
+      "source": "src_main_vpn_killswitch",
+      "target": "src_main_ps",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L171",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_apply_hardening",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L231",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_apply_oc_profile",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L134",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_apply_registry",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L86",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_get_uptime",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L213",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_import_wg_config",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L40",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_run_powershell",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L243",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_run_repair",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L184",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "src_main_vpn_connect",
+      "target": "src_tauri_src_main_rs_string",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L40",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_run_powershell",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L171",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_apply_hardening",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L231",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_apply_oc_profile",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L134",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_apply_registry",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L92",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_get_hardware_info",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L111",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_get_processes",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L213",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_import_wg_config",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L243",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_run_repair",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L155",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_scan_security",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L184",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_vpn_connect",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L196",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_vpn_disconnect",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/src/main.rs",
+      "source_location": "L202",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "src_main_vpn_killswitch",
+      "target": "src_tauri_src_main_rs_value",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L3",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf",
+      "target": "src_tauri_tauri_conf_build",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L10",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf",
+      "target": "src_tauri_tauri_conf_package",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L2",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf",
+      "target": "src_tauri_tauri_conf_schema",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L14",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf",
+      "target": "src_tauri_tauri_conf_tauri",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L5",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_build",
+      "target": "src_tauri_tauri_conf_build_beforebuildcommand",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L4",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_build",
+      "target": "src_tauri_tauri_conf_build_beforedevcommand",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L6",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_build",
+      "target": "src_tauri_tauri_conf_build_devpath",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L7",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_build",
+      "target": "src_tauri_tauri_conf_build_distdir",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L8",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_build",
+      "target": "src_tauri_tauri_conf_build_withglobaltauri",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L11",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_package",
+      "target": "src_tauri_tauri_conf_package_productname",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L12",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_package",
+      "target": "src_tauri_tauri_conf_package_version",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L15",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri",
+      "target": "src_tauri_tauri_conf_tauri_allowlist",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L18",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri",
+      "target": "src_tauri_tauri_conf_tauri_bundle",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L41",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri",
+      "target": "src_tauri_tauri_conf_tauri_security",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L44",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri",
+      "target": "src_tauri_tauri_conf_tauri_systemtray",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L49",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri",
+      "target": "src_tauri_tauri_conf_tauri_updater",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L52",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri",
+      "target": "src_tauri_tauri_conf_tauri_windows",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L16",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_allowlist",
+      "target": "src_tauri_tauri_conf_allowlist_all",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L19",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_active",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L32",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_category",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L31",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_copyright",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L30",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_externalbin",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L22",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_icon",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L21",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_identifier",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L34",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_longdescription",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L29",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_resources",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L33",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_shortdescription",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L20",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_bundle_targets",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L35",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_bundle",
+      "target": "src_tauri_tauri_conf_tauri_windows",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L50",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_updater",
+      "target": "src_tauri_tauri_conf_bundle_active",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L36",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_windows",
+      "target": "src_tauri_tauri_conf_windows_certificatethumbprint",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L37",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_windows",
+      "target": "src_tauri_tauri_conf_windows_digestalgorithm",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L38",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_windows",
+      "target": "src_tauri_tauri_conf_windows_timestampurl",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L42",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_security",
+      "target": "src_tauri_tauri_conf_security_csp",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L46",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_systemtray",
+      "target": "src_tauri_tauri_conf_systemtray_iconastemplate",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L45",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_systemtray",
+      "target": "src_tauri_tauri_conf_systemtray_iconpath",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src-tauri/tauri.conf.json",
+      "source_location": "L47",
+      "weight": 1.0,
+      "source": "src_tauri_tauri_conf_tauri_systemtray",
+      "target": "src_tauri_tauri_conf_systemtray_menuonleftclick",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "branded_with",
+      "source": "gridlock-app",
+      "target": "icon-set",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "installed_by",
+      "source": "gridlock-app",
+      "target": "install-script",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-ai-assistant",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-dashboard",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-exe-interceptor",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-nvidia-optimizer",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-overclock",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-registry-editor",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-security-center",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-system-monitor",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-troubleshooter",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_module",
+      "source": "gridlock-app",
+      "target": "module-vpn-manager",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "build_toolchain",
+      "source": "gridlock-app",
+      "target": "nodejs",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "documented_by",
+      "source": "gridlock-app",
+      "target": "readme-md",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "backend_in",
+      "source": "gridlock-app",
+      "target": "rust-lang",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implements_security",
+      "source": "gridlock-app",
+      "target": "security-api-key-storage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implements_security",
+      "source": "gridlock-app",
+      "target": "security-csp",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implements_security",
+      "source": "gridlock-app",
+      "target": "security-registry-allowlist",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implements_security",
+      "source": "gridlock-app",
+      "target": "security-sha256-installer",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implements_security",
+      "source": "gridlock-app",
+      "target": "security-wfp-killswitch",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implements_security",
+      "source": "gridlock-app",
+      "target": "security-wireguard-sanitizer",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "ui_implemented_in",
+      "source": "gridlock-app",
+      "target": "src-index-html",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "has_component",
+      "source": "gridlock-app",
+      "target": "system-tray",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "built_with",
+      "source": "gridlock-app",
+      "target": "tauri-framework",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "targets_platform",
+      "source": "gridlock-app",
+      "target": "windows-platform",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-dropzone",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-metric-tiles",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-server-tiles",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-sidebar",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-terminal",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-titlebar",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "source": "src-index-html",
+      "target": "component-toggle",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "defines",
+      "source": "src-index-html",
+      "target": "css-design-system",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "serves_as_webview",
+      "source": "tauri-framework",
+      "target": "src-index-html",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-128x128",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-32x32",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square107",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square142",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square150",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square284",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square30",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square310",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square44",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square71",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-square89",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains_variant",
+      "source": "icon-set",
+      "target": "icon-storelogo",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "derived_from_master",
+      "source": "icon-set",
+      "target": "icon-main",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "shares_accent_color",
+      "note": "--accent: #3b82f6 matches all icon brand colors",
+      "source": "css-design-system",
+      "target": "icon-set",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "packaged_by",
+      "source": "icon-set",
+      "target": "tauri-framework",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "targets_tile_system",
+      "source": "icon-set",
+      "target": "windows-platform",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "uses_api",
+      "note": "data-tauri-drag-region, window close/min/max via Tauri window API",
+      "source": "component-titlebar",
+      "target": "tauri-framework",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "requires",
+      "source": "tauri-framework",
+      "target": "nodejs",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "requires",
+      "source": "tauri-framework",
+      "target": "rust-lang",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implemented_in",
+      "source": "security-registry-allowlist",
+      "target": "rust-lang",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implemented_in",
+      "source": "security-wfp-killswitch",
+      "target": "rust-lang",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "implemented_in",
+      "source": "security-wireguard-sanitizer",
+      "target": "rust-lang",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "installs_dependency",
+      "source": "install-script",
+      "target": "wireguard",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "uses",
+      "source": "module-vpn-manager",
+      "target": "wireguard",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "source": "module-ai-assistant",
+      "target": "anthropic-api",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "rendered_with",
+      "source": "module-dashboard",
+      "target": "component-metric-tiles",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "may_render_with",
+      "source": "module-system-monitor",
+      "target": "component-terminal",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "uses_for_import",
+      "source": "module-vpn-manager",
+      "target": "component-dropzone",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "rendered_with",
+      "source": "module-vpn-manager",
+      "target": "component-server-tiles",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "relies_on",
+      "source": "module-vpn-manager",
+      "target": "security-wfp-killswitch",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "relies_on",
+      "source": "module-vpn-manager",
+      "target": "security-wireguard-sanitizer",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "enforced_by",
+      "source": "module-registry-editor",
+      "target": "security-registry-allowlist",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "renders_output_in",
+      "source": "module-troubleshooter",
+      "target": "component-terminal",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "uses",
+      "source": "module-ai-assistant",
+      "target": "security-api-key-storage",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "constrained_by",
+      "source": "module-ai-assistant",
+      "target": "security-csp",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "performs",
+      "source": "install-script",
+      "target": "security-sha256-installer",
+      "confidence_score": 1.0
+    }
+  ],
+  "hyperedges": [],
+  "built_at_commit": "43f7d0abba84c7a4926687546b13f2dafda1fa26"
+}

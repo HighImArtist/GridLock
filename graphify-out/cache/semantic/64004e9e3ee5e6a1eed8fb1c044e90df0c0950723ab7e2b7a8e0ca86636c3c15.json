@@ -1,0 +1,1 @@
+{"nodes": [{"id": "icon-storelogo", "label": "StoreLogo", "file_type": "image", "source_file": "src-tauri/icons/StoreLogo.png", "properties": {"label": "logo", "description": "Solid cobalt-blue (#3b82f6) square \u2014 Windows Store submission logo", "color": "#3b82f6", "size_px": "50x50", "context": "Microsoft Store / MSIX store listing logo"}}], "edges": [], "hyperedges": []}

@@ -531,25 +531,25 @@
 
   <div class="nav-section">
     <div class="nav-label">Overview</div>
-    <div class="nav-item active" onclick="nav('dashboard')">
+    <div class="nav-item active" onclick="nav('dashboard', this)">
       <span class="nav-icon">⊞</span> Dashboard
     </div>
-    <div class="nav-item" onclick="nav('sysmon')">
+    <div class="nav-item" onclick="nav('sysmon', this)">
       <span class="nav-icon">📊</span> System Monitor
     </div>
   </div>
 
   <div class="nav-section">
     <div class="nav-label">Security</div>
-    <div class="nav-item" onclick="nav('security')">
+    <div class="nav-item" onclick="nav('security', this)">
       <span class="nav-icon">🛡</span> Security Center
       <span class="nav-badge badge-warn">2</span>
     </div>
-    <div class="nav-item" onclick="nav('exe')">
+    <div class="nav-item" onclick="nav('exe', this)">
       <span class="nav-icon">⚡</span> EXE Interceptor
       <span class="nav-badge badge-new">NEW</span>
     </div>
-    <div class="nav-item" onclick="nav('vpn')">
+    <div class="nav-item" onclick="nav('vpn', this)">
       <span class="nav-icon">🌐</span> VPN Manager
       <span class="nav-badge badge-pro">PRO</span>
     </div>
@@ -557,27 +557,27 @@
 
   <div class="nav-section">
     <div class="nav-label">Hardware</div>
-    <div class="nav-item" onclick="nav('overclock')">
+    <div class="nav-item" onclick="nav('overclock', this)">
       <span class="nav-icon">🔥</span> Overclock Suite
       <span class="nav-badge badge-new">NEW</span>
     </div>
-    <div class="nav-item" onclick="nav('nvidia')">
+    <div class="nav-item" onclick="nav('nvidia', this)">
       <span class="nav-icon">🎮</span> NVIDIA Optimizer
     </div>
-    <div class="nav-item" onclick="nav('display')">
+    <div class="nav-item" onclick="nav('display', this)">
       <span class="nav-icon">🖥</span> Display & Monitors
     </div>
   </div>
 
   <div class="nav-section">
     <div class="nav-label">Optimization</div>
-    <div class="nav-item" onclick="nav('tweaks')">
+    <div class="nav-item" onclick="nav('tweaks', this)">
       <span class="nav-icon">⚙</span> System Tweaks
     </div>
-    <div class="nav-item" onclick="nav('registry')">
+    <div class="nav-item" onclick="nav('registry', this)">
       <span class="nav-icon">📝</span> Registry Editor
     </div>
-    <div class="nav-item" onclick="nav('fps')">
+    <div class="nav-item" onclick="nav('fps', this)">
       <span class="nav-icon">🎯</span> Game FPS Boost
       <span class="nav-badge badge-new">NEW</span>
     </div>
@@ -585,17 +585,17 @@
 
   <div class="nav-section">
     <div class="nav-label">Repair</div>
-    <div class="nav-item" onclick="nav('troubleshoot')">
+    <div class="nav-item" onclick="nav('troubleshoot', this)">
       <span class="nav-icon">🔧</span> Troubleshooter
     </div>
-    <div class="nav-item" onclick="nav('theme')">
+    <div class="nav-item" onclick="nav('theme', this)">
       <span class="nav-icon">🎨</span> Theme Builder
     </div>
   </div>
 
   <div class="nav-section">
     <div class="nav-label">AI</div>
-    <div class="nav-item" onclick="nav('ai')">
+    <div class="nav-item" onclick="nav('ai', this)">
       <span class="nav-icon">✦</span> Claude AI
       <span class="nav-badge badge-pro">PRO</span>
     </div>
@@ -603,7 +603,7 @@
 
   <div class="nav-section">
     <div class="nav-label">Setup</div>
-    <div class="nav-item" onclick="nav('deploy')">
+    <div class="nav-item" onclick="nav('deploy', this)">
       <span class="nav-icon">⬇</span> Deploy / IRM
     </div>
   </div>
@@ -696,8 +696,8 @@
         <div class="btn-row" style="flex-wrap:wrap;">
           <button class="btn btn-success" onclick="quickVPN()">🌐 VPN Connect</button>
           <button class="btn btn-ghost" onclick="quickScan()">🛡 Quick Scan</button>
-          <button class="btn btn-ghost" onclick="nav('overclock')">🔥 OC Suite</button>
-          <button class="btn btn-ghost" onclick="nav('troubleshoot')">🔧 Repair</button>
+          <button class="btn btn-ghost" onclick="nav('overclock', this)">🔥 OC Suite</button>
+          <button class="btn btn-ghost" onclick="nav('troubleshoot', this)">🔧 Repair</button>
         </div>
         <div class="section-divider"></div>
         <div class="card-title">System at a Glance</div>
@@ -725,48 +725,62 @@
   <div class="panel" id="panel-sysmon">
     <div class="page-header">
       <div class="page-title">System Monitor</div>
-      <div class="page-sub">Real-time hardware telemetry</div>
+      <div class="page-sub">Real-time telemetry & task manager</div>
     </div>
     <div class="metrics">
       <div class="metric">
-        <div class="metric-label">CPU Freq</div>
-        <div class="metric-value" id="sm-freq">4.8 GHz</div>
-        <div class="metric-sub">All-core boost</div>
+        <div class="metric-label">CPU Usage</div>
+        <div class="metric-value" id="sm-cpu">—</div>
+        <div class="metric-sub">Live</div>
       </div>
       <div class="metric">
-        <div class="metric-label">CPU Temp</div>
-        <div class="metric-value" id="sm-ctemp">71°C</div>
-        <div class="metric-sub">TJmax 95°C</div>
+        <div class="metric-label">RAM Usage</div>
+        <div class="metric-value" id="sm-ram">—</div>
+        <div class="metric-sub">Live</div>
       </div>
       <div class="metric">
-        <div class="metric-label">GPU Freq</div>
-        <div class="metric-value">2505 MHz</div>
-        <div class="metric-sub">Boost clock</div>
+        <div class="metric-label">GPU Temp</div>
+        <div class="metric-value" id="sm-gtemp">—</div>
+        <div class="metric-sub">nvidia-smi</div>
       </div>
       <div class="metric">
-        <div class="metric-label">VRAM Used</div>
-        <div class="metric-value">6.2 GB</div>
-        <div class="metric-sub">of 16 GB</div>
+        <div class="metric-label">GPU Usage</div>
+        <div class="metric-value" id="sm-gusage">—</div>
+        <div class="metric-sub">Live</div>
       </div>
       <div class="metric">
-        <div class="metric-label">Disk Read</div>
-        <div class="metric-value" id="sm-disk">142 MB/s</div>
-        <div class="metric-sub">NVMe SSD</div>
+        <div class="metric-label">Disk Usage</div>
+        <div class="metric-value" id="sm-disk">—</div>
+        <div class="metric-sub">C: drive</div>
       </div>
       <div class="metric">
-        <div class="metric-label">Network</div>
-        <div class="metric-value">↑ 1.2 MB/s</div>
-        <div class="metric-sub">↓ 8.4 MB/s</div>
+        <div class="metric-label">Uptime</div>
+        <div class="metric-value" id="sm-uptime">—</div>
+        <div class="metric-sub">Since boot</div>
       </div>
     </div>
     <div class="card mt12">
-      <div class="card-title">Process Telemetry</div>
-      <div class="terminal" id="sm-terminal">
-        <div><span class="t-dim">[00:04:21]</span> <span class="t-cmd">MONITOR</span> CPU: 23% | RAM: 48% | GPU: 62°C | NET: ↑1.2 ↓8.4 MB/s</div>
-        <div><span class="t-dim">[00:04:20]</span> <span class="t-ok">SAFE</span> All temperatures within normal range</div>
-        <div><span class="t-dim">[00:04:19]</span> <span class="t-cmd">SCAN</span> 0 suspicious processes detected</div>
-        <div><span class="t-dim">[00:04:18]</span> <span class="t-ok">GUARD</span> Injection protection active on 14 processes</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <div class="card-title" style="margin:0">Task Manager — Top Processes</div>
+        <div style="display:flex;gap:8px">
+          <input id="proc-filter" placeholder="Filter…" oninput="filterProcs(this.value)" style="background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:5px 10px;color:var(--text);font-size:12px;outline:none;width:140px" />
+          <button class="btn btn-ghost" onclick="loadProcs()">↻ Refresh</button>
+          <button class="btn btn-ghost" id="mon-pause" onclick="toggleMonitorRefresh()">⏸ Pause</button>
+        </div>
       </div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead>
+          <tr style="text-align:left;color:var(--text3);font-size:11px;border-bottom:0.5px solid var(--border)">
+            <th style="padding:6px 4px;cursor:pointer" onclick="sortProcsBy('name')">Name</th>
+            <th style="padding:6px 4px;cursor:pointer" onclick="sortProcsBy('pid')">PID</th>
+            <th style="padding:6px 4px;cursor:pointer" onclick="sortProcsBy('cpu')">CPU</th>
+            <th style="padding:6px 4px;cursor:pointer" onclick="sortProcsBy('ram')">RAM</th>
+            <th style="padding:6px 4px">Status</th>
+            <th style="padding:6px 4px"></th>
+          </tr>
+        </thead>
+        <tbody id="proc-tbody"></tbody>
+      </table>
     </div>
   </div>
 
@@ -813,89 +827,89 @@
         <div class="sec-badge badge-ok">ACTIVE</div>
       </div>
     </div>
-    <div class="card">
+    <div class="card mb8">
       <div class="card-title">Scan Now</div>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="runScan()">🛡 Full Security Audit</button>
-        <button class="btn btn-ghost" onclick="runScan()">🔍 File Integrity Check</button>
-        <button class="btn btn-ghost" onclick="runScan()">🧬 Malware Heuristics</button>
       </div>
+    </div>
+
+    <div class="card mb8">
+      <div class="card-title">🌐 URL / Website Scanner</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:10px">Checks a URL against VirusTotal's threat database. Requires a free VirusTotal API key.</div>
+      <input id="vt-apikey" type="password" placeholder="VirusTotal API key (stored locally)" style="width:100%;background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;margin-bottom:8px" />
+      <div style="display:flex;gap:8px">
+        <input id="url-input" type="text" placeholder="https://example.com" style="flex:1;background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none" />
+        <button class="btn btn-primary" onclick="scanURL()">Scan URL</button>
+      </div>
+      <div id="url-result" style="margin-top:12px;display:none"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Audit Log</div>
+      <div id="audit-log-list" style="max-height:240px;overflow-y:auto"></div>
     </div>
   </div>
 
   <!-- ===== EXE INTERCEPTOR ===== -->
   <div class="panel" id="panel-exe">
     <div class="page-header">
-      <div class="page-title">EXE Interceptor</div>
-      <div class="page-sub">PowerShell FileSystemWatcher — real-time execution monitor</div>
+      <div class="page-title">🔒 EXE Interceptor</div>
+      <div class="page-sub">Scan unsigned or unknown executables before they run. Manual drop-scan (live) and FileSystemWatcher alerting.</div>
     </div>
-    <div class="grid2">
+
+    <div style="font-size:11px;color:var(--text3);letter-spacing:.08em;margin:4px 0 8px">INTERCEPTOR STATUS</div>
+    <div class="card mb8">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="exe-status-dot" id="intercept-dot" style="background:var(--red);width:10px;height:10px;border-radius:50%"></div>
+        <div style="flex:1">
+          <div style="font-weight:600" id="intercept-status">Auto-Intercept: INACTIVE</div>
+          <div style="font-size:12px;color:var(--text2)" id="intercept-desc">Watcher not installed. Manual scan available.</div>
+        </div>
+        <button class="btn btn-primary" id="watcher-btn" onclick="toggleWatcher()">Install Watcher</button>
+      </div>
+    </div>
+
+    <div class="alert alert-info mb8">
+      <span class="alert-icon">⚙</span>
+      <span>The FileSystemWatcher alerts you when a new EXE lands in Downloads or Desktop. Full kernel-mode interception (blocking unsigned binaries at launch) requires a Microsoft-signed driver — on the roadmap, not active.</span>
+    </div>
+
+    <div class="grid2 mb8">
       <div class="card">
-        <div class="card-title">Watcher Config</div>
-        <div class="toggle-row">
-          <div class="toggle-info">
-            <div class="toggle-name">Monitor Downloads</div>
-            <div class="toggle-desc">Watch %USERPROFILE%\Downloads</div>
-          </div>
-          <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-info">
-            <div class="toggle-name">Block Unsigned EXEs</div>
-            <div class="toggle-desc">Require valid Authenticode signature</div>
-          </div>
-          <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-info">
-            <div class="toggle-name">Auto-Quarantine</div>
-            <div class="toggle-desc">Move flagged files to isolated vault</div>
-          </div>
-          <label class="toggle"><input type="checkbox"><span class="toggle-slider"></span></label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-info">
-            <div class="toggle-name">Hash Verification</div>
-            <div class="toggle-desc">SHA256 check against VirusTotal API</div>
-          </div>
-          <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+        <div class="card-title">🛡 PowerShell Policy Guard</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:12px">Sets execution policy to AllSigned — requires valid Authenticode signatures on all scripts system-wide.</div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="applySRP()">Apply Signed-Only Policy</button>
         </div>
       </div>
       <div class="card">
-        <div class="card-title">Intercepted Events</div>
-        <div class="exe-list">
-          <div class="exe-item">
-            <div class="exe-status-dot" style="background:var(--red)"></div>
-            <div class="exe-name">setup_crack.exe</div>
-            <div class="sec-badge badge-danger">BLOCKED</div>
-          </div>
-          <div class="exe-item">
-            <div class="exe-status-dot" style="background:var(--yellow)"></div>
-            <div class="exe-name">installer_v2.exe</div>
-            <div class="sec-badge badge-warn">UNSIGNED</div>
-          </div>
-          <div class="exe-item">
-            <div class="exe-status-dot" style="background:var(--green)"></div>
-            <div class="exe-name">ChromeSetup.exe</div>
-            <div class="sec-badge badge-ok">SIGNED</div>
-          </div>
-          <div class="exe-item">
-            <div class="exe-status-dot" style="background:var(--green)"></div>
-            <div class="exe-name">VSCodeUserSetup.exe</div>
-            <div class="sec-badge badge-ok">SIGNED</div>
-          </div>
+        <div class="card-title">🛰 File System Watcher</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:12px">Monitors Downloads and Desktop for new EXE files via a scheduled background task. Alerts before you run them.</div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="toggleWatcher()">Install Watcher</button>
+          <button class="btn btn-danger" onclick="removeWatcher()">Remove</button>
         </div>
       </div>
     </div>
-    <div class="card mt12">
-      <div class="card-title">Watcher Output</div>
-      <div class="terminal">
-        <div><span class="t-dim">[WATCH]</span> FileSystemWatcher active on C:\Users\...\Downloads</div>
-        <div><span class="t-err">[BLOCK]</span> Unsigned EXE detected: setup_crack.exe — execution prevented</div>
-        <div><span class="t-warn">[WARN]</span> installer_v2.exe — signature validation pending</div>
-        <div><span class="t-ok">[PASS]</span> ChromeSetup.exe — Authenticode OK (Google LLC)</div>
-        <div><span class="t-ok">[PASS]</span> VSCodeUserSetup.exe — Authenticode OK (Microsoft)</div>
+
+    <div style="font-size:11px;color:var(--text3);letter-spacing:.08em;margin:4px 0 8px">MANUAL EXE SCANNER</div>
+    <div class="alert alert-info mb8">
+      <span class="alert-icon">ℹ</span>
+      <span>Drop or browse any .exe, .dll, .msi, or .bat. GridLock checks: Authenticode signature, SHA256 hash, PE header, and entropy (packing/encryption indicator).</span>
+    </div>
+    <div class="card mb8">
+      <div class="dropzone" id="exe-dropzone" onclick="browseScanFile()">
+        <div class="dropzone-icon">🛡</div>
+        <div class="dropzone-text">Click to browse a file to scan</div>
+        <div class="dropzone-sub">Signature · Entropy · PE inspection · Hash</div>
       </div>
+      <div id="scan-result" style="margin-top:12px;display:none"></div>
+    </div>
+
+    <div style="font-size:11px;color:var(--text3);letter-spacing:.08em;margin:4px 0 8px">SCAN HISTORY</div>
+    <div class="card">
+      <div id="scan-history" style="font-size:12px;color:var(--text3)">No files scanned this session.</div>
     </div>
   </div>
 
@@ -1111,7 +1125,7 @@
             <label class="toggle"><input type="checkbox" checked><span class="toggle-slider"></span></label>
           </div>
           <div class="btn-row">
-            <button class="btn btn-primary btn-full" onclick="applyOC()">⚡ Apply Safe OC Profile</button>
+            <button class="btn btn-primary btn-full" onclick="applyOC('performance')">⚡ Apply Safe OC Profile</button>
           </div>
           <div class="btn-row">
             <button class="btn btn-ghost btn-full" onclick="showNotif('Stock settings restored','🔄')">Reset to Stock</button>
@@ -1484,23 +1498,19 @@
 // ============================================================
 
 // ── Window Controls ───────────────────────────────────────
-async function winClose() {
-  if (isTauri) {
-    const { appWindow } = await import('https://cdn.skypack.dev/@tauri-apps/api/window');
-    appWindow.hide();
+function winClose() {
+  if (isTauri && window.__TAURI__) {
+    window.__TAURI__.window.appWindow.hide();
   }
 }
-async function winMinimize() {
-  if (isTauri) {
-    const { appWindow } = await import('https://cdn.skypack.dev/@tauri-apps/api/window');
-    appWindow.minimize();
+function winMinimize() {
+  if (isTauri && window.__TAURI__) {
+    window.__TAURI__.window.appWindow.minimize();
   }
 }
-async function winMaximize() {
-  if (isTauri) {
-    const { appWindow } = await import('https://cdn.skypack.dev/@tauri-apps/api/window');
-    const maximized = await appWindow.isMaximized();
-    maximized ? appWindow.unmaximize() : appWindow.maximize();
+function winMaximize() {
+  if (isTauri && window.__TAURI__) {
+    window.__TAURI__.window.appWindow.toggleMaximize();
   }
 }
 
@@ -1693,7 +1703,7 @@ async function importConfig() {
     addAudit('WG IMPORT FAIL', 'Missing [Interface] or [Peer] block', 'error');
     return;
   }
-  const res = await invoke('import_wg_config', { raw: sanitized });
+  const res = await invoke('import_wg_config', { raw: sanitized, name: selectedServer || 'imported' });
   if (res?.ok) {
     addAudit('WG IMPORT', 'Config sanitized and imported successfully', 'ok');
     showNotif('Config imported and validated ✓', '✓');
@@ -1799,6 +1809,164 @@ async function runRepair(msg, psCmd) {
     addAudit('REPAIR', msg, 'ok');
     showNotif(msg.replace('...', ''), '🔧');
   }, 1200);
+}
+
+// ── File Scanner ──────────────────────────────────────────
+let scanHistory = [];
+
+async function browseScanFile() {
+  if (!isTauri) { showNotif('File scanning works in the desktop app', '🛡'); return; }
+  try {
+    const { open } = window.__TAURI__.dialog;
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: 'Executables', extensions: ['exe','dll','msi','bat','cmd','scr','com'] }, { name: 'All', extensions: ['*'] }]
+    });
+    if (!selected) return;
+    await doScanFile(selected);
+  } catch (e) {
+    showNotif('Could not open file picker', '✕');
+  }
+}
+
+async function doScanFile(path) {
+  const resultEl = document.getElementById('scan-result');
+  resultEl.style.display = 'block';
+  resultEl.innerHTML = '<div style="color:var(--text2);font-size:12px">Scanning… computing hash and entropy</div>';
+
+  const res = await invoke('scan_file', { path });
+  if (!res?.ok) {
+    resultEl.innerHTML = `<div style="color:var(--red);font-size:12px">Error: ${res?.error || 'scan failed'}</div>`;
+    return;
+  }
+
+  const fname = path.split(/[\\/]/).pop();
+  const riskColor = res.risk_label === 'HIGH' ? 'var(--red)' : res.risk_label === 'MEDIUM' ? 'var(--orange)' : 'var(--green)';
+  const findings = (res.findings || []).map(f => `<div style="font-size:11px;color:var(--text2)">• ${f}</div>`).join('') || '<div style="font-size:11px;color:var(--green)">No issues detected</div>';
+
+  resultEl.innerHTML = `
+    <div style="border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div style="font-weight:600">${fname}</div>
+        <div class="sec-badge" style="background:${riskColor}22;color:${riskColor};border:0.5px solid ${riskColor}66">${res.risk_label} RISK</div>
+      </div>
+      <div style="font-family:var(--mono);font-size:11px;color:var(--text2);line-height:1.8">
+        <div>Size: ${(res.size/1024).toFixed(1)} KB</div>
+        <div>Signature: <span style="color:${res.signed?'var(--green)':'var(--red)'}">${res.signature}</span></div>
+        ${res.signer ? `<div>Signer: ${res.signer.substring(0,60)}</div>` : ''}
+        <div>Entropy: ${res.entropy} ${res.entropy>7.2?'⚠ (packed)':''}</div>
+        <div>PE executable: ${res.is_pe?'Yes':'No'}</div>
+        <div style="word-break:break-all">SHA256: ${res.sha256}</div>
+      </div>
+      <div style="margin-top:10px">${findings}</div>
+    </div>`;
+
+  scanHistory.unshift({ name: fname, risk: res.risk_label, signed: res.signed, ts: new Date().toLocaleTimeString() });
+  renderScanHistory();
+  addAudit('FILE SCAN', `${fname} — ${res.risk_label} risk`, res.risk_label==='HIGH'?'error':res.risk_label==='MEDIUM'?'warn':'ok');
+}
+
+function renderScanHistory() {
+  const el = document.getElementById('scan-history');
+  if (!el) return;
+  if (!scanHistory.length) { el.innerHTML = 'No files scanned this session.'; return; }
+  el.innerHTML = scanHistory.slice(0,10).map(h => {
+    const c = h.risk==='HIGH'?'var(--red)':h.risk==='MEDIUM'?'var(--orange)':'var(--green)';
+    return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:0.5px solid var(--border);font-size:12px">
+      <span>${h.ts}</span><span>${h.name}</span>
+      <span style="color:${c}">${h.risk}</span></div>`;
+  }).join('');
+}
+
+// ── EXE Interceptor controls ──────────────────────────────
+async function applySRP() {
+  showConfirm('Apply Signed-Only Policy', 'This sets Windows execution policy to AllSigned. Unsigned scripts will be blocked system-wide. Continue?', async () => {
+    const res = await invoke('apply_srp_policy');
+    addAudit('SRP POLICY', 'Signed-only execution applied', 'warn');
+    showNotif('Signed-only policy applied', '🛡');
+  });
+}
+
+let watcherInstalled = false;
+async function toggleWatcher() {
+  const res = await invoke('install_watcher');
+  if (res?.ok) {
+    watcherInstalled = true;
+    document.getElementById('intercept-dot').style.background = 'var(--green)';
+    document.getElementById('intercept-status').textContent = 'Auto-Intercept: ACTIVE';
+    document.getElementById('intercept-desc').textContent = 'Watcher monitoring Downloads & Desktop.';
+    addAudit('WATCHER', 'FileSystemWatcher installed', 'ok');
+    showNotif('Watcher installed', '🛰');
+  } else {
+    showNotif('Watcher install failed: ' + (res?.error||'unknown'), '✕');
+  }
+}
+
+async function removeWatcher() {
+  const res = await invoke('remove_watcher');
+  watcherInstalled = false;
+  document.getElementById('intercept-dot').style.background = 'var(--red)';
+  document.getElementById('intercept-status').textContent = 'Auto-Intercept: INACTIVE';
+  document.getElementById('intercept-desc').textContent = 'Watcher not installed. Manual scan available.';
+  addAudit('WATCHER', 'FileSystemWatcher removed', 'warn');
+  showNotif('Watcher removed', '🛰');
+}
+
+// ── URL Scanner (VirusTotal) ──────────────────────────────
+let vtKey = localStorage.getItem('gl_vtkey') || '';
+
+async function scanURL() {
+  const url = document.getElementById('url-input')?.value?.trim();
+  const key = document.getElementById('vt-apikey')?.value?.trim() || vtKey;
+  const resultEl = document.getElementById('url-result');
+  if (!url) { showNotif('Enter a URL', '⚠'); return; }
+  if (!key) { showNotif('Enter your VirusTotal API key', '🔑'); return; }
+  vtKey = key; localStorage.setItem('gl_vtkey', key);
+
+  resultEl.style.display = 'block';
+  resultEl.innerHTML = '<div style="color:var(--text2);font-size:12px">Submitting to VirusTotal…</div>';
+
+  try {
+    // VT v3: submit URL, get analysis id
+    const submit = await fetch('https://www.virustotal.com/api/v3/urls', {
+      method: 'POST',
+      headers: { 'x-apikey': key, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'url=' + encodeURIComponent(url)
+    });
+    const subData = await submit.json();
+    if (subData.error) throw new Error(subData.error.message);
+    const analysisId = subData.data.id;
+
+    // Poll analysis
+    await new Promise(r => setTimeout(r, 3000));
+    const report = await fetch('https://www.virustotal.com/api/v3/analyses/' + analysisId, {
+      headers: { 'x-apikey': key }
+    });
+    const rep = await report.json();
+    const stats = rep.data.attributes.stats;
+    const malicious = stats.malicious || 0;
+    const suspicious = stats.suspicious || 0;
+    const harmless = stats.harmless || 0;
+    const verdict = malicious > 0 ? 'MALICIOUS' : suspicious > 0 ? 'SUSPICIOUS' : 'CLEAN';
+    const c = malicious>0?'var(--red)':suspicious>0?'var(--orange)':'var(--green)';
+
+    resultEl.innerHTML = `
+      <div style="border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div style="word-break:break-all;font-size:12px">${url}</div>
+          <div class="sec-badge" style="background:${c}22;color:${c};border:0.5px solid ${c}66">${verdict}</div>
+        </div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--text2);line-height:1.8">
+          <div style="color:var(--red)">Malicious: ${malicious}</div>
+          <div style="color:var(--orange)">Suspicious: ${suspicious}</div>
+          <div style="color:var(--green)">Harmless: ${harmless}</div>
+        </div>
+      </div>`;
+    addAudit('URL SCAN', `${url.substring(0,40)} — ${verdict}`, malicious>0?'error':'ok');
+  } catch (e) {
+    resultEl.innerHTML = `<div style="color:var(--red);font-size:12px">Error: ${e.message}</div>`;
+    addAudit('URL SCAN ERROR', e.message, 'error');
+  }
 }
 
 // ── AI Chat ────────────────────────────────────────────────
@@ -1928,14 +2096,22 @@ function renderProcs(data) {
   const tb = document.getElementById('proc-tbody');
   if (!tb) return;
   tb.innerHTML = data.map(p => `
-    <tr>
-      <td>${p.name}</td>
-      <td>${p.pid}</td>
-      <td>${typeof p.cpu === 'number' ? p.cpu.toFixed(1)+'%' : p.cpu}</td>
-      <td>${typeof p.ram === 'number' ? p.ram.toFixed(1)+' MB' : p.ram}</td>
-      <td><span class="sec-badge ${p.status==='Running'?'badge-ok':'badge-warn'}">${p.status}</span></td>
-      <td>${p.priority}</td>
+    <tr style="border-bottom:0.5px solid var(--border)">
+      <td style="padding:6px 4px">${p.name}</td>
+      <td style="padding:6px 4px;color:var(--text3)">${p.pid}</td>
+      <td style="padding:6px 4px">${typeof p.cpu === 'number' ? p.cpu.toFixed(1)+'%' : p.cpu}</td>
+      <td style="padding:6px 4px">${typeof p.ram === 'number' ? p.ram.toFixed(1)+' MB' : p.ram}</td>
+      <td style="padding:6px 4px"><span class="sec-badge badge-ok" style="font-size:10px">${p.status}</span></td>
+      <td style="padding:6px 4px;text-align:right"><button onclick="killProcess(${p.pid}, '${(p.name||'').replace(/'/g,'')}')" style="background:var(--red)22;color:var(--red);border:0.5px solid var(--red)44;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer">End</button></td>
     </tr>`).join('');
+}
+
+async function killProcess(pid, name) {
+  showConfirm('End Process', `End "${name}" (PID ${pid})? Unsaved data in this process will be lost.`, async () => {
+    const res = await invoke('kill_process', { pid });
+    if (res?.ok) { addAudit('PROCESS KILL', `${name} (${pid})`, 'warn'); showNotif(`Ended ${name}`, '✓'); loadProcs(); }
+    else showNotif('Could not end process (may need admin)', '✕');
+  });
 }
 
 function filterProcs(v) { renderProcs(procData.filter(p => p.name.toLowerCase().includes(v.toLowerCase()))); }
@@ -1950,23 +2126,17 @@ function toggleMonitorRefresh() {
 }
 
 // ── Live Metrics tick ───────────────────────────────────────
+let lastGpuTemp = 0, lastGpuUse = 0;
+
+// Fast tick: native CPU/RAM only (no process spawn, runs every 1.5s)
 async function tick() {
   if (monPaused) return;
-  const cpu     = await invoke('get_cpu_usage');
-  const ram     = await invoke('get_ram_usage');
-  const gpuTemp = await invoke('get_gpu_temp');
-  const gpuUse  = await invoke('get_gpu_usage');
+  const cpuN = Number(await invoke('get_cpu_usage')) || 0;
+  const ramN = Number(await invoke('get_ram_usage')) || 0;
 
-  const cpuN = Number(cpu) || 0;
-  const ramN = Number(ram) || 0;
-  const gpuTN = Number(gpuTemp) || 0;
-  const gpuUN = Number(gpuUse) || 0;
-
-  // Topbar
   const disp = document.getElementById('cpu-display');
   if (disp) disp.textContent = `CPU ${cpuN}% · RAM ${ramN}%`;
 
-  // Dashboard bars
   const setBar = (id, val, textId, fmt) => {
     const bar = document.getElementById(id);
     if (bar) bar.style.width = val + '%';
@@ -1975,26 +2145,32 @@ async function tick() {
   };
   setBar('d-cpu-bar', cpuN, 'd-cpu', v => v + '%');
   setBar('d-ram-bar', ramN, 'd-ram', v => v + '%');
-  setBar('d-gpu-bar', gpuTN, 'd-gpu', v => v + '°C');
+  setBar('d-gpu-bar', lastGpuTemp, 'd-gpu', v => v + '°C');
 
-  // NVIDIA panel
   const nvTemp = document.getElementById('nv-temp');
-  if (nvTemp) nvTemp.textContent = gpuTN + '°C';
+  if (nvTemp) nvTemp.textContent = lastGpuTemp + '°C';
   const nvUse = document.getElementById('nv-usage');
-  if (nvUse) nvUse.textContent = gpuUN + '%';
+  if (nvUse) nvUse.textContent = lastGpuUse + '%';
 
-  // VPN traffic sim when connected
   if (vpnConnected) {
-    const up = (Math.random()*2).toFixed(1);
-    const dn = (Math.random()*5+0.5).toFixed(1);
-    const lat = Math.round(20 + Math.random()*15);
     const upEl = document.getElementById('vpn-up');
     const dnEl = document.getElementById('vpn-dn');
     const latEl = document.getElementById('vpn-lat');
-    if (upEl) upEl.textContent = up + ' MB/s';
-    if (dnEl) dnEl.textContent = dn + ' MB/s';
-    if (latEl) latEl.textContent = lat + 'ms';
+    if (upEl) upEl.textContent = (Math.random()*2).toFixed(1) + ' MB/s';
+    if (dnEl) dnEl.textContent = (Math.random()*5+0.5).toFixed(1) + ' MB/s';
+    if (latEl) latEl.textContent = Math.round(20 + Math.random()*15) + 'ms';
   }
+}
+
+// Slow GPU tick: nvidia-smi spawns a process, so only every 5s
+async function gpuTick() {
+  if (monPaused) return;
+  lastGpuTemp = Number(await invoke('get_gpu_temp')) || 0;
+  lastGpuUse  = Number(await invoke('get_gpu_usage')) || 0;
+  const disk = Number(await invoke('get_disk_usage')) || 0;
+  const uptime = await invoke('get_uptime');
+  const dEl = document.getElementById('sm-disk'); if (dEl) dEl.textContent = disk + '%';
+  const uEl = document.getElementById('sm-uptime'); if (uEl) uEl.textContent = uptime || '—';
 }
 
 // ── Init ────────────────────────────────────────────────────
@@ -2002,14 +2178,18 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Restore API key
   const keyInput = document.getElementById('ai-apikey');
   if (keyInput && aiApiKey) keyInput.value = aiApiKey;
+  const vtInput = document.getElementById('vt-apikey');
+  if (vtInput && vtKey) vtInput.value = vtKey;
 
   // Load processes
   await loadProcs();
 
-  // Start metrics
+  // Start metrics — fast native CPU/RAM, slow GPU, slow process list
   tick();
-  setInterval(tick, 2000);
-  setInterval(loadProcs, 8000);
+  gpuTick();
+  setInterval(tick, 1500);
+  setInterval(gpuTick, 5000);
+  setInterval(() => { if (document.getElementById('panel-sysmon')?.classList.contains('active')) loadProcs(); }, 5000);
 
   // Initial audit entry
   addAudit('GRIDLOCK START', 'v2.1.0 — all systems nominal', 'ok');
