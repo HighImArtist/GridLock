@@ -1,4 +1,4 @@
-# GridLock
+# PRE RELEASE - GridLock First version!
 
 > Windows System Optimizer, Security Hardener & VPN Manager
 
