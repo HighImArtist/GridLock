@@ -1,1 +1,0 @@
-{"nodes": [{"id": "icon-32x32", "label": "App Icon 32\u00d732", "file_type": "image", "source_file": "src-tauri/icons/32x32.png", "properties": {"label": "logo", "description": "Solid cobalt-blue (#3b82f6) square \u2014 GridLock app icon at 32\u00d732px", "color": "#3b82f6", "size_px": "32x32", "context": "Tauri app icon, small/taskbar size"}}], "edges": [], "hyperedges": []}

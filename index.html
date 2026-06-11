@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GridLock</title>
+</head>
+<body>
+  <!-- NOTIFICATION -->
+  <div class="notif" id="notif">
+    <span id="notif-icon">✓</span>
+    <span id="notif-text">Action completed</span>
+  </div>
+
+  <!-- TITLEBAR -->
+  <div class="titlebar">
+    <div class="titlebar-dots">
+      <div class="dot close" title="Close"></div>
+      <div class="dot min" title="Minimize"></div>
+      <div class="dot max" title="Maximize"></div>
+    </div>
+    <div class="titlebar-drag" data-tauri-drag-region></div>
+    <div class="titlebar-title">GridLock — v2.1.0</div>
+    <div class="titlebar-right">
+      <div class="cpu-bar" id="cpu-display">CPU —% · RAM —%</div>
+      <div class="status-pill" id="vpn-pill">
+        <div class="dot2"></div>
+        VPN OFF
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="gridlock-logo">
+      <div class="logo-icon">🔒</div>
+      <div class="logo-text">GridLock</div>
+      <div class="logo-version">2.1</div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Overview</div>
+      <div class="nav-item active" data-panel="dashboard"><span class="nav-icon">⊞</span> Dashboard</div>
+      <div class="nav-item" data-panel="sysmon"><span class="nav-icon">📊</span> System Monitor</div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Security</div>
+      <div class="nav-item" data-panel="security"><span class="nav-icon">🛡</span> Security Center <span class="nav-badge badge-warn">2</span></div>
+      <div class="nav-item" data-panel="exe"><span class="nav-icon">⚡</span> EXE Interceptor <span class="nav-badge badge-new">NEW</span></div>
+      <div class="nav-item" data-panel="vpn"><span class="nav-icon">🌐</span> VPN Manager <span class="nav-badge badge-pro">PRO</span></div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Hardware</div>
+      <div class="nav-item" data-panel="overclock"><span class="nav-icon">🔥</span> Overclock Suite <span class="nav-badge badge-new">NEW</span></div>
+      <div class="nav-item" data-panel="nvidia"><span class="nav-icon">🎮</span> NVIDIA Optimizer</div>
+      <div class="nav-item" data-panel="display"><span class="nav-icon">🖥</span> Display & Monitors</div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Optimization</div>
+      <div class="nav-item" data-panel="tweaks"><span class="nav-icon">⚙</span> System Tweaks</div>
+      <div class="nav-item" data-panel="registry"><span class="nav-icon">📝</span> Registry Editor</div>
+      <div class="nav-item" data-panel="fps"><span class="nav-icon">🎯</span> Game FPS Boost <span class="nav-badge badge-new">NEW</span></div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Repair</div>
+      <div class="nav-item" data-panel="troubleshoot"><span class="nav-icon">🔧</span> Troubleshooter</div>
+      <div class="nav-item" data-panel="theme"><span class="nav-icon">🎨</span> Theme Builder</div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">AI</div>
+      <div class="nav-item" data-panel="ai"><span class="nav-icon">✦</span> Claude AI <span class="nav-badge badge-pro">PRO</span></div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Setup</div>
+      <div class="nav-item" data-panel="deploy"><span class="nav-icon">⬇</span> Deploy / IRM</div>
+    </div>
+
+    <div class="sidebar-bottom">
+      <button class="upgrade-btn">✦ Upgrade to Pro</button>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT (router mounts the active panel here) -->
+  <div class="main" id="main-viewport"></div>
+
+  <!-- CONFIRM MODAL -->
+  <div id="confirm-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);align-items:center;justify-content:center;">
+    <div style="background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-lg);padding:28px;width:360px;box-shadow:0 24px 64px rgba(0,0,0,0.6);">
+      <div id="confirm-title" style="font-size:15px;font-weight:600;margin-bottom:10px;color:var(--text)">Confirm Action</div>
+      <div id="confirm-body" style="font-size:13px;color:var(--text2);line-height:1.5;margin-bottom:22px;white-space:pre-line;">Are you sure?</div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button id="confirm-cancel" class="btn btn-ghost">Cancel</button>
+        <button id="confirm-ok" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
