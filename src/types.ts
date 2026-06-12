@@ -145,6 +145,37 @@ export interface AiChatResult {
   error?: string;
 }
 
+// Result of `vpn_killswitch` / `killswitch_status` — real WFP filters in a
+// dynamic BFE session (auto-removed if GridLock exits, even on crash).
+export interface KillswitchStatus {
+  ok?: boolean;
+  armed: boolean;
+  tunnel_found?: boolean;
+  tunnel_count?: number;
+  endpoints?: string[];
+  error?: string;
+}
+
+// Result of `policy_guard_status` / `policy_guard_arm` / `policy_guard_disarm`.
+export interface PolicyGuardStatus {
+  ok: boolean;
+  deployed: boolean;
+  mode?: 'audit' | 'enforce' | 'none';
+  reboot_pending?: boolean;
+  error?: string;
+  msg?: string;
+}
+
+// Result of `nvidia_info` — driver + GPU inventory for the NVIDIA tab.
+export interface NvidiaInfo {
+  ok: boolean;
+  error?: string;
+  gpus?: { name: string; vram: number }[];
+  driver?: string;
+  hags?: boolean;
+  game_mode?: boolean;
+}
+
 // Contract every panel component implements.
 export interface PanelComponent {
   init(viewport: HTMLElement): void | Promise<void>;

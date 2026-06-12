@@ -3,9 +3,13 @@
 // manual deep scan (SHA256 + Authenticode + entropy + VirusTotal via the blind
 // Rust proxy). Intercept verdicts arrive as `security_event` pushes — main.ts
 // feeds them into the shared audit bus, which also drives the log card here.
-import type { PanelComponent, FileScan, InterceptorState } from '../types';
+// Phase 5 additions: the URL scanner (moved from Security Center) and the
+// PowerShell Policy Guard (WDAC signed-only execution, audit-first).
+import type { PanelComponent, FileScan, InterceptorState, UrlScan, PolicyGuardStatus } from '../types';
 import { invoke, pickFile } from '../ipc';
 import { addAudit, onAudit, type AuditEntry } from '../ui/audit';
+import { showNotif } from '../ui/notify';
+import { showConfirm } from '../ui/confirm';
 
 const TEMPLATE = `
   <div class="page-header">
@@ -43,6 +47,40 @@ const TEMPLATE = `
       </div>
       <div id="exe-result" style="margin-top:12px"></div>
     </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div class="card-title" style="margin:0">PowerShell Policy Guard</div>
+      <span class="sec-badge badge-neutral" id="pg-status">…</span>
+    </div>
+    <div style="font-size:12px;color:var(--text2);line-height:1.6">
+      System-wide <b>signed-code-only</b> execution via Windows App Control (WDAC).
+      SRP is deprecated since Windows 11 22H2, so GridLock deploys Microsoft's
+      <i>Signed &amp; Reputable</i> code-integrity policy instead: Windows,
+      Microsoft-signed and reputably-signed apps run; everything else is flagged.
+      <b>Audit mode</b> only logs violations (CodeIntegrity event log) and blocks
+      nothing — start there. <b>Enforce</b> actually blocks unsigned executables
+      and can break legitimate unsigned apps. Rollback is one click (CiTool
+      policy removal, no reboot) and the policy is unsigned, so an administrator
+      can always delete it from CiPolicies\\Active even without GridLock.
+    </div>
+    <div class="btn-row" style="margin-top:14px">
+      <button class="btn btn-ghost" id="pg-audit" disabled>👁 Arm (Audit)</button>
+      <button class="btn btn-danger" id="pg-enforce" disabled>⛔ Enforce</button>
+      <button class="btn btn-ghost" id="pg-disarm" disabled>↩ Disarm</button>
+      <span style="font-size:12px;color:var(--text3);align-self:center" id="pg-msg"></span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-title">🌐 URL / Website Scanner</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px">Checks a URL against VirusTotal — powered by GridLock, free, no API key required.</div>
+    <div style="display:flex;gap:8px">
+      <input id="url-input" type="text" placeholder="https://example.com" style="flex:1;background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none" />
+      <button class="btn btn-primary" id="url-scan-btn">Scan URL</button>
+    </div>
+    <div id="url-result" style="margin-top:12px;display:none"></div>
   </div>
 
   <div class="card" style="margin-top:16px">
@@ -153,6 +191,102 @@ export function create(): PanelComponent {
     }
   }
 
+  // ── PowerShell Policy Guard (WDAC) ─────────────────────────
+  let pgBusy = false;
+  let pgMode: PolicyGuardStatus['mode'] = 'none';
+
+  function paintPg() {
+    const b = el('pg-status');
+    if (b) {
+      b.textContent = pgMode === 'enforce' ? 'ENFORCING' : pgMode === 'audit' ? 'AUDIT' : 'OFF';
+      b.className = `sec-badge ${pgMode === 'enforce' ? 'badge-danger' : pgMode === 'audit' ? 'badge-warn' : 'badge-neutral'}`;
+    }
+    const deployed = pgMode === 'audit' || pgMode === 'enforce';
+    const set = (id: string, disabled: boolean) => {
+      const btn = el(id) as HTMLButtonElement | null;
+      if (btn) btn.disabled = pgBusy || disabled;
+    };
+    set('pg-audit', pgMode === 'audit');
+    set('pg-enforce', pgMode === 'enforce');
+    set('pg-disarm', !deployed);
+  }
+
+  async function refreshPg() {
+    const s = await invoke<PolicyGuardStatus>('policy_guard_status');
+    pgMode = s?.deployed ? (s.mode ?? 'audit') : 'none';
+    paintPg();
+  }
+
+  async function pgApply(action: 'audit' | 'enforce' | 'disarm') {
+    if (pgBusy) return;
+    pgBusy = true;
+    paintPg();
+    const msg = el('pg-msg');
+    if (msg) msg.textContent = 'Working… (builds & deploys a code-integrity policy)';
+    const res =
+      action === 'disarm'
+        ? await invoke<PolicyGuardStatus>('policy_guard_disarm')
+        : await invoke<PolicyGuardStatus>('policy_guard_arm', { enforce: action === 'enforce' });
+    pgBusy = false;
+    if (msg) msg.textContent = '';
+    if (res?.ok) {
+      pgMode = res.deployed ? (res.mode ?? 'audit') : 'none';
+      const note = res.msg ?? 'Policy Guard updated';
+      showNotif(note, res.mode === 'enforce' ? '⛔' : '✓');
+      addAudit('POLICY GUARD', note, res.mode === 'enforce' ? 'warn' : 'ok');
+      if (res.reboot_pending) showNotif('Reboot required for the policy to take effect on this build', '⚠');
+    } else if (res?.error) {
+      showNotif(res.error, '✕');
+      addAudit('POLICY GUARD', res.error, 'warn');
+    }
+    paintPg();
+  }
+
+  function pgEnforceConfirmed() {
+    showConfirm(
+      'Enforce signed-only execution?',
+      'This blocks EVERY unsigned or non-reputably-signed executable system-wide — including legitimate tools, game mods and portable apps without signatures. Run AUDIT mode first and check the CodeIntegrity event log for would-be blocks. Rollback: the Disarm button removes the policy instantly (no reboot).',
+      () => void pgApply('enforce'),
+    );
+  }
+
+  // ── URL scanner (moved from Security Center) ───────────────
+  async function scanURL() {
+    const url = (el('url-input') as HTMLInputElement | null)?.value?.trim();
+    const resultEl = el('url-result');
+    if (!resultEl) return;
+    if (!url) { showNotif('Enter a URL', '⚠'); return; }
+
+    resultEl.style.display = 'block';
+    resultEl.innerHTML = '<div style="color:var(--text2);font-size:12px">Scanning via GridLock…</div>';
+
+    const res = await invoke<UrlScan>('scan_url', { url });
+    if (!res) { resultEl.innerHTML = '<div style="color:var(--text2);font-size:12px">Scanner available in the desktop app.</div>'; return; }
+
+    if (res.ok === false || res.status !== 'completed') {
+      const note = res.error || (res.status === 'queued' ? 'Queued at VirusTotal — re-scan in a moment.' : 'Scan unavailable.');
+      resultEl.innerHTML = `<div style="color:var(--orange);font-size:12px">${esc(note)}</div>`;
+      addAudit('URL SCAN', `${url.substring(0, 40)} — ${res.status}`, 'warn');
+      return;
+    }
+
+    const verdict = res.verdict ?? 'CLEAN';
+    const c = verdict === 'MALICIOUS' ? 'var(--red)' : verdict === 'SUSPICIOUS' ? 'var(--orange)' : 'var(--green)';
+    resultEl.innerHTML = `
+      <div style="border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div style="word-break:break-all;font-size:12px">${esc(url)}</div>
+          <div class="sec-badge" style="background:${c}22;color:${c};border:0.5px solid ${c}66">${verdict}</div>
+        </div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--text2);line-height:1.8">
+          <div style="color:var(--red)">Malicious: ${res.malicious ?? 0}</div>
+          <div style="color:var(--orange)">Suspicious: ${res.suspicious ?? 0}</div>
+          <div style="color:var(--green)">Harmless: ${res.harmless ?? 0}</div>
+        </div>
+      </div>`;
+    addAudit('URL SCAN', `${url.substring(0, 40)} — ${verdict}`, verdict === 'MALICIOUS' ? 'danger' : 'ok');
+  }
+
   // Interceptor-relevant slice of the shared audit bus.
   function renderEvents(entries: readonly AuditEntry[]) {
     const host = el('exe-events');
@@ -179,8 +313,15 @@ export function create(): PanelComponent {
       vp.innerHTML = TEMPLATE;
       el('exe-toggle')?.addEventListener('click', () => void toggle());
       el('exe-browse')?.addEventListener('click', () => void browseScan());
+      el('pg-audit')?.addEventListener('click', () => void pgApply('audit'));
+      el('pg-enforce')?.addEventListener('click', () => pgEnforceConfirmed());
+      el('pg-disarm')?.addEventListener('click', () => void pgApply('disarm'));
+      el('url-scan-btn')?.addEventListener('click', () => void scanURL());
+      el('url-input')?.addEventListener('keydown', (e) => {
+        if ((e as KeyboardEvent).key === 'Enter') void scanURL();
+      });
       unsubAudit = onAudit(renderEvents);
-      await refreshStatus();
+      await Promise.all([refreshStatus(), refreshPg()]);
     },
     dispose() {
       unsubAudit?.();

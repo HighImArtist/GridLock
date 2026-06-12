@@ -1,0 +1,293 @@
+// Native system metrics (sysinfo) + the background push pipeline.
+// NO PowerShell popups for monitoring — GPU reads go through nvidia-smi only.
+use crate::util::{detect_gpu, nvidia_smi, ps, SYS};
+use std::sync::atomic::{AtomicU32, Ordering};
+use sysinfo::{Disks, System};
+use tauri::Emitter;
+
+// Continuously-updated global CPU usage (percent). A single sysinfo refresh
+// always reports 0 — usage is a delta between two refreshes taken at least
+// MINIMUM_CPU_UPDATE_INTERVAL apart. A dedicated background sampler keeps this
+// value fresh and accurate regardless of how often the UI polls it.
+static CPU_USAGE: AtomicU32 = AtomicU32::new(0);
+
+// Metrics push cadence (ms). 250 while the window is focused for a fluid live
+// feel; 1000 when hidden/minimised to tray to stay near-idle. Flipped by the
+// `set_metrics_active` command from the frontend's visibility listeners.
+static METRICS_INTERVAL_MS: AtomicU32 = AtomicU32::new(1000);
+
+pub fn spawn_cpu_sampler() {
+    std::thread::spawn(|| {
+        // new_all() guarantees the per-core CPU list is populated up front.
+        // A bare System::new() leaves the CPU list empty, so global_cpu_usage()
+        // can stay pinned at 0 — which is exactly the "CPU usage not working"
+        // symptom. Prime it with a full CPU refresh before the sampling loop.
+        let mut s = System::new_all();
+        s.refresh_cpu_all();
+        loop {
+            std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+            s.refresh_cpu_all();
+            let usage = s.global_cpu_usage().round().clamp(0.0, 100.0) as u32;
+            CPU_USAGE.store(usage, Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    });
+}
+
+#[tauri::command]
+pub fn get_cpu_usage() -> u32 {
+    CPU_USAGE.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+pub fn get_ram_usage() -> u32 {
+    let mut sys = SYS.lock().unwrap();
+    sys.refresh_memory();
+    let total = sys.total_memory() as f64;
+    if total == 0.0 {
+        return 0;
+    }
+    ((sys.used_memory() as f64 / total) * 100.0).round() as u32
+}
+
+#[tauri::command]
+pub fn get_disk_usage() -> u32 {
+    let disks = Disks::new_with_refreshed_list();
+    if let Some(d) = disks.list().first() {
+        let total = d.total_space() as f64;
+        if total == 0.0 {
+            return 0;
+        }
+        let used = total - d.available_space() as f64;
+        return ((used / total) * 100.0).round() as u32;
+    }
+    0
+}
+
+#[tauri::command]
+pub fn get_gpu_temp() -> u32 {
+    nvidia_smi("--query-gpu=temperature.gpu --format=csv,noheader,nounits")
+        .and_then(|o| o.lines().next().map(|l| l.trim().to_string()))
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn get_gpu_usage() -> u32 {
+    nvidia_smi("--query-gpu=utilization.gpu --format=csv,noheader,nounits")
+        .and_then(|o| {
+            o.lines()
+                .next()
+                .map(|l| l.replace('%', "").trim().to_string())
+        })
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn get_uptime() -> String {
+    let secs = System::uptime();
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+// Specs never change while the app runs, but collecting them spawns nvidia-smi
+// + 2-3 PowerShells (~1-2s). Computed once on a blocking worker (a sync command
+// would stall the main thread for that long), then served from cache instantly.
+static HW_CACHE: once_cell::sync::Lazy<std::sync::Mutex<Option<serde_json::Value>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+#[tauri::command]
+pub async fn get_hardware_info() -> serde_json::Value {
+    if let Some(cached) = HW_CACHE.lock().unwrap().clone() {
+        return cached;
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let info = hardware_info_uncached();
+        *HW_CACHE.lock().unwrap() = Some(info.clone());
+        info
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+fn hardware_info_uncached() -> serde_json::Value {
+    let mut sys = SYS.lock().unwrap();
+    sys.refresh_cpu_all();
+    let cpu = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .unwrap_or_default();
+    let cores = sys.physical_core_count().unwrap_or(0);
+    let total_ram = sys.total_memory() / 1024 / 1024 / 1024;
+    drop(sys);
+    let (gpu, gpu_vram) = detect_gpu();
+    let (gpu_driver, _, _) = ps("(Get-CimInstance Win32_VideoController | Where-Object { $_.AdapterRAM -gt 0 } | Sort-Object AdapterRAM -Descending | Select-Object -First 1).DriverVersion");
+    let (os, _, _) = ps("(Get-CimInstance Win32_OperatingSystem).Caption");
+    serde_json::json!({
+        "cpu": if cpu.is_empty() { "Unknown CPU".into() } else { cpu },
+        "cores": cores,
+        "gpu": gpu,
+        "gpu_vram": gpu_vram,
+        "gpu_driver": if gpu_driver.is_empty() { "Unknown".into() } else { gpu_driver },
+        "ram": format!("{}GB", total_ram),
+        "os": if os.is_empty() { "Windows".into() } else { os }
+    })
+}
+
+#[tauri::command]
+pub fn get_processes() -> serde_json::Value {
+    let mut sys = SYS.lock().unwrap();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+
+    // Collect every running process as a flat "instance" record.
+    let instances: Vec<serde_json::Value> = sys
+        .processes()
+        .values()
+        .map(|p| {
+            serde_json::json!({
+                "name": p.name().to_string_lossy(),
+                "pid": p.pid().as_u32(),
+                "cpu": (p.cpu_usage() as f64 * 10.0).round() / 10.0,
+                "ram": ((p.memory() as f64 / 1024.0 / 1024.0) * 10.0).round() / 10.0,
+                "status": format!("{:?}", p.status()),
+                "priority": "Normal"
+            })
+        })
+        .collect();
+    drop(sys);
+
+    // Group by process name (Task-Manager style): one row per app, with each
+    // individual instance folded away as a child you can expand. No duplicate
+    // top-level names. CPU/RAM are summed across the group.
+    let mut order: Vec<String> = Vec::new();
+    let mut groups: std::collections::HashMap<String, Vec<serde_json::Value>> =
+        std::collections::HashMap::new();
+    for inst in instances {
+        let name = inst["name"].as_str().unwrap_or("unknown").to_string();
+        if !groups.contains_key(&name) {
+            order.push(name.clone());
+        }
+        groups.entry(name).or_default().push(inst);
+    }
+
+    let mut grouped: Vec<serde_json::Value> = order
+        .into_iter()
+        .map(|name| {
+            let mut members = groups.remove(&name).unwrap_or_default();
+            // Sort instances within the group by RAM so the heaviest shows first.
+            members.sort_by(|a, b| {
+                b["ram"]
+                    .as_f64()
+                    .unwrap_or(0.0)
+                    .partial_cmp(&a["ram"].as_f64().unwrap_or(0.0))
+                    .unwrap()
+            });
+            let total_cpu = members
+                .iter()
+                .map(|m| m["cpu"].as_f64().unwrap_or(0.0))
+                .sum::<f64>();
+            let total_ram = members
+                .iter()
+                .map(|m| m["ram"].as_f64().unwrap_or(0.0))
+                .sum::<f64>();
+            let count = members.len();
+            let lead_pid = members.first().and_then(|m| m["pid"].as_u64()).unwrap_or(0);
+            let status = members
+                .first()
+                .and_then(|m| m["status"].as_str())
+                .unwrap_or("Run")
+                .to_string();
+            // Only attach children when there is more than one instance to fold.
+            let children = if count > 1 {
+                serde_json::json!(members)
+            } else {
+                serde_json::json!([])
+            };
+            serde_json::json!({
+                "name": name,
+                "pid": lead_pid,
+                "count": count,
+                "cpu": (total_cpu * 10.0).round() / 10.0,
+                "ram": (total_ram * 10.0).round() / 10.0,
+                "status": status,
+                "priority": "Normal",
+                "children": children
+            })
+        })
+        .collect();
+
+    grouped.sort_by(|a, b| {
+        b["ram"]
+            .as_f64()
+            .unwrap_or(0.0)
+            .partial_cmp(&a["ram"].as_f64().unwrap_or(0.0))
+            .unwrap()
+    });
+    grouped.truncate(50);
+    serde_json::json!(grouped)
+}
+
+#[tauri::command]
+pub fn kill_process(pid: u32) -> serde_json::Value {
+    let mut sys = SYS.lock().unwrap();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    if let Some(proc) = sys.process(sysinfo::Pid::from_u32(pid)) {
+        let ok = proc.kill();
+        serde_json::json!({ "ok": ok })
+    } else {
+        serde_json::json!({ "ok": false, "error": "Process not found" })
+    }
+}
+
+// Push pipeline: stream system metrics to the UI on a background thread so the
+// frontend never polls. CPU/RAM/disk/uptime are cheap native reads emitted every
+// second; GPU stats spawn nvidia-smi, so they refresh every 5th tick and are
+// cached in between. Replaces the old per-metric IPC pull loop.
+pub fn spawn_metrics_emitter(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut gpu_temp = 0u32;
+        let mut gpu_usage = 0u32;
+        // Force a GPU read on the first iteration.
+        let mut last_gpu = std::time::Instant::now() - std::time::Duration::from_secs(10);
+        loop {
+            let cpu = CPU_USAGE.load(Ordering::Relaxed);
+            let ram = get_ram_usage();
+            let disk = get_disk_usage();
+            let uptime = get_uptime();
+            // GPU stats spawn nvidia-smi (expensive), so refresh at most ~once a
+            // second regardless of the UI cadence; cached in between.
+            if last_gpu.elapsed() >= std::time::Duration::from_millis(1000) {
+                gpu_temp = get_gpu_temp();
+                gpu_usage = get_gpu_usage();
+                last_gpu = std::time::Instant::now();
+            }
+            let _ = app.emit(
+                "metrics",
+                serde_json::json!({
+                    "cpu": cpu,
+                    "ram": ram,
+                    "disk": disk,
+                    "uptime": uptime,
+                    "gpu_temp": gpu_temp,
+                    "gpu_usage": gpu_usage,
+                }),
+            );
+            let interval = METRICS_INTERVAL_MS.load(Ordering::Relaxed).max(50) as u64;
+            std::thread::sleep(std::time::Duration::from_millis(interval));
+        }
+    });
+}
+
+// Frontend visibility signal: 250ms cadence when the window is focused/visible,
+// 1000ms when hidden or minimised to the tray. Keeps the live UI fluid without
+// burning cycles while the user isn't looking.
+#[tauri::command]
+pub fn set_metrics_active(active: bool) {
+    METRICS_INTERVAL_MS.store(if active { 250 } else { 1000 }, Ordering::Relaxed);
+}

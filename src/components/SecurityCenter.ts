@@ -7,7 +7,7 @@
 //   the community). No API key input.
 // - GridLock's own modules report honest build state (PLANNED until shipped).
 // All scan commands are async on the Rust side, so the window never freezes.
-import type { PanelComponent, SecurityScan, DefenderScan, UrlScan } from '../types';
+import type { PanelComponent, SecurityScan, DefenderScan, InterceptorState, KillswitchStatus } from '../types';
 import { invoke } from '../ipc';
 import { getSecurityStatus } from '../security';
 import { showNotif } from '../ui/notify';
@@ -94,13 +94,14 @@ const TEMPLATE = `
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px">GridLock's own protection features and their real implementation state. Honest status — nothing here reports active until it ships.</div>
     <div class="sec-item">
       <div class="sec-icon warn">🧱</div>
-      <div class="sec-text"><div class="sec-name">WFP Kill Switch</div><div class="sec-desc">Kernel WFP filters dropping non-VPN traffic on tunnel loss — Phase 5</div></div>
-      <div class="sec-badge badge-neutral">PLANNED</div>
+      <div class="sec-text"><div class="sec-name">WFP Kill Switch</div><div class="sec-desc" id="gl-wfp-desc">User-mode WFP filters — only loopback, the VPN tunnel and its endpoint may pass. Dynamic BFE session: filters vanish if GridLock exits.</div></div>
+      <button class="btn btn-ghost" id="gl-wfp-btn" style="font-size:11px;margin-right:8px">…</button>
+      <div class="sec-badge badge-neutral" id="gl-wfp">…</div>
     </div>
     <div class="sec-item">
-      <div class="sec-icon warn">🔒</div>
-      <div class="sec-text"><div class="sec-name">EXE / MSI Interceptor</div><div class="sec-desc">WinVerifyTrust signature check + TOCTOU lock on new binaries — Phase 3</div></div>
-      <div class="sec-badge badge-neutral">PLANNED</div>
+      <div class="sec-icon ok">🔒</div>
+      <div class="sec-text"><div class="sec-name">EXE / MSI Interceptor</div><div class="sec-desc">WinVerifyTrust signature check + TOCTOU lock on new binaries — arm it in the EXE Interceptor tab</div></div>
+      <div class="sec-badge badge-neutral" id="gl-int">…</div>
     </div>
     <div class="sec-item">
       <div class="sec-icon ok">🔑</div>
@@ -112,16 +113,6 @@ const TEMPLATE = `
       <div class="sec-text"><div class="sec-name">Pinned + SHA256-Verified Updates</div><div class="sec-desc">Update endpoints hardcoded and hash-checked — shipped in the installer pipeline</div></div>
       <div class="sec-badge badge-ok">ACTIVE</div>
     </div>
-  </div>
-
-  <div class="card mb8">
-    <div class="card-title">🌐 URL / Website Scanner</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px">Checks a URL against VirusTotal — powered by GridLock, free, no API key required.</div>
-    <div style="display:flex;gap:8px">
-      <input id="url-input" type="text" placeholder="https://example.com" style="flex:1;background:var(--bg3);border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none" />
-      <button class="btn btn-primary" id="url-scan-btn">Scan URL</button>
-    </div>
-    <div id="url-result" style="margin-top:12px;display:none"></div>
   </div>
 
   <div class="card">
@@ -270,40 +261,50 @@ export function create(): PanelComponent {
     addAudit('SECURITY SCAN', `Score: ${score}/100 · Issues: ${issues.length}`, score > 80 ? 'ok' : 'warn');
   }
 
-  async function scanURL() {
-    const url = $<HTMLInputElement>('url-input')?.value?.trim();
-    const resultEl = $('url-result');
-    if (!resultEl) return;
-    if (!url) { showNotif('Enter a URL', '⚠'); return; }
+  // GridLock Modules card: live state for the WFP kill switch + interceptor.
+  let ksArmed = false;
+  let ksBusy = false;
 
-    resultEl.style.display = 'block';
-    resultEl.innerHTML = '<div style="color:var(--text2);font-size:12px">Scanning via GridLock…</div>';
-
-    const res = await invoke<UrlScan>('scan_url', { url });
-    if (!res) { resultEl.innerHTML = '<div style="color:var(--text2);font-size:12px">Scanner available in the desktop app.</div>'; return; }
-
-    if (res.ok === false || res.status !== 'completed') {
-      const note = res.error || (res.status === 'queued' ? 'Queued at VirusTotal — re-scan in a moment.' : 'Scan unavailable.');
-      resultEl.innerHTML = `<div style="color:var(--orange);font-size:12px">${note}</div>`;
-      addAudit('URL SCAN', `${url.substring(0, 40)} — ${res.status}`, 'warn');
-      return;
+  function paintKs() {
+    const btn = $<HTMLButtonElement>('gl-wfp-btn');
+    if (btn) {
+      btn.disabled = ksBusy;
+      btn.textContent = ksArmed ? '⏸ Disarm' : '🛡 Arm';
     }
+    badge('gl-wfp', ksArmed ? 'ARMED' : 'OFF', ksArmed ? 'ok' : 'neutral');
+  }
 
-    const verdict = res.verdict ?? 'CLEAN';
-    const c = verdict === 'MALICIOUS' ? 'var(--red)' : verdict === 'SUSPICIOUS' ? 'var(--orange)' : 'var(--green)';
-    resultEl.innerHTML = `
-      <div style="border:0.5px solid var(--border2);border-radius:var(--radius-sm);padding:14px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <div style="word-break:break-all;font-size:12px">${url}</div>
-          <div class="sec-badge" style="background:${c}22;color:${c};border:0.5px solid ${c}66">${verdict}</div>
-        </div>
-        <div style="font-family:var(--mono);font-size:11px;color:var(--text2);line-height:1.8">
-          <div style="color:var(--red)">Malicious: ${res.malicious ?? 0}</div>
-          <div style="color:var(--orange)">Suspicious: ${res.suspicious ?? 0}</div>
-          <div style="color:var(--green)">Harmless: ${res.harmless ?? 0}</div>
-        </div>
-      </div>`;
-    addAudit('URL SCAN', `${url.substring(0, 40)} — ${verdict}`, verdict === 'MALICIOUS' ? 'danger' : 'ok');
+  async function loadModules() {
+    const [ks, ic] = await Promise.all([
+      invoke<KillswitchStatus>('killswitch_status'),
+      invoke<InterceptorState>('interceptor_status'),
+    ]);
+    ksArmed = ks?.armed ?? false;
+    paintKs();
+    const desc = $('gl-wfp-desc');
+    if (desc && ks) {
+      const tun = ks.tunnel_found ? `tunnel detected (${ks.tunnel_count})` : 'no VPN tunnel up';
+      const eps = ks.endpoints?.length ? ` · endpoints: ${ks.endpoints.join(', ')}` : '';
+      desc.textContent = `User-mode WFP filters, dynamic BFE session (auto-rollback on exit) — ${tun}${eps}`;
+    }
+    badge('gl-int', ic?.running ? 'ARMED' : 'OFF', ic?.running ? 'ok' : 'neutral');
+  }
+
+  async function toggleKillswitch() {
+    if (ksBusy) return;
+    ksBusy = true;
+    paintKs();
+    const res = await invoke<KillswitchStatus>('vpn_killswitch', { enable: !ksArmed });
+    ksBusy = false;
+    if (res?.ok) {
+      ksArmed = res.armed;
+      showNotif(ksArmed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', ksArmed ? '🛡' : '✓');
+    } else if (res?.error) {
+      showNotif(res.error, '✕');
+      addAudit('KILL SWITCH', res.error, 'warn');
+    }
+    paintKs();
+    void loadModules();
   }
 
   return {
@@ -315,13 +316,11 @@ export function create(): PanelComponent {
       vp.querySelector('#sec-refresh')?.addEventListener('click', () => void loadStatus(true));
       vp.querySelector('#def-quick')?.addEventListener('click', () => void defenderScan(false));
       vp.querySelector('#def-full')?.addEventListener('click', () => void defenderScan(true));
-      vp.querySelector('#url-scan-btn')?.addEventListener('click', () => void scanURL());
-      vp.querySelector('#url-input')?.addEventListener('keydown', (e) => {
-        if ((e as KeyboardEvent).key === 'Enter') void scanURL();
-      });
+      vp.querySelector('#gl-wfp-btn')?.addEventListener('click', () => void toggleKillswitch());
 
       unsubAudit = onAudit(() => renderAudit()); // live audit log, renders now + on every event
       void loadStatus();
+      void loadModules();
     },
     dispose() {
       clearInterval(progTimer);

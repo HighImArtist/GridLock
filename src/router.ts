@@ -13,6 +13,7 @@ const registry: Record<string, Loader> = {
   security: async () => (await import('./components/SecurityCenter')).create(),
   exe: async () => (await import('./components/ExeInterceptor')).create(),
   ai: async () => (await import('./components/AiAssistant')).create(),
+  nvidia: async () => (await import('./components/NvidiaOptimizer')).create(),
 };
 
 const TITLES: Record<string, string> = {
@@ -64,10 +65,14 @@ export function initRouter(vp: HTMLElement): void {
     });
   });
 
-  // Idle-time prefetch of heavier panels so first-open is instant (Phase B will
-  // register them here). Cheap no-op today.
+  // Idle-time prefetch of every real panel chunk so first-open never waits on
+  // a network/disk fetch — the code is already in module cache when clicked.
   const prefetch = () => {
     void import('./components/SystemMonitor');
+    void import('./components/SecurityCenter');
+    void import('./components/ExeInterceptor');
+    void import('./components/AiAssistant');
+    void import('./components/NvidiaOptimizer');
   };
   if ('requestIdleCallback' in window) (window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(prefetch);
 
