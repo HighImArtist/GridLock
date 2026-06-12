@@ -28,3 +28,6 @@ src-tauri/graphify-out/
 .graphifyignore
 src-tauri/gen/
 install_out.txt
+
+# Keep the README visible to collaborators (overrides *.md above)
+!README.md
