@@ -114,7 +114,7 @@ fn endpoint_addrs() -> Vec<(u32, u16)> {
             if !line.to_lowercase().starts_with("endpoint") {
                 continue;
             }
-            let Some(host_port) = line.splitn(2, '=').nth(1).map(str::trim) else { continue };
+            let Some(host_port) = line.split_once('=').map(|x| x.1).map(str::trim) else { continue };
             // Resolve hostname endpoints too; collect only IPv4 results.
             if let Ok(addrs) = host_port.to_socket_addrs() {
                 for a in addrs {
@@ -200,10 +200,12 @@ fn add_filter(
     weight: u8,
     conds: &[FWPM_FILTER_CONDITION0],
 ) -> u32 {
-    let mut filter = FWPM_FILTER0::default();
-    filter.displayData = FWPM_DISPLAY_DATA0 {
-        name: windows::core::PWSTR(name_w.as_ptr() as *mut u16),
-        description: windows::core::PWSTR::null(),
+    let mut filter = FWPM_FILTER0 {
+        displayData: FWPM_DISPLAY_DATA0 {
+            name: windows::core::PWSTR(name_w.as_ptr() as *mut u16),
+            description: windows::core::PWSTR::null(),
+        },
+        ..Default::default()
     };
     filter.layerKey = layer;
     filter.subLayerKey = SUBLAYER_KEY;

@@ -31,7 +31,7 @@ pub async fn nvidia_info() -> serde_json::Value {
         if let Some(nv) = nvidia_smi("--query-gpu=name,memory.total --format=csv,noheader,nounits") {
             for line in nv.lines() {
                 let parts: Vec<&str> = line.split(',').collect();
-                let name = parts.get(0).map(|s| s.trim().to_string()).unwrap_or_default();
+                let name = parts.first().map(|s| s.trim().to_string()).unwrap_or_default();
                 let vram = parts
                     .get(1)
                     .and_then(|s| s.trim().parse::<f64>().ok())

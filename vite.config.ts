@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
 
 // Tauri v2 + Vite. The Rust side runs `npm run dev` (this server) for `tauri dev`
 // and `npm run build` (vite build -> dist) for `tauri build`.
 export default defineConfig({
+  plugins: [react()],
   // Tauri expects a fixed, predictable dev server.
   clearScreen: false,
   server: {

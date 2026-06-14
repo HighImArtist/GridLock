@@ -13,13 +13,13 @@
     --surface3: rgba(255,255,255,0.10);
     --border: rgba(255,255,255,0.08);
     --border2: rgba(255,255,255,0.14);
-    /* Cybernetic accent: high-contrast red is the primary interactive/active
-       colour; blue/indigo kept as secondary for charts & links. */
-    --accent: #ff2740;
-    --accent2: #ff5063;
-    --accent3: #b3121f;
-    --accent-blue: #3b82f6;
-    --accent-glow: rgba(255,39,64,0.45);
+    /* GridLock v3 accent: vibrant electric blue is the primary interactive/active
+       colour against obsidian. (Was crimson in v2.) */
+    --accent: #3498db;
+    --accent2: #5dade2;
+    --accent3: #1f6391;
+    --accent-blue: #3498db;
+    --accent-glow: rgba(52,152,219,0.45);
     --green: #22c55e;
     --green2: #16a34a;
     --red: #ef4444;

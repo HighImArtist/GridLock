@@ -2,13 +2,21 @@
 // Native metrics (sysinfo) — NO PowerShell popups for monitoring
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod comsec;
+mod debloat;
+mod display;
+mod gpu;
 mod interceptor;
+mod malwarebytes;
 mod metrics;
+mod nvapi;
 mod nvidia;
 mod policy_guard;
+mod precision;
 mod scanner;
+mod troubleshoot;
+mod tweaks;
 mod util;
-mod vault;
 mod wfp;
 
 use tauri::{
@@ -16,7 +24,75 @@ use tauri::{
     tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState},
     Manager, WindowEvent,
 };
-use util::{nvidia_smi, nvidia_smi_exe, ps, ps_result};
+use util::{nvidia_smi, nvidia_smi_exe, ps};
+
+// ── Elevation ────────────────────────────────────────────────
+// True when the current process token is elevated (running as admin). HKCU
+// tweaks never need this; HKLM tweaks / WFP / WDAC do.
+#[cfg(target_os = "windows")]
+fn process_is_elevated() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut ret_len = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut elevation as *mut _ as *mut core::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut ret_len,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok && elevation.TokenIsElevated != 0
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn process_is_elevated() -> bool {
+    true
+}
+
+#[tauri::command]
+fn elevation_status() -> serde_json::Value {
+    serde_json::json!({ "elevated": process_is_elevated() })
+}
+
+// Relaunch GridLock elevated and exit this (non-elevated) instance. Because the
+// single-instance plugin would otherwise treat the new elevated process as a
+// duplicate and bounce it, we launch an elevated PowerShell that first WAITS for
+// this PID to exit, then starts GridLock — so the elevated copy comes up as the
+// sole instance. One UAC prompt; if the user declines, nothing changes.
+#[tauri::command]
+fn relaunch_as_admin() -> serde_json::Value {
+    if process_is_elevated() {
+        return serde_json::json!({ "ok": true, "already": true });
+    }
+    let exe = match std::env::current_exe() {
+        Ok(p) => p.display().to_string(),
+        Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
+    };
+    let safe_exe = exe.replace('\'', "''");
+    let pid = std::process::id();
+    let cmd = format!(
+        "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command','Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath ''{safe_exe}'''"
+    );
+    let (_, err, ok) = ps(&cmd);
+    if ok {
+        // The elevated launcher is waiting on our exit — leave now so it can start.
+        std::process::exit(0);
+    }
+    serde_json::json!({ "ok": false,
+        "error": if err.is_empty() { "Elevation was cancelled".to_string() } else { err } })
+}
 
 #[tauri::command]
 fn apply_registry(key: String, name: String, value: String, kind: String) -> serde_json::Value {
@@ -29,40 +105,179 @@ fn apply_registry(key: String, name: String, value: String, kind: String) -> ser
     if !allowed.iter().any(|p| key.starts_with(p)) {
         return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
     }
-    let safe_key = key.replace('\'', "");
-    let safe_name = name.replace('\'', "");
-    // The value is the only field PowerShell would otherwise see unquoted:
-    // DWords must parse as integers, strings are single-quoted with '' escaping
-    // so no frontend input can ever break out into the command stream.
-    let (safe_val, ktype) = if kind == "string" {
-        (format!("'{}'", value.replace('\'', "''")), "String")
+    // HKCU is per-user and always writable; HKLM is system-wide and needs admin.
+    // When we're not elevated, fail fast with an actionable message instead of a
+    // slow PowerShell spawn that just returns "Access to the registry key is
+    // denied". The UI turns `needs_admin` into the Restart-as-Administrator flow.
+    if key.starts_with("HKLM") && !process_is_elevated() {
+        return serde_json::json!({ "ok": false, "needs_admin": true,
+            "error": "This is a system-wide setting — restart GridLock as administrator to change it." });
+    }
+    // Native write — no PowerShell spawn, no string interpolation into a shell.
+    // The path is allowlisted (above) and split exactly like read_registry; the
+    // value is type-checked into typed bytes before it ever reaches the Win32
+    // registry API, so a frontend value can never alter which key/op runs.
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+        REG_VALUE_TYPE,
+    };
+
+    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
+        (HKEY_CURRENT_USER, s)
+    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
+        (HKEY_LOCAL_MACHINE, s)
     } else {
-        match value.trim().parse::<i64>() {
-            Ok(n) => (n.to_string(), "DWord"),
-            Err(_) => {
-                return serde_json::json!({ "ok": false, "error": "DWord value must be an integer" })
+        return serde_json::json!({ "ok": false, "error": "Unsupported registry root" });
+    };
+
+    // Type-check the value first (mirrors the frontend contract): a "string"
+    // tweak becomes REG_SZ (UTF-16 + NUL); anything else is a DWORD and must be
+    // an integer in 32-bit range (negatives accepted as two's-complement).
+    let (ty, bytes): (REG_VALUE_TYPE, Vec<u8>) = if kind == "string" {
+        let units: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+        (REG_SZ, units.iter().flat_map(|u| u.to_le_bytes()).collect())
+    } else {
+        let n = match value.trim().parse::<i64>() {
+            Ok(n) if (i32::MIN as i64..=u32::MAX as i64).contains(&n) => n,
+            _ => {
+                return serde_json::json!({ "ok": false,
+                    "error": "DWord value must be a 32-bit integer" })
             }
+        };
+        let d = if n < 0 { n as i32 as u32 } else { n as u32 };
+        (REG_DWORD, d.to_le_bytes().to_vec())
+    };
+
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let sub_w = wide(sub);
+    let name_w = wide(&name);
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        // Create-or-open in one call (New-Item's job, atomically). NON_VOLATILE so
+        // the value survives reboot exactly as the Set-ItemProperty path did.
+        let status = RegCreateKeyExW(
+            root,
+            PCWSTR(sub_w.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut hkey,
+            None,
+        );
+        if status != ERROR_SUCCESS {
+            return serde_json::json!({ "ok": false,
+                "error": format!("Could not open registry key (error {})", status.0) });
+        }
+        let set = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), None, ty, Some(&bytes));
+        let _ = RegCloseKey(hkey);
+        if set != ERROR_SUCCESS {
+            return serde_json::json!({ "ok": false,
+                "error": format!("Registry write failed (error {})", set.0) });
+        }
+    }
+    serde_json::json!({ "ok": true, "error": "" })
+}
+
+// Read-only sibling of `apply_registry` (same allowlist) so the UI can show
+// the real current ON/OFF state of a tweak instead of guessing. Native
+// RegGetValueW — the old PowerShell version cost a ~300ms process spawn PER
+// SETTING ROW, which is why the tweak tabs loaded slowly. DWORDs come back as
+// decimal strings to keep the existing frontend contract.
+#[tauri::command]
+fn read_registry(key: String, name: String) -> serde_json::Value {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_QWORD, REG_VALUE_TYPE,
+        RRF_RT_ANY,
+    };
+
+    let allowed = [
+        "HKCU:\\",
+        "HKLM:\\SYSTEM\\CurrentControlSet",
+        "HKLM:\\SOFTWARE\\Policies",
+        "HKLM:\\SOFTWARE\\Microsoft\\Windows",
+    ];
+    if !allowed.iter().any(|p| key.starts_with(p)) {
+        return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
+    }
+    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
+        (HKEY_CURRENT_USER, s)
+    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
+        (HKEY_LOCAL_MACHINE, s)
+    } else {
+        return serde_json::json!({ "ok": false, "error": "Unsupported registry root" });
+    };
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let sub_w = wide(sub);
+    let name_w = wide(&name);
+    let mut ty = REG_VALUE_TYPE(0);
+    let mut buf = [0u8; 2048];
+    let mut size = buf.len() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            PCWSTR(sub_w.as_ptr()),
+            PCWSTR(name_w.as_ptr()),
+            RRF_RT_ANY,
+            Some(&mut ty),
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        // Missing key/value is a normal "tweak not set" answer, not an error.
+        return serde_json::json!({ "ok": true, "exists": false, "value": "" });
+    }
+    let value = match ty {
+        REG_DWORD => u32::from_le_bytes(buf[..4].try_into().unwrap()).to_string(),
+        REG_QWORD => u64::from_le_bytes(buf[..8].try_into().unwrap()).to_string(),
+        _ => {
+            // REG_SZ / REG_EXPAND_SZ: UTF-16, size includes the NUL terminator.
+            let units: Vec<u16> = buf[..size as usize]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&u| u != 0)
+                .collect();
+            String::from_utf16_lossy(&units)
         }
     };
-    let cmd = format!(
-        "if (-not (Test-Path '{0}')) {{ New-Item -Path '{0}' -Force | Out-Null }}; Set-ItemProperty -Path '{0}' -Name '{1}' -Value {2} -Type {3} -Force",
-        safe_key, safe_name, safe_val, ktype
-    );
-    ps_result(&cmd)
+    serde_json::json!({ "ok": true, "exists": true, "value": value })
 }
 
 #[tauri::command]
 async fn scan_security() -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(|| {
-    let (def, _, _) = ps("(Get-MpComputerStatus).RealTimeProtectionEnabled");
-    // All firewall profiles must be enabled to count as protected.
-    let (fw, _, _) = ps(
-        "(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq $false } | Measure-Object).Count",
-    );
+    // Defender real-time protection: native WMI (MSFT_MpComputerStatus) first,
+    // PowerShell fallback only when COM is unavailable.
+    let defender = match comsec::defender_status()
+        .and_then(|m| m.get("RealTimeProtectionEnabled").and_then(|v| v.as_bool()))
+    {
+        Some(b) => b,
+        None => {
+            let (def, _, _) = ps("(Get-MpComputerStatus).RealTimeProtectionEnabled");
+            def.to_lowercase().contains("true")
+        }
+    };
+    // All firewall profiles must be enabled to count as protected. Native
+    // INetFwPolicy2 first, PowerShell fallback.
+    let firewall = match comsec::firewall_profiles() {
+        Some((d, p, u)) => d && p && u,
+        None => {
+            let (fw, _, _) = ps(
+                "(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq $false } | Measure-Object).Count",
+            );
+            fw.trim() == "0" // zero disabled profiles == all on
+        }
+    };
     let (smb1, _, _) = ps("(Get-SmbServerConfiguration).EnableSMB1Protocol");
     let (uac, _, _) = ps("(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA");
-    let defender = def.to_lowercase().contains("true");
-    let firewall = fw.trim() == "0"; // zero disabled profiles == all on
     let smb1_on = smb1.to_lowercase().contains("true");
     let uac_on = uac.trim() == "1";
 
@@ -106,6 +321,71 @@ async fn scan_security() -> serde_json::Value {
 #[tauri::command]
 async fn get_security_status() -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(|| {
+        // Native COM (WMI + INetFwPolicy2) first; the PowerShell round-trip is the
+        // fallback only when COM is unavailable, so the panel never goes blank.
+        security_status_native().unwrap_or_else(security_status_powershell)
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+// Assemble the Windows-Security posture natively: MSFT_MpComputerStatus (WMI),
+// the three firewall profiles (INetFwPolicy2), recent threat names (MSFT_MpThreat),
+// and two registry DWORDs (HVCI memory integrity + UAC). None if Defender WMI is
+// unavailable — the caller then falls back to PowerShell so nothing is lost.
+fn security_status_native() -> Option<serde_json::Value> {
+    let mp = comsec::defender_status()?;
+    let (fw_d, fw_p, fw_u) = comsec::firewall_profiles()?;
+    let b = |k: &str| mp.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let i = |k: &str| mp.get(k).and_then(|v| v.as_i64()).unwrap_or(0);
+    let s = |k: &str| {
+        mp.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let threats = comsec::defender_threats().unwrap_or_default();
+    // HVCI (core isolation) + UAC are plain HKLM DWORDs — native allowlisted reads.
+    let read_dw = |key: &str, name: &str| -> Option<u32> {
+        let v = read_registry(key.to_string(), name.to_string());
+        if v.get("exists").and_then(|x| x.as_bool()) == Some(true) {
+            v.get("value")
+                .and_then(|x| x.as_str())
+                .and_then(|x| x.parse::<u32>().ok())
+        } else {
+            None
+        }
+    };
+    let ci = read_dw(
+        "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+        "Enabled",
+    );
+    let uac = read_dw(
+        "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+        "EnableLUA",
+    );
+    Some(serde_json::json!({
+        "ok": true,
+        "realtime": b("RealTimeProtectionEnabled"),
+        "antivirus": b("AntivirusEnabled"),
+        "antispyware": b("AntispywareEnabled"),
+        "nis": b("NISEnabled"),
+        "tamper": b("IsTamperProtected"),
+        "sig_age": i("AntivirusSignatureAge"),
+        "sig_version": s("AntivirusSignatureVersion"),
+        "quick_scan_age": i("QuickScanAge"),
+        "full_scan_age": i("FullScanAge"),
+        "fw_domain": fw_d,
+        "fw_private": fw_p,
+        "fw_public": fw_u,
+        "memory_integrity": ci == Some(1),
+        "uac": uac == Some(1),
+        "threats": threats.join("; "),
+        "threat_count": threats.len(),
+    }))
+}
+
+fn security_status_powershell() -> serde_json::Value {
     // Single round-trip: every probe runs in one hidden PowerShell, serialized via
     // ConvertTo-Json. `threats` is joined to a string to dodge PS's single-element
     // array-unwrap quirk. [bool]/[int] casts force stable JSON scalar types.
@@ -145,21 +425,6 @@ $t = @(Get-MpThreat | Sort-Object InitialDetectionTime -Descending | Select-Obje
         }
         Err(e) => serde_json::json!({ "ok": false, "error": format!("parse error: {e}") }),
     }
-    })
-    .await
-    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
-}
-
-#[tauri::command]
-fn apply_hardening(action: String) -> serde_json::Value {
-    let cmd = match action.as_str() {
-        "disable_smb1" => "Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force",
-        "enable_defender" => "Set-MpPreference -DisableRealtimeMonitoring $false",
-        "enable_firewall" => "Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True",
-        "disable_remote" => "Set-ItemProperty -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name 'fDenyTSConnections' -Value 1",
-        _ => return serde_json::json!({ "ok": false, "error": "Unknown action" }),
-    };
-    ps_result(cmd)
 }
 
 // Trigger a real Microsoft Defender scan (QuickScan by default, FullScan when
@@ -305,12 +570,22 @@ fn import_wg_config(raw: String, name: String) -> serde_json::Value {
     if !clean.contains("[Interface]") || !clean.contains("[Peer]") {
         return serde_json::json!({ "ok": false, "error": "Invalid WireGuard config structure" });
     }
+    // Field-level validation: the mandatory keys must be present and well-formed
+    // before we persist the file, so a malformed paste fails here with a clear
+    // message instead of silently producing a tunnel that won't come up. Error
+    // text never echoes key material.
+    if let Err(e) = validate_wg_config(&clean) {
+        return serde_json::json!({ "ok": false, "error": e });
+    }
     let safe = name
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect::<String>();
     let dir = "C:\\ProgramData\\GridLock\\vpn";
     let _ = std::fs::create_dir_all(dir);
+    // Lock the directory down BEFORE writing the key file, so the new .conf
+    // inherits the restricted ACL and no other standard user can read it.
+    harden_vpn_dir_acls();
     let path = format!(
         "{}\\{}.conf",
         dir,
@@ -326,6 +601,175 @@ fn import_wg_config(raw: String, name: String) -> serde_json::Value {
     }
 }
 
+// A WireGuard key is 32 bytes, base64-encoded → exactly 44 chars with one
+// trailing '=' pad. Shape-check only (no decode); never logs the value.
+fn is_wg_key(s: &str) -> bool {
+    s.len() == 44
+        && s.as_bytes()[43] == b'='
+        && s.bytes()
+            .take(43)
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
+// host:port (IPv4 / hostname / [IPv6]:port), no whitespace, port in 1..=65535.
+fn is_valid_endpoint(ep: &str) -> bool {
+    if ep.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let Some((host, port)) = ep.rsplit_once(':') else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    !host.is_empty() && port.parse::<u16>().map(|p| p > 0).unwrap_or(false)
+}
+
+// Validate the mandatory WireGuard fields: [Interface] PrivateKey and [Peer]
+// PublicKey must be present and key-shaped; an Endpoint, if given, must be
+// host:port. Comments (`#…`) are ignored. Returns a user-facing error string.
+fn validate_wg_config(text: &str) -> Result<(), String> {
+    let mut section = "";
+    let (mut iface_priv, mut peer_pub, mut peer_endpoint) = (None, None, None);
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            section = if line.eq_ignore_ascii_case("[Interface]") {
+                "interface"
+            } else if line.eq_ignore_ascii_case("[Peer]") {
+                "peer"
+            } else {
+                "other"
+            };
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_string());
+        match (section, k.as_str()) {
+            ("interface", "privatekey") => iface_priv = Some(v),
+            ("peer", "publickey") => peer_pub = Some(v),
+            ("peer", "endpoint") => peer_endpoint = Some(v),
+            _ => {}
+        }
+    }
+    match iface_priv {
+        Some(ref k) if is_wg_key(k) => {}
+        Some(_) => return Err("[Interface] PrivateKey is not a valid WireGuard key".into()),
+        None => return Err("Missing PrivateKey in [Interface]".into()),
+    }
+    match peer_pub {
+        Some(ref k) if is_wg_key(k) => {}
+        Some(_) => return Err("[Peer] PublicKey is not a valid WireGuard key".into()),
+        None => return Err("Missing PublicKey in [Peer]".into()),
+    }
+    if let Some(ep) = peer_endpoint {
+        if !is_valid_endpoint(&ep) {
+            return Err("[Peer] Endpoint must be in host:port form".into());
+        }
+    }
+    Ok(())
+}
+
+// Restrict C:\ProgramData\GridLock\vpn (WireGuard private keys) to SYSTEM,
+// Administrators and the current user only. Without this the directory inherits
+// ProgramData's default ACL, under which any authenticated standard user could
+// read another user's private keys. Strips inheritance and re-grants an explicit
+// minimal DACL (well-known SIDs avoid localized group-name issues); /T also
+// re-hardens any configs imported before this fix. Runs once per process.
+fn harden_vpn_dir_acls() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let cmd = "& \"$env:SystemRoot\\System32\\icacls.exe\" \"C:\\ProgramData\\GridLock\\vpn\" \
+        /inheritance:r /T /C \
+        /grant:r \"*S-1-5-18:(OI)(CI)F\" \"*S-1-5-32-544:(OI)(CI)F\" \
+        \"$($env:USERDOMAIN)\\$($env:USERNAME):(OI)(CI)F\" | Out-Null";
+    let _ = ps(cmd);
+}
+
+// ICMP latency to a server endpoint (host or host:port). Host is sanitized to
+// DNS/IP characters so nothing can break out of the quoted PowerShell argument.
+#[tauri::command]
+async fn vpn_ping(host: String) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cleaned: String = host
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+            .collect();
+        let target = cleaned.split(':').next().unwrap_or("").to_string();
+        if target.is_empty() {
+            return serde_json::json!({ "ok": false, "ms": -1 });
+        }
+        let cmd = format!(
+            "$p=New-Object System.Net.NetworkInformation.Ping; \
+             try {{ $r=$p.Send('{target}',1200); if($r.Status -eq 'Success'){{[int]$r.RoundtripTime}}else{{-1}} }} catch {{ -1 }}"
+        );
+        let (out, _, _) = ps(&cmd);
+        let ms = out.lines().last().unwrap_or("-1").trim().parse::<i64>().unwrap_or(-1);
+        serde_json::json!({ "ok": ms >= 0, "ms": ms })
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "ms": -1, "error": e.to_string() }))
+}
+
+// Received/sent bytes for the active WireGuard tunnel interface (named after the
+// imported config, alphanumeric-filtered to match how the .conf is stored).
+#[tauri::command]
+async fn vpn_traffic(name: String) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        if safe.is_empty() {
+            return serde_json::json!({ "ok": false });
+        }
+        // Native counters via GetIfEntry2 — no PowerShell. In this app the
+        // WireGuard tunnel's adapter alias equals the (alphanumeric) config name.
+        match iface_octets(&safe) {
+            Some((rx, tx)) => serde_json::json!({ "ok": true, "rx": rx, "tx": tx }),
+            None => serde_json::json!({ "ok": false }),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+// Total bytes (received, sent) for the network interface whose alias matches
+// `alias`, read natively from the IP Helper stack: resolve the alias to a LUID,
+// then GetIfEntry2 for the live octet counters. None if the interface is absent.
+#[cfg(target_os = "windows")]
+fn iface_octets(alias: &str) -> Option<(u64, u64)> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::NetworkManagement::IpHelper::{
+        ConvertInterfaceAliasToLuid, GetIfEntry2, MIB_IF_ROW2,
+    };
+    use windows::Win32::NetworkManagement::Ndis::NET_LUID_LH;
+    let alias_w: Vec<u16> = alias.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut luid = NET_LUID_LH::default();
+        if ConvertInterfaceAliasToLuid(PCWSTR(alias_w.as_ptr()), &mut luid) != ERROR_SUCCESS {
+            return None;
+        }
+        let mut row = MIB_IF_ROW2 {
+            InterfaceLuid: luid,
+            ..Default::default()
+        };
+        if GetIfEntry2(&mut row) != ERROR_SUCCESS {
+            return None;
+        }
+        Some((row.InOctets, row.OutOctets))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn iface_octets(_alias: &str) -> Option<(u64, u64)> {
+    None
+}
+
 #[tauri::command]
 fn apply_oc_profile(profile: String) -> serde_json::Value {
     let cmd = match profile.as_str() {
@@ -336,20 +780,6 @@ fn apply_oc_profile(profile: String) -> serde_json::Value {
     };
     let (_, stderr, ok) = ps(cmd);
     serde_json::json!({ "ok": ok, "error": stderr, "msg": "Power profile applied" })
-}
-
-#[tauri::command]
-fn run_repair(target: String) -> serde_json::Value {
-    let cmd = match target.as_str() {
-        "sfc" => "sfc /scannow",
-        "dism" => "DISM /Online /Cleanup-Image /RestoreHealth",
-        "network" => "ipconfig /flushdns; netsh winsock reset; netsh int ip reset",
-        "windows_update" => "net stop wuauserv; net stop bits; net start wuauserv; net start bits",
-        "disk" => "chkdsk C: /scan",
-        _ => return serde_json::json!({ "ok": false, "error": "Unknown repair target" }),
-    };
-    let (stdout, stderr, ok) = ps(cmd);
-    serde_json::json!({ "ok": ok, "stdout": stdout, "stderr": stderr })
 }
 
 #[tauri::command]
@@ -504,12 +934,121 @@ fn apply_oc_limits(core_offset: i32, mem_offset: i32, power_limit: u32) -> serde
     })
 }
 
+// Live GPU telemetry for the OC Suite dashboard — temp, fan %, live core/mem
+// clocks, power draw and utilisation in one nvidia-smi round-trip. Read-only;
+// nothing here changes hardware state.
+#[tauri::command]
+fn gpu_telemetry() -> serde_json::Value {
+    let q = nvidia_smi(
+        "--query-gpu=temperature.gpu,fan.speed,clocks.current.graphics,\
+         clocks.current.memory,power.draw,utilization.gpu \
+         --format=csv,noheader,nounits",
+    );
+    let line = q.as_deref().and_then(|s| s.lines().next()).unwrap_or("");
+    let f: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+    let num = |i: usize| f.get(i).and_then(|s| s.parse::<f64>().ok());
+    serde_json::json!({
+        "ok": !line.is_empty(),
+        "temp": num(0), "fan": num(1), "core_clock": num(2),
+        "mem_clock": num(3), "power": num(4), "util": num(5),
+    })
+}
+
+// Generate three SAFE, hardware-derived OC profiles. Every number comes from
+// `get_oc_limits`, which already clamps to a per-GPU safe envelope, so the
+// Performance profile can never request a damaging value. Power in watts;
+// core/mem are clock OFFSETS in MHz (never absolute). No voltage — by design.
+#[tauri::command]
+fn oc_profiles() -> serde_json::Value {
+    let limits = get_oc_limits();
+    if !limits["is_nvidia"].as_bool().unwrap_or(false) {
+        return serde_json::json!({
+            "ok": false,
+            "error": "Safe OC profiles are only generated for NVIDIA GPUs right now.",
+            "gpu_name": limits["gpu_name"].clone(),
+        });
+    }
+    let core_max = limits["core_clock_max"].as_i64().unwrap_or(0);
+    let mem_max = limits["mem_clock_max"].as_i64().unwrap_or(0);
+    let pwr_max = limits["power_limit_max"].as_u64().unwrap_or(300) as i64;
+    let pwr_min = limits["power_limit_min"].as_u64().unwrap_or(0) as i64;
+    let pwr_cur = limits["power_limit_current"].as_u64().unwrap_or(pwr_max as u64) as i64;
+    // Silent power floor: 65% of max but never below the hardware minimum.
+    let silent_pwr = ((pwr_max as f64 * 0.65).round() as i64).max(pwr_min.max(1));
+
+    let profiles = serde_json::json!([
+        {
+            "id": "silent",
+            "name": "Silent",
+            "desc": "Caps power for a cooler, quieter card. Stock clocks, lower limit — best for light loads and heat-sensitive rigs.",
+            "core_offset": 0, "mem_offset": 0, "power_limit": silent_pwr,
+        },
+        {
+            "id": "balanced",
+            "name": "Balanced",
+            "desc": "Stock clocks at the current power limit. The safe default — exactly what the GPU ships with.",
+            "core_offset": 0, "mem_offset": 0, "power_limit": pwr_cur,
+        },
+        {
+            "id": "performance",
+            "name": "Performance",
+            "desc": "Max power limit with conservative core/memory clock offsets — extra FPS while staying inside the safe envelope (no voltage changes).",
+            "core_offset": (core_max / 2), "mem_offset": (mem_max / 2), "power_limit": pwr_max,
+        }
+    ]);
+
+    serde_json::json!({
+        "ok": true,
+        "gpu_name": limits["gpu_name"].clone(),
+        "gpu_vram": limits["gpu_vram"].clone(),
+        "power_limit_min": pwr_min,
+        "power_limit_max": pwr_max,
+        "core_clock_max": core_max,
+        "mem_clock_max": mem_max,
+        "profiles": profiles,
+    })
+}
+
+// Drop the current working directory and PATH from the DLL search order for every
+// subsequent LoadLibrary in this process — a process-wide defence against
+// DLL-planting. LOAD_LIBRARY_SEARCH_DEFAULT_DIRS keeps the application directory,
+// System32 and any AddDllDirectory entries, so legitimate loads (WebView2,
+// plugins) still resolve while an attacker-planted DLL in the cwd cannot.
+#[cfg(target_os = "windows")]
+fn harden_dll_search() {
+    use windows::Win32::System::LibraryLoader::{
+        SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+    };
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn harden_dll_search() {}
+
 fn main() {
+    // First thing: harden the DLL search path before any runtime LoadLibrary runs.
+    harden_dll_search();
     metrics::spawn_cpu_sampler();
+    // Pre-warm NVAPI + snapshot the 3D settings off the UI path so the NVIDIA
+    // tab's Control Panel list renders instantly on first open.
+    nvapi::warm();
     // Migrate pre-Phase-3 installs: retire the PowerShell scheduled-task watcher.
     interceptor::cleanup_legacy_watcher();
 
     tauri::Builder::default()
+        // Single-instance guard: if GridLock is already running, a second launch
+        // hands its argv to the live process (which surfaces + focuses its window)
+        // and then exits. Must be the FIRST plugin registered so it fires before
+        // any window/tray setup of the duplicate process. One instance, always.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // System tray (v2): build the menu, then the tray icon, then wire
@@ -578,33 +1117,71 @@ fn main() {
             metrics::get_processes,
             metrics::kill_process,
             apply_registry,
+            read_registry,
+            elevation_status,
+            relaunch_as_admin,
             scan_security,
             get_security_status,
-            apply_hardening,
             defender_scan,
             defender_eta,
             vpn_connect,
             vpn_disconnect,
             vpn_killswitch,
+            vpn_ping,
+            vpn_traffic,
             wfp::killswitch_status,
             policy_guard::policy_guard_status,
             policy_guard::policy_guard_arm,
             policy_guard::policy_guard_disarm,
             nvidia::nvidia_info,
+            nvapi::nvcpl_get_settings,
+            nvapi::nvcpl_apply_setting,
+            nvapi::nvcpl_reset_setting,
+            nvapi::fan_info,
+            nvapi::fan_set,
+            nvapi::fan_restore_auto,
+            display::display_list,
+            display::display_set_mode,
+            display::display_set_primary,
+            display::display_topology,
+            display::display_set_hdr,
+            display::display_set_gamma,
+            display::display_gamma_reset,
             import_wg_config,
             apply_oc_profile,
-            run_repair,
+            troubleshoot::ts_repair,
+            troubleshoot::ts_driver_scan,
+            troubleshoot::ts_launch_pack,
+            troubleshoot::ts_anticheat_check,
             scanner::scan_file,
+            scanner::defender_scan_file,
             scanner::scan_url,
-            vault::vault_set_key,
-            vault::vault_key_status,
-            vault::vault_delete_key,
-            vault::ai_chat,
+            scanner::vt_key_status,
+            scanner::set_vt_key,
+            scanner::clear_vt_key,
             interceptor::start_interceptor,
             interceptor::stop_interceptor,
             interceptor::interceptor_status,
+            malwarebytes::mb_status,
+            malwarebytes::mb_detections,
+            malwarebytes::mb_launch_scan,
             get_oc_limits,
             apply_oc_limits,
+            gpu_telemetry,
+            oc_profiles,
+            precision::precision_apply,
+            precision::precision_reset,
+            precision::cpu_tune_get,
+            precision::cpu_tune_apply,
+            precision::create_restore_point,
+            precision::open_system_restore,
+            tweaks::tweak_action,
+            tweaks::winget_install,
+            debloat::debloat_removable,
+            debloat::debloat_uninstall,
+            debloat::debloat_auto,
+            debloat::debloat_catalog,
+            debloat::debloat_install,
         ])
         .run(tauri::generate_context!())
         .expect("GridLock failed to start");

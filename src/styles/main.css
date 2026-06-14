@@ -4,6 +4,8 @@
    new/changed markup. Their class namespace (.flex, .p-4, …) doesn't collide with
    legacy's semantic classes (.card, .metric, .nav-item, …). */
 @import './legacy.css';
+@import './cards.css';
+@import './starfield.css';
 
 @tailwind base;
 @tailwind components;

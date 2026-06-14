@@ -32,7 +32,7 @@
   },
   "productName": "GridLock",
   "mainBinaryName": "GridLock",
-  "version": "2.1.0",
+  "version": "3.1.1",
   "identifier": "dev.gridlock.app",
   "plugins": {},
   "app": {

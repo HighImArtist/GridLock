@@ -69,16 +69,56 @@ pub async fn policy_guard_status() -> serde_json::Value {
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "deployed": false, "error": e.to_string() }))
 }
 
+// Strict GUID check — this string is interpolated into scripts and paths, so
+// nothing but a canonical 8-4-4-4-12 hex GUID may ever pass.
+fn valid_guid(g: &str) -> bool {
+    let parts: Vec<&str> = g.split('-').collect();
+    parts.len() == 5
+        && [8, 4, 4, 4, 12]
+            .iter()
+            .zip(&parts)
+            .all(|(len, p)| p.len() == *len && p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+// Run a helper script elevated (one UAC prompt) and return the result-file
+// contents. GridLock itself runs unelevated; CiTool policy changes require
+// admin, so the deploy/remove step — and ONLY that step — elevates. The helper
+// is written by Rust with paths baked in: no frontend input ever reaches it.
+fn run_elevated_helper(name: &str, body: &str) -> Result<String, String> {
+    let helper = format!("{STATE_DIR}\\{name}.ps1");
+    let result = format!("{STATE_DIR}\\{name}.result");
+    let _ = std::fs::remove_file(&result);
+    std::fs::create_dir_all(STATE_DIR).map_err(|e| e.to_string())?;
+    std::fs::write(&helper, body).map_err(|e| e.to_string())?;
+    let (_, err, ok) = ps(&format!(
+        "Start-Process powershell -Verb RunAs -Wait -ArgumentList \
+         '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','{helper}'"
+    ));
+    let _ = std::fs::remove_file(&helper);
+    if !ok {
+        return Err(if err.to_lowercase().contains("cancel") {
+            "Elevation declined — Policy Guard changes need the UAC prompt approved.".into()
+        } else {
+            err
+        });
+    }
+    std::fs::read_to_string(&result)
+        .map_err(|_| "Elevated step produced no result (UAC declined or CiTool missing)".into())
+}
+
 // Build + deploy the policy. `enforce: false` (audit) is the safe default the
-// UI starts with; `enforce: true` actually blocks unsigned execution.
+// UI starts with; `enforce: true` actually blocks unsigned/unreputable code.
 #[tauri::command]
 pub async fn policy_guard_arm(enforce: bool) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
-        // One PowerShell round-trip using the in-box ConfigCI module. Template →
-        // fresh policy ID → rule options (3 = audit mode, 16 = update w/o
-        // reboot) → compile to .cip → deploy via CiTool.
+        // Phase 1 (unelevated): build the policy with the in-box ConfigCI module.
+        // SignedReputable.xml was removed from current Win11 builds, so we
+        // recreate it: DefaultWindows template + option 14 (Intelligent Security
+        // Graph) = Windows, Microsoft-signed AND reputably-signed apps allowed —
+        // exactly the behaviour the UI advertises. Option 3 = audit, 16 = update
+        // without reboot. The script's ONLY stdout is the new policy GUID.
         let enforce_ps = if enforce { "$true" } else { "$false" };
-        let script = format!(
+        let build = format!(
             r#"$ErrorActionPreference='Stop'
 $enforce = {enforce_ps}
 $tpl = 'C:\Windows\schemas\CodeIntegrity\ExamplePolicies\SignedReputable.xml'
@@ -89,42 +129,49 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $xml = Join-Path $dir 'policy.xml'
 Copy-Item $tpl $xml -Force
 $id = Set-CIPolicyIdInfo -FilePath $xml -PolicyName 'GridLock Policy Guard' -ResetPolicyID
-$guid = ([string]$id).Trim('{{}}')
+$guid = [regex]::Match([string]$id, '[0-9a-fA-F]{{8}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{12}}').Value
+if (-not $guid) {{ throw "Could not parse policy GUID from: $id" }}
 Set-CIPolicyVersion -FilePath $xml -Version '1.0.0.0'
+Set-RuleOption -FilePath $xml -Option 14
 if ($enforce) {{ Set-RuleOption -FilePath $xml -Option 3 -Delete }} else {{ Set-RuleOption -FilePath $xml -Option 3 }}
 Set-RuleOption -FilePath $xml -Option 16
 $cip = Join-Path $dir "$guid.cip"
 ConvertFrom-CIPolicy -XmlFilePath $xml -BinaryFilePath $cip | Out-Null
-$citool = "$env:windir\System32\CiTool.exe"
-$reboot = $false
-if (Test-Path $citool) {{
-  & $citool --update-policy $cip --json | Out-Null
-  if ($LASTEXITCODE -ne 0) {{ throw "CiTool deploy failed (exit $LASTEXITCODE)" }}
-}} else {{
-  Copy-Item $cip "$env:windir\System32\CodeIntegrity\CiPolicies\Active\{{$guid}}.cip" -Force
-  $reboot = $true
-}}
-@{{ guid = $guid; reboot = $reboot }} | ConvertTo-Json -Compress"#,
+$guid"#,
         );
-        let (out, err, ok) = ps(&script);
-        if !ok || out.is_empty() {
+        let (out, err, ok) = ps(&build);
+        let guid = out.lines().last().unwrap_or("").trim().to_lowercase();
+        if !ok || !valid_guid(&guid) {
             return serde_json::json!({ "ok": false, "deployed": false,
-                "error": if err.is_empty() { "Policy build failed (admin rights required)".into() } else { err } });
+                "error": if err.is_empty() { format!("Policy build failed (unexpected output: {out})") } else { err } });
         }
-        let parsed: serde_json::Value = match serde_json::from_str(out.lines().last().unwrap_or("")) {
-            Ok(v) => v,
-            Err(e) => return serde_json::json!({ "ok": false, "deployed": false,
-                "error": format!("Unexpected deploy output: {e}") }),
-        };
-        let guid = parsed["guid"].as_str().unwrap_or_default().to_string();
-        let reboot = parsed["reboot"].as_bool().unwrap_or(false);
+
+        // Phase 2 (elevated, one UAC prompt): deploy via CiTool and start the
+        // AppID telemetry service the ISG option needs. Helper paths are
+        // Rust-built from the validated GUID only.
+        let cip = format!("{STATE_DIR}\\{guid}.cip");
+        let result_path = format!("{STATE_DIR}\\deploy.result");
+        let helper = format!(
+            "$r = & \"$env:windir\\System32\\CiTool.exe\" --update-policy '{cip}' --json\r\n\
+             & \"$env:windir\\System32\\appidtel.exe\" start 2>$null\r\n\
+             Set-Content -LiteralPath '{result_path}' -Value \"$r\" -Encoding utf8\r\n"
+        );
+        match run_elevated_helper("deploy", &helper) {
+            Ok(res) if res.contains("\"OperationResult\":0") => {}
+            Ok(res) => {
+                return serde_json::json!({ "ok": false, "deployed": false,
+                    "error": format!("CiTool rejected the policy: {}", res.trim()) })
+            }
+            Err(e) => return serde_json::json!({ "ok": false, "deployed": false, "error": e }),
+        }
+
         let mode = if enforce { "enforce" } else { "audit" };
         if let Err(e) = write_state(&serde_json::json!({ "guid": guid, "mode": mode })) {
             return serde_json::json!({ "ok": false, "deployed": true,
                 "error": format!("Policy deployed but state save failed: {e}") });
         }
         serde_json::json!({
-            "ok": true, "deployed": true, "mode": mode, "reboot_pending": reboot,
+            "ok": true, "deployed": true, "mode": mode, "reboot_pending": false,
             "msg": if enforce {
                 "Policy Guard ENFORCING — unsigned/unreputable code is blocked system-wide."
             } else {
@@ -145,28 +192,28 @@ pub async fn policy_guard_disarm() -> serde_json::Value {
             return serde_json::json!({ "ok": true, "deployed": false, "mode": "none",
                 "msg": "Policy Guard was not deployed." });
         };
-        let guid = state["guid"].as_str().unwrap_or_default().to_string();
-        if guid.is_empty() || !guid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        let guid = state["guid"].as_str().unwrap_or_default().to_lowercase();
+        if !valid_guid(&guid) {
             let _ = std::fs::remove_file(state_path());
             return serde_json::json!({ "ok": true, "deployed": false, "mode": "none" });
         }
-        let script = format!(
-            r#"$citool = "$env:windir\System32\CiTool.exe"
-if (Test-Path $citool) {{ & $citool --remove-policy '{{{guid}}}' --json | Out-Null }}
-Remove-Item -Path '{cip}' -Force -ErrorAction SilentlyContinue
-'removed'"#,
+        // Elevated removal (one UAC prompt): CiTool removes the live policy
+        // immediately on 22H2+; deleting the Active .cip is belt-and-braces.
+        let result_path = format!("{STATE_DIR}\\remove.result");
+        let helper = format!(
+            "$r = & \"$env:windir\\System32\\CiTool.exe\" --remove-policy '{{{guid}}}' --json\r\n\
+             Remove-Item -LiteralPath '{cip}' -Force -ErrorAction SilentlyContinue\r\n\
+             Set-Content -LiteralPath '{result_path}' -Value \"$r\" -Encoding utf8\r\n",
             cip = active_cip(&guid),
         );
-        let (_, err, ok) = ps(&script);
-        let still_active = std::path::Path::new(&active_cip(&guid)).exists();
-        if still_active {
+        if let Err(e) = run_elevated_helper("remove", &helper) {
+            return serde_json::json!({ "ok": false, "deployed": true, "error": e });
+        }
+        if std::path::Path::new(&active_cip(&guid)).exists() {
             return serde_json::json!({ "ok": false, "deployed": true,
-                "error": if err.is_empty() {
-                    "Could not remove the policy (admin rights required). Manual escape hatch: delete the .cip from C:\\Windows\\System32\\CodeIntegrity\\CiPolicies\\Active and reboot.".to_string()
-                } else { err } });
+                "error": "Could not remove the policy. Manual escape hatch: delete the .cip from C:\\Windows\\System32\\CodeIntegrity\\CiPolicies\\Active and reboot." });
         }
         let _ = std::fs::remove_file(state_path());
-        let _ = ok;
         serde_json::json!({ "ok": true, "deployed": false, "mode": "none",
             "msg": "Policy Guard removed — no code-integrity policy from GridLock remains." })
     })

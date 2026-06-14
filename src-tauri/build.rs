@@ -1,21 +1,17 @@
-use std::fs;
-
 fn main() {
-    // Load src-tauri/.env (gitignored) and expose its keys to the crate
-    // at compile time via env!()/option_env!(). The key is baked into the
-    // binary, never committed to source control.
-    if let Ok(contents) = fs::read_to_string(".env") {
-        for line in contents.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if let Some((k, v)) = line.split_once('=') {
-                println!("cargo:rustc-env={}={}", k.trim(), v.trim());
-            }
-        }
-    }
-    println!("cargo:rerun-if-changed=.env");
+    // NOTE: secrets are NO LONGER embedded at build time. The VirusTotal API key
+    // is bring-your-own-key, stored per-machine in Windows Credential Manager at
+    // runtime (see scanner::vt_api_key) — nothing sensitive is baked into the
+    // public binary.
 
-    tauri_build::build()
+    // GridLock writes HKLM (registry tweaks, FPS-boost scheduler), drives WFP and
+    // applies WDAC policy — all of which require administrator rights. Embed a
+    // manifest so the app always launches elevated (UAC) instead of silently
+    // failing every HKLM Set-ItemProperty. `app_manifest` replaces tauri's default
+    // manifest, so the DPI/long-path/common-controls settings live in the file too.
+    println!("cargo:rerun-if-changed=gridlock.exe.manifest");
+    let windows = tauri_build::WindowsAttributes::new()
+        .app_manifest(include_str!("gridlock.exe.manifest"));
+    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
+        .expect("failed to run tauri-build");
 }

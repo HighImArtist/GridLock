@@ -1,6 +1,7 @@
 // Native system metrics (sysinfo) + the background push pipeline.
 // NO PowerShell popups for monitoring — GPU reads go through nvidia-smi only.
-use crate::util::{detect_gpu, nvidia_smi, ps, SYS};
+use crate::gpu;
+use crate::util::{detect_gpu, ps, SYS};
 use std::sync::atomic::{AtomicU32, Ordering};
 use sysinfo::{Disks, System};
 use tauri::Emitter;
@@ -66,22 +67,12 @@ pub fn get_disk_usage() -> u32 {
 
 #[tauri::command]
 pub fn get_gpu_temp() -> u32 {
-    nvidia_smi("--query-gpu=temperature.gpu --format=csv,noheader,nounits")
-        .and_then(|o| o.lines().next().map(|l| l.trim().to_string()))
-        .and_then(|l| l.parse().ok())
-        .unwrap_or(0)
+    gpu::sample().temp_c
 }
 
 #[tauri::command]
 pub fn get_gpu_usage() -> u32 {
-    nvidia_smi("--query-gpu=utilization.gpu --format=csv,noheader,nounits")
-        .and_then(|o| {
-            o.lines()
-                .next()
-                .map(|l| l.replace('%', "").trim().to_string())
-        })
-        .and_then(|l| l.parse().ok())
-        .unwrap_or(0)
+    gpu::sample().usage_pct
 }
 
 #[tauri::command]
@@ -246,13 +237,13 @@ pub fn kill_process(pid: u32) -> serde_json::Value {
 }
 
 // Push pipeline: stream system metrics to the UI on a background thread so the
-// frontend never polls. CPU/RAM/disk/uptime are cheap native reads emitted every
-// second; GPU stats spawn nvidia-smi, so they refresh every 5th tick and are
-// cached in between. Replaces the old per-metric IPC pull loop.
+// frontend never polls. CPU/RAM/disk/uptime are cheap native reads emitted at the
+// UI cadence (250ms focused). GPU stats are now read natively via NVML — still
+// decoupled to ~1s since temps/clocks don't move meaningfully faster, and cached
+// between refreshes. Replaces the old per-metric IPC pull loop.
 pub fn spawn_metrics_emitter(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let mut gpu_temp = 0u32;
-        let mut gpu_usage = 0u32;
+        let mut g = gpu::GpuTelemetry::default();
         // Force a GPU read on the first iteration.
         let mut last_gpu = std::time::Instant::now() - std::time::Duration::from_secs(10);
         loop {
@@ -260,11 +251,10 @@ pub fn spawn_metrics_emitter(app: tauri::AppHandle) {
             let ram = get_ram_usage();
             let disk = get_disk_usage();
             let uptime = get_uptime();
-            // GPU stats spawn nvidia-smi (expensive), so refresh at most ~once a
-            // second regardless of the UI cadence; cached in between.
+            // GPU telemetry is decoupled from the metrics cadence: it changes
+            // slowly and a single NVML snapshot covers temp/usage/clocks/power.
             if last_gpu.elapsed() >= std::time::Duration::from_millis(1000) {
-                gpu_temp = get_gpu_temp();
-                gpu_usage = get_gpu_usage();
+                g = gpu::sample();
                 last_gpu = std::time::Instant::now();
             }
             let _ = app.emit(
@@ -274,8 +264,11 @@ pub fn spawn_metrics_emitter(app: tauri::AppHandle) {
                     "ram": ram,
                     "disk": disk,
                     "uptime": uptime,
-                    "gpu_temp": gpu_temp,
-                    "gpu_usage": gpu_usage,
+                    "gpu_temp": g.temp_c,
+                    "gpu_usage": g.usage_pct,
+                    "gpu_core_clock": g.core_clock_mhz,
+                    "gpu_mem_clock": g.mem_clock_mhz,
+                    "gpu_power": g.power_w,
                 }),
             );
             let interval = METRICS_INTERVAL_MS.load(Ordering::Relaxed).max(50) as u64;

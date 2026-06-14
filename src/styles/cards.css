@@ -1,0 +1,211 @@
+/* GridLock v3 ResourceCard styling. Obsidian surface, electric-blue accent,
+   12px corners, subtle borders. Drawer expansion is a max-height + opacity
+   transition (GPU-cheap, no layout thrash from animating height:auto). */
+
+.rc-card {
+  background: var(--bg3);
+  border: 0.5px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+.rc-clickable {
+  cursor: pointer;
+}
+.rc-clickable:hover {
+  border-color: var(--border2);
+  box-shadow: 0 0 22px -6px var(--accent-glow);
+}
+.rc-clickable:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
+.rc-expanded {
+  border-color: var(--border2);
+}
+
+.rc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rc-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+.rc-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+.rc-chevron {
+  margin-left: auto;
+  color: var(--text3);
+  font-size: 16px;
+  transition: transform 0.22s ease, color 0.18s ease;
+}
+.rc-chevron-open {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.rc-body {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+.rc-gauge {
+  position: relative;
+  width: 96px;
+  height: 96px;
+}
+.rc-ring {
+  display: block;
+}
+.rc-gauge-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.rc-flat-value {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drill-down drawer */
+.rc-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s ease, opacity 0.22s ease, margin-top 0.28s ease;
+  opacity: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+.rc-expanded .rc-drawer {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 4px;
+}
+.rc-drawer-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.rc-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--border);
+}
+.rc-detail {
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.rc-detail-label {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text3);
+  margin-bottom: 3px;
+}
+.rc-detail-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Responsive card grid host */
+.rc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+/* Honour prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .rc-card,
+  .rc-chevron,
+  .rc-drawer,
+  .rc-ring circle {
+    transition: none !important;
+  }
+}
+
+/* ── Glassmorphism modal (detail popups) ─────────────────────────────── */
+.glass-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.45);
+  animation: glass-fade 0.16s ease;
+}
+.glass-modal {
+  /* +1.5% over the base font — every child scales via this em-rooted size. */
+  font-size: 101.5%;
+  width: min(560px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+  background: rgba(22, 22, 30, 0.55);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  border: 0.5px solid var(--border2);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  animation: glass-rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.glass-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 10px;
+  position: sticky;
+  top: 0;
+}
+.glass-modal-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.glass-modal-close {
+  background: var(--surface);
+  border: 0.5px solid var(--border2);
+  color: var(--text2);
+  border-radius: 8px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  line-height: 1;
+  transition: color 0.15s, border-color 0.15s;
+}
+.glass-modal-close:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.glass-modal-body {
+  padding: 4px 18px 18px;
+}
+@keyframes glass-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes glass-rise { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .glass-backdrop, .glass-modal { animation: none; }
+}

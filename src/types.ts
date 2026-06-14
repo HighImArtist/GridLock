@@ -18,6 +18,9 @@ export interface MetricsPayload {
   uptime: string;
   gpu_temp: number;
   gpu_usage: number;
+  gpu_core_clock?: number;
+  gpu_mem_clock?: number;
+  gpu_power?: number;
 }
 
 // A grouped process row (Task-Manager style) with optional folded children.
@@ -127,24 +130,6 @@ export interface SecurityEventPayload {
   level: 'info' | 'ok' | 'warn' | 'danger';
 }
 
-// Result of `vault_set_key` / `vault_key_status` / `vault_delete_key`.
-// The key itself never crosses IPC — only presence + a masked hint.
-export interface VaultStatus {
-  ok: boolean;
-  present?: boolean;
-  hint?: string;
-  error?: string;
-}
-
-// Result of the blind `ai_chat` proxy (vaulted key attached Rust-side).
-export interface AiChatResult {
-  ok: boolean;
-  status: 'completed' | 'no_key' | 'bad_key' | 'rate_limited' | 'error';
-  text?: string;
-  model?: string;
-  error?: string;
-}
-
 // Result of `vpn_killswitch` / `killswitch_status` — real WFP filters in a
 // dynamic BFE session (auto-removed if GridLock exits, even on crash).
 export interface KillswitchStatus {
@@ -166,6 +151,29 @@ export interface PolicyGuardStatus {
   msg?: string;
 }
 
+// Results of the Malwarebytes integration (`mb_status` / `mb_detections` /
+// `mb_launch_scan`) — layered AV alongside the EXE Interceptor.
+export interface MbStatus {
+  ok: boolean;
+  installed?: boolean;
+  version?: string;
+  service_running?: boolean;
+  msg?: string;
+  error?: string;
+}
+export interface MbDetection {
+  name: string;
+  path?: string;
+  when?: string;
+}
+export interface MbDetections {
+  ok: boolean;
+  error?: string;
+  quarantine_count?: number;
+  scans_parsed?: number;
+  detections?: MbDetection[];
+}
+
 // Result of `nvidia_info` — driver + GPU inventory for the NVIDIA tab.
 export interface NvidiaInfo {
   ok: boolean;
@@ -174,6 +182,101 @@ export interface NvidiaInfo {
   driver?: string;
   hags?: boolean;
   game_mode?: boolean;
+}
+
+// NVAPI-backed NVIDIA Control Panel 3D settings (real driver-profile values).
+export interface NvcplOption {
+  label: string;
+  value: number;
+  perf: boolean;
+}
+export interface NvcplSetting {
+  id: number;
+  name: string;
+  desc: string;
+  perf_label: string;
+  current: number | null;
+  options: NvcplOption[];
+}
+export interface NvcplResult {
+  ok: boolean;
+  error?: string;
+  settings?: NvcplSetting[];
+}
+
+// OC Suite — hardware-derived safe profiles, live telemetry, fan control.
+export interface GpuTelemetry {
+  ok: boolean;
+  temp: number | null;
+  fan: number | null;
+  core_clock: number | null;
+  mem_clock: number | null;
+  power: number | null;
+  util: number | null;
+}
+export interface OcProfile {
+  id: string;
+  name: string;
+  desc: string;
+  core_offset: number;
+  mem_offset: number;
+  power_limit: number;
+}
+export interface OcProfilesResult {
+  ok: boolean;
+  error?: string;
+  gpu_name?: string;
+  gpu_vram?: number;
+  power_limit_min?: number;
+  power_limit_max?: number;
+  core_clock_max?: number;
+  mem_clock_max?: number;
+  profiles?: OcProfile[];
+}
+export interface OcApplyResult {
+  ok: boolean;
+  applied?: string[];
+  clamped?: boolean;
+  error?: string;
+  msg?: string;
+}
+export interface FanInfo {
+  ok: boolean;
+  supported: boolean;
+  coolers?: number;
+  level?: number;
+  manual?: boolean;
+  error?: string;
+}
+
+// Display & Monitors — native Win32 display control results.
+export interface DisplayMode {
+  w: number;
+  h: number;
+  hz: number;
+}
+export interface DisplayInfo {
+  device: string;
+  name: string;
+  primary: boolean;
+  width: number;
+  height: number;
+  hz: number;
+  x: number;
+  y: number;
+  modes: DisplayMode[];
+  hdr_supported: boolean;
+  hdr_enabled: boolean;
+}
+export interface DisplayListResult {
+  ok: boolean;
+  error?: string;
+  displays?: DisplayInfo[];
+}
+export interface DisplayActionResult {
+  ok: boolean;
+  msg?: string;
+  error?: string;
 }
 
 // Contract every panel component implements.

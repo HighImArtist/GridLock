@@ -6,11 +6,124 @@ use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
-// VirusTotal API key — injected at compile time from src-tauri/.env (gitignored).
-const VT_API_KEY: &str = match option_env!("VT_API_KEY") {
-    Some(k) => k,
-    None => "",
-};
+// ── VirusTotal API key (bring-your-own-key) ──────────────────
+// The key is NOT compiled into the binary (a public build would leak it). Each
+// user supplies their own free VirusTotal key via the UI; it is stored per-user
+// in Windows Credential Manager (generic credential "GridLock/VirusTotal") and
+// read on demand. The key never crosses to the frontend and is never logged.
+const VT_CRED_TARGET: &str = "GridLock/VirusTotal";
+
+// Cached after first read; `Some(None)` means "looked, none stored". Invalidated
+// whenever the key is set or cleared.
+static VT_KEY_CACHE: Lazy<Mutex<Option<Option<String>>>> = Lazy::new(|| Mutex::new(None));
+
+#[cfg(target_os = "windows")]
+fn vt_api_key() -> Option<String> {
+    if let Some(cached) = VT_KEY_CACHE.lock().unwrap().as_ref() {
+        return cached.clone();
+    }
+    let key = cred_read(VT_CRED_TARGET);
+    *VT_KEY_CACHE.lock().unwrap() = Some(key.clone());
+    key
+}
+
+#[cfg(not(target_os = "windows"))]
+fn vt_api_key() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn cred_read(target: &str) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Security::Credentials::{CredFree, CredReadW, CREDENTIALW, CRED_TYPE_GENERIC};
+    let target_w: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut pcred: *mut CREDENTIALW = std::ptr::null_mut();
+        if CredReadW(PCWSTR(target_w.as_ptr()), CRED_TYPE_GENERIC, None, &mut pcred).is_err() {
+            return None;
+        }
+        let cred = &*pcred;
+        let bytes =
+            std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize)
+                .to_vec();
+        CredFree(pcred as *const core::ffi::c_void);
+        String::from_utf8(bytes)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn cred_write(target: &str, secret: &str) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Security::Credentials::{
+        CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
+    };
+    let mut target_w: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut blob = secret.as_bytes().to_vec();
+    unsafe {
+        let cred = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(target_w.as_mut_ptr()),
+            CredentialBlobSize: blob.len() as u32,
+            CredentialBlob: blob.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        CredWriteW(&cred, 0).is_ok()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn cred_delete(target: &str) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Security::Credentials::{CredDeleteW, CRED_TYPE_GENERIC};
+    let target_w: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { CredDeleteW(PCWSTR(target_w.as_ptr()), CRED_TYPE_GENERIC, None).is_ok() }
+}
+
+/// Whether a VirusTotal key is currently stored (never returns the key itself).
+#[tauri::command]
+pub fn vt_key_status() -> serde_json::Value {
+    serde_json::json!({ "has_key": vt_api_key().is_some() })
+}
+
+/// Store the user's VirusTotal API key in Windows Credential Manager.
+#[tauri::command]
+pub fn set_vt_key(key: String) -> serde_json::Value {
+    let k = key.trim();
+    // VT keys are 64-char lowercase hex; accept a tolerant alphanumeric range so a
+    // future format change doesn't lock users out, but reject obvious garbage.
+    if k.len() < 32 || k.len() > 128 || !k.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return serde_json::json!({ "ok": false,
+            "error": "That doesn't look like a VirusTotal API key (expected 64 hex characters)." });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let ok = cred_write(VT_CRED_TARGET, k);
+        if ok {
+            *VT_KEY_CACHE.lock().unwrap() = Some(Some(k.to_string()));
+        }
+        return serde_json::json!({ "ok": ok,
+            "error": if ok { "" } else { "Could not save the key to Credential Manager." } });
+    }
+    #[cfg(not(target_os = "windows"))]
+    serde_json::json!({ "ok": false, "error": "Unsupported platform" })
+}
+
+/// Remove the stored VirusTotal API key.
+#[tauri::command]
+pub fn clear_vt_key() -> serde_json::Value {
+    #[cfg(target_os = "windows")]
+    {
+        let ok = cred_delete(VT_CRED_TARGET);
+        *VT_KEY_CACHE.lock().unwrap() = Some(None);
+        return serde_json::json!({ "ok": ok });
+    }
+    #[cfg(not(target_os = "windows"))]
+    serde_json::json!({ "ok": false })
+}
 
 // Known-good SHA256 hashes (lowercase). A match drops risk by 100 → always LOW.
 // Extend this list with hashes you have personally verified as trusted.
@@ -36,6 +149,91 @@ const TRUSTED_SIGNERS: &[&str] = &[
     "lenovo",
     "canonical",
 ];
+
+// ── Defender engine file scan ────────────────────────────────
+// Real signature-based AV verdict with nothing extra installed: Windows ships
+// MpCmdRun.exe on every box. `-Scan -ScanType 3 -File` is the supported
+// headless single-file scan; exit code 0 = clean, 2 = threat found.
+fn mpcmdrun_exe() -> Option<std::path::PathBuf> {
+    // Prefer the newest Platform build (the one the live engine actually uses).
+    let platform = std::path::Path::new("C:\\ProgramData\\Microsoft\\Windows Defender\\Platform");
+    if let Ok(rd) = std::fs::read_dir(platform) {
+        let mut dirs: Vec<std::path::PathBuf> =
+            rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        dirs.sort(); // version-named folders; lexicographic ≈ version order
+        for dir in dirs.iter().rev() {
+            let exe = dir.join("MpCmdRun.exe");
+            if exe.exists() {
+                return Some(exe);
+            }
+        }
+    }
+    let legacy = std::path::Path::new("C:\\Program Files\\Windows Defender\\MpCmdRun.exe");
+    if legacy.exists() {
+        return Some(legacy.to_path_buf());
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn defender_scan_file(path: String) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !std::path::Path::new(&path).exists() {
+            return serde_json::json!({ "ok": false, "error": "File not found" });
+        }
+        let Some(exe) = mpcmdrun_exe() else {
+            return serde_json::json!({ "ok": false, "error": "Windows Defender (MpCmdRun.exe) not found" });
+        };
+        let mut c = std::process::Command::new(exe);
+        c.args(["-Scan", "-ScanType", "3", "-File", &path]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(crate::util::NO_WINDOW);
+        }
+        let out = match c.output() {
+            Ok(o) => o,
+            Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
+        };
+        let code = out.status.code().unwrap_or(-1);
+        // 0 = no threats, 2 = threats found & actioned; anything else = engine error.
+        if code == 0 {
+            return serde_json::json!({ "ok": true, "infected": false, "threats": [] });
+        }
+        if code == 2 {
+            // Pull the threat name(s) Defender just recorded for this file.
+            // The path sits inside a single-quoted PS string (strip ' so it can
+            // never break out) AND inside a `-like` glob — so also backtick-escape
+            // the wildcard metacharacters * ? [ ] ` to match the path literally.
+            let pat = path.replace('\'', "").chars().fold(String::new(), |mut s, c| {
+                if matches!(c, '*' | '?' | '[' | ']' | '`') {
+                    s.push('`');
+                }
+                s.push(c);
+                s
+            });
+            let (names, _, _) = ps(&format!(
+                "(Get-MpThreatDetection -ErrorAction SilentlyContinue | \
+                 Where-Object {{ $_.Resources -like '*{}*' }} | \
+                 ForEach-Object {{ (Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName }}) -join '|'",
+                pat
+            ));
+            let threats: Vec<&str> = names
+                .split('|')
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            return serde_json::json!({ "ok": true, "infected": true, "threats": threats });
+        }
+        serde_json::json!({
+            "ok": false,
+            "error": format!("Defender engine returned code {} — {}", code,
+                String::from_utf8_lossy(&out.stdout).trim())
+        })
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
 
 // Async + spawn_blocking: this spawns PowerShell (Authenticode) and a VT HTTP
 // lookup, which would freeze the window for seconds on the main thread.
@@ -225,7 +423,11 @@ fn vt_take_token() -> bool {
 }
 
 pub fn vt_lookup(hash: &str) -> VtResult {
-    if VT_API_KEY.is_empty() || hash.is_empty() {
+    let key = match vt_api_key() {
+        Some(k) => k,
+        None => return VtResult::Unavailable,
+    };
+    if hash.is_empty() {
         return VtResult::Unavailable;
     }
     if !vt_take_token() {
@@ -234,7 +436,7 @@ pub fn vt_lookup(hash: &str) -> VtResult {
 
     let url = format!("https://www.virustotal.com/api/v3/files/{}", hash);
     let resp = ureq::get(&url)
-        .set("x-apikey", VT_API_KEY)
+        .set("x-apikey", &key)
         .timeout(std::time::Duration::from_secs(15))
         .call();
 
@@ -264,10 +466,13 @@ pub fn vt_lookup(hash: &str) -> VtResult {
 #[tauri::command]
 pub async fn scan_url(url: String) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
-    if VT_API_KEY.is_empty() {
-        return serde_json::json!({ "ok": false, "status": "unavailable",
-            "error": "URL scanner is offline" });
-    }
+    let key = match vt_api_key() {
+        Some(k) => k,
+        None => {
+            return serde_json::json!({ "ok": false, "status": "unavailable",
+                "error": "URL scanner is offline — add your VirusTotal API key in Security settings." })
+        }
+    };
     // Strict validation — must be a clean http(s) URL with no whitespace/control chars.
     let valid = (url.starts_with("http://") || url.starts_with("https://"))
         && url.len() <= 2048
@@ -284,7 +489,7 @@ pub async fn scan_url(url: String) -> serde_json::Value {
 
     // 1) Submit the URL for analysis.
     let submit = ureq::post("https://www.virustotal.com/api/v3/urls")
-        .set("x-apikey", VT_API_KEY)
+        .set("x-apikey", &key)
         .timeout(std::time::Duration::from_secs(20))
         .send_form(&[("url", url.as_str())]);
 
@@ -324,7 +529,7 @@ pub async fn scan_url(url: String) -> serde_json::Value {
             "https://www.virustotal.com/api/v3/analyses/{}",
             id
         ))
-        .set("x-apikey", VT_API_KEY)
+        .set("x-apikey", &key)
         .timeout(std::time::Duration::from_secs(20))
         .call();
         if let Ok(r) = report {
@@ -381,11 +586,7 @@ fn file_entropy(path: &str) -> f64 {
     let mut buf = [0u8; 8192];
     // Sample up to ~1MB for speed
     let mut read_total = 0u64;
-    loop {
-        let n = match file.read(&mut buf) {
-            Ok(n) => n,
-            Err(_) => break,
-        };
+    while let Ok(n) = file.read(&mut buf) {
         if n == 0 {
             break;
         }

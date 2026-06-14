@@ -25,6 +25,52 @@ static INTERCEPT_SEEN: Lazy<Mutex<std::collections::HashMap<std::path::PathBuf, 
 
 const INTERCEPT_DEBOUNCE_SECS: u64 = 20;
 
+// Bounded analysis queue. A flood of dropped binaries must never spawn unbounded
+// threads — each analysis does up to 30s of lock retries plus a VirusTotal lookup.
+// A fixed pool of workers drains a bounded channel; when the queue is full the
+// surplus is dropped (the seen-map debounce above already collapses duplicates,
+// so this only sheds genuine floods). The lock is held only for the blocking
+// recv, never during analysis, so the workers process files concurrently.
+type InterceptJob = (tauri::AppHandle, std::path::PathBuf);
+const INTERCEPT_WORKERS: usize = 2;
+const INTERCEPT_QUEUE_CAP: usize = 64;
+static INTERCEPT_POOL: Lazy<std::sync::mpsc::SyncSender<InterceptJob>> = Lazy::new(|| {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<InterceptJob>(INTERCEPT_QUEUE_CAP);
+    let rx = std::sync::Arc::new(Mutex::new(rx));
+    for _ in 0..INTERCEPT_WORKERS {
+        let rx = rx.clone();
+        std::thread::spawn(move || loop {
+            let job = { rx.lock().unwrap().recv() };
+            match job {
+                Ok((app, path)) => intercept_analyze(app, path),
+                Err(_) => break, // all senders dropped — process is shutting down
+            }
+        });
+    }
+    tx
+});
+
+// Hash cache keyed on (path, mtime, size): a byte-identical file that re-appears
+// (re-saved, copied back, an AV touch) is NOT re-hashed, re-verified, or re-sent
+// to VirusTotal, and emits no duplicate verdict. A changed mtime or size
+// invalidates the entry and forces a fresh analysis.
+static HASH_CACHE: Lazy<Mutex<std::collections::HashMap<(std::path::PathBuf, u64, u64), String>>> =
+    Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
+const HASH_CACHE_MAX: usize = 512;
+
+// (mtime-secs, size) identity of a locked file — the hash-cache discriminator.
+fn file_identity(file: &std::fs::File) -> (u64, u64) {
+    let meta = file.metadata().ok();
+    let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    (mtime, size)
+}
+
 pub fn emit_security_event(app: &tauri::AppHandle, action: &str, detail: &str, level: &str) {
     let _ = app.emit(
         "security_event",
@@ -218,7 +264,22 @@ fn intercept_analyze(app: tauri::AppHandle, path: std::path::PathBuf) {
         return;
     };
 
+    // (path, mtime, size) cache: a file byte-identical to one we already reported
+    // is skipped entirely — no re-hash, no re-verify, no VirusTotal, no duplicate.
+    let (mtime, size) = file_identity(&file);
+    let cache_key = (path.clone(), mtime, size);
+    if HASH_CACHE.lock().unwrap().contains_key(&cache_key) {
+        return;
+    }
+
     let (sha256, entropy, is_pe, _size) = analyze_locked(&mut file);
+    {
+        let mut cache = HASH_CACHE.lock().unwrap();
+        if cache.len() >= HASH_CACHE_MAX {
+            cache.clear(); // simple bound: cold-start the cache rather than grow unbounded
+        }
+        cache.insert(cache_key, sha256.clone());
+    }
     let sig = verify_authenticode(&path, &file);
 
     let (sig_txt, mut level) = match &sig {
@@ -310,10 +371,11 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
                 }
                 seen.insert(p.clone(), now);
             }
-            // Per-file thread: lock retries + PS/VT calls must never stall the
-            // watcher callback (it runs on notify's event thread).
+            // Hand off to the bounded worker pool: lock retries + VT calls must
+            // never stall the watcher callback (it runs on notify's event thread).
+            // A full queue means a flood is in progress — drop the surplus.
             let app = handler_app.clone();
-            std::thread::spawn(move || intercept_analyze(app, p));
+            let _ = INTERCEPT_POOL.try_send((app, p));
         }
     }) {
         Ok(w) => w,

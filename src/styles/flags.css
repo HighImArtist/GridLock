@@ -1,0 +1,16 @@
+/* Country flag rendering. Windows' Segoe UI Emoji deliberately omits flag
+   glyphs, so flag emoji show as 2-letter codes in WebView2. This bundles the
+   Twemoji Country Flags font (self-hosted, no CDN — keeps GridLock offline/local)
+   and scopes it to the regional-indicator range so it only affects flags. */
+@font-face {
+  font-family: 'Twemoji Country Flags';
+  src: url('../assets/TwemojiCountryFlags.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF;
+}
+
+.flag {
+  font-family: 'Twemoji Country Flags', 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif;
+  font-style: normal;
+  line-height: 1;
+}

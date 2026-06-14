@@ -53,8 +53,43 @@ pub fn nvidia_smi_exe() -> String {
     found
 }
 
+// Absolute path to the system PowerShell, resolved once. Spawning by absolute
+// path (never the bare name) stops a planted powershell.exe on PATH or in the
+// working directory from hijacking every system call GridLock makes.
+#[cfg(target_os = "windows")]
+static PWSH_PATH: Lazy<String> = Lazy::new(|| {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let abs = format!(
+        "{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        root
+    );
+    if std::path::Path::new(&abs).exists() {
+        abs
+    } else {
+        "powershell".to_string()
+    }
+});
+
 pub fn ps(cmd: &str) -> (String, String, bool) {
+    // Put the trusted system directories FIRST on PATH for this invocation, so any
+    // bare tool name in `cmd` (sfc, dism, chkdsk, netsh, pnputil, powercfg, net…)
+    // resolves from System32 instead of an attacker-planted binary earlier on the
+    // inherited PATH. The original PATH is appended, so tools outside System32
+    // (e.g. winget in WindowsApps) still resolve. This hardens every bare-tool call
+    // in the codebase from one place.
+    #[cfg(target_os = "windows")]
+    let hardened = format!(
+        "$s=$env:SystemRoot; $env:Path=\"$s\\System32;$s;$s\\System32\\Wbem;$s\\System32\\WindowsPowerShell\\v1.0;$env:Path\"; {}",
+        cmd
+    );
+    #[cfg(target_os = "windows")]
+    let mut c = Command::new(&*PWSH_PATH);
+    #[cfg(not(target_os = "windows"))]
     let mut c = Command::new("powershell");
+    #[cfg(target_os = "windows")]
+    let cmd_arg: &str = &hardened;
+    #[cfg(not(target_os = "windows"))]
+    let cmd_arg: &str = cmd;
     c.args([
         "-NoProfile",
         "-NonInteractive",
@@ -63,7 +98,7 @@ pub fn ps(cmd: &str) -> (String, String, bool) {
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        cmd,
+        cmd_arg,
     ]);
     #[cfg(target_os = "windows")]
     c.creation_flags(NO_WINDOW);
@@ -75,12 +110,6 @@ pub fn ps(cmd: &str) -> (String, String, bool) {
         ),
         Err(e) => (String::new(), e.to_string(), false),
     }
-}
-
-// Run a PowerShell command and return the standard { ok, error } envelope.
-pub fn ps_result(cmd: &str) -> serde_json::Value {
-    let (_, stderr, ok) = ps(cmd);
-    serde_json::json!({ "ok": ok, "error": stderr })
 }
 
 // Detect the primary GPU's marketing name and VRAM in GB. Prefers nvidia-smi
@@ -106,8 +135,7 @@ fn detect_gpu_uncached() -> (String, u32) {
     if let Some(nv) = nvidia_smi("--query-gpu=name,memory.total --format=csv,noheader,nounits") {
         if let Some(line) = nv.lines().next() {
             let parts: Vec<&str> = line.split(',').collect();
-            let name = parts
-                .get(0)
+            let name = parts.first()
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default();
             let vram_mib = parts

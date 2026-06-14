@@ -27,15 +27,3 @@ export function onAudit(fn: (entries: AuditEntry[]) => void): () => void {
 export function getAudit(): readonly AuditEntry[] {
   return log;
 }
-
-/** Render the newest entries into the Security Center's #audit-log-list. */
-export function renderAudit(): void {
-  const el = document.getElementById('audit-log-list');
-  if (!el) return;
-  el.innerHTML = log.slice(0, 50).map((e) => `
-    <div class="audit-row audit-${e.level}">
-      <span class="audit-ts">${e.ts}</span>
-      <span class="audit-action">${e.action}</span>
-      <span class="audit-detail">${e.detail}</span>
-    </div>`).join('');
-}
