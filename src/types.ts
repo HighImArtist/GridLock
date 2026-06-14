@@ -278,9 +278,3 @@ export interface DisplayActionResult {
   msg?: string;
   error?: string;
 }
-
-// Contract every panel component implements.
-export interface PanelComponent {
-  init(viewport: HTMLElement): void | Promise<void>;
-  dispose?(): void;
-}

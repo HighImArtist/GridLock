@@ -10,7 +10,7 @@ const PREFIX = 'gl-cache:';
 const keyFor = (cmd: string, args?: Record<string, unknown>) =>
   `${PREFIX}${cmd}:${args ? JSON.stringify(args) : ''}`;
 
-export function getCached<T>(cmd: string, args?: Record<string, unknown>): T | null {
+function getCached<T>(cmd: string, args?: Record<string, unknown>): T | null {
   try {
     const raw = sessionStorage.getItem(keyFor(cmd, args));
     return raw ? (JSON.parse(raw) as T) : null;
@@ -19,7 +19,7 @@ export function getCached<T>(cmd: string, args?: Record<string, unknown>): T | n
   }
 }
 
-export function setCached(cmd: string, args: Record<string, unknown> | undefined, value: unknown): void {
+function setCached(cmd: string, args: Record<string, unknown> | undefined, value: unknown): void {
   try {
     sessionStorage.setItem(keyFor(cmd, args), JSON.stringify(value));
   } catch { /* quota — caching is best-effort */ }
