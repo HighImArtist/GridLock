@@ -276,10 +276,30 @@ async fn scan_security() -> serde_json::Value {
             fw.trim() == "0" // zero disabled profiles == all on
         }
     };
-    let (smb1, _, _) = ps("(Get-SmbServerConfiguration).EnableSMB1Protocol");
-    let (uac, _, _) = ps("(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA");
-    let smb1_on = smb1.to_lowercase().contains("true");
-    let uac_on = uac.trim() == "1";
+    // SMB1 + UAC are plain registry DWORDs. Read them natively via the same
+    // allowlisted path as the tweak engine instead of spawning two PowerShells on
+    // every Security-panel load (the phase goal: no PowerShell where a Win32 API
+    // exists). The Defender/firewall reads above already prefer native COM.
+    let dword = |key: &str, name: &str| -> Option<String> {
+        let r = read_registry(key.into(), name.into());
+        r.get("value").and_then(|v| v.as_str()).map(str::to_string)
+    };
+    // SMB1: LanmanServer\Parameters\SMB1. Modern Windows (1709+) ships SMB1 off or
+    // uninstalled, so an absent value means disabled — matching the effective
+    // Get-SmbServerConfiguration state on every supported build.
+    let smb1_on = dword(
+        "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters",
+        "SMB1",
+    )
+    .as_deref()
+    .is_some_and(|v| !v.is_empty() && v != "0");
+    // UAC: EnableLUA (1 == enabled) — the exact test the previous PowerShell used.
+    let uac_on = dword(
+        "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+        "EnableLUA",
+    )
+    .as_deref()
+    .is_some_and(|v| v == "1");
 
     let mut score = 40u32;
     let mut issues: Vec<String> = vec![];
