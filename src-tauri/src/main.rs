@@ -105,6 +105,37 @@ fn apply_registry(key: String, name: String, value: String, kind: String) -> ser
     if !allowed.iter().any(|p| key.starts_with(p)) {
         return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
     }
+    // HARD-CONSTRAINT DENY-LIST (checked regardless of the allowlist above, since the
+    // HKLM\SYSTEM\CurrentControlSet / SOFTWARE\Policies prefixes would otherwise reach
+    // these). GridLock must NEVER write keys that disable VBS/HVCI, Secure Boot,
+    // code-integrity/test-signing, or kernel anti-cheat services. The curated tweak
+    // catalogs never touch these, so this only stops a malicious/compromised caller.
+    {
+        let kl = key.to_ascii_lowercase();
+        let nl = name.to_ascii_lowercase();
+        const FORBIDDEN: &[&str] = &[
+            "deviceguard",                 // VBS / HVCI / Credential Guard (Control + Policies)
+            "hypervisorenforced",          // HVCI value path
+            "\\control\\ci",               // code integrity / test-signing config
+            "\\control\\secureboot",       // Secure Boot
+            "\\control\\lsa\\lsacfgflags", // Credential Guard (VBS)
+        ];
+        const ANTICHEAT_SVCS: &[&str] = &[
+            "\\services\\vgk", "\\services\\vgc", "\\services\\beservice",
+            "\\services\\bedaisy", "\\services\\easyanticheat", "\\services\\faceit",
+            "\\services\\mhyprot", "\\services\\esea", "\\services\\xhunter",
+        ];
+        let denied = FORBIDDEN.iter().any(|p| kl.contains(p))
+            || ANTICHEAT_SVCS.iter().any(|p| kl.contains(p))
+            // Changing ANY service's start type via the registry is the generic
+            // anti-cheat / Defender disable vector — services are managed via
+            // tweak_action (Set-Service), never through apply_registry.
+            || (kl.contains("\\services\\") && nl == "start");
+        if denied {
+            return serde_json::json!({ "ok": false,
+                "error": "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, or an anti-cheat/security service — GridLock never modifies these." });
+        }
+    }
     // HKCU is per-user and always writable; HKLM is system-wide and needs admin.
     // When we're not elevated, fail fast with an actionable message instead of a
     // slow PowerShell spawn that just returns "Access to the registry key is
