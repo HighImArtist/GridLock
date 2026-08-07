@@ -195,6 +195,7 @@ export interface NvcplSetting {
   name: string;
   desc: string;
   perf_label: string;
+  ogl_only?: boolean;
   current: number | null;
   options: NvcplOption[];
 }
@@ -277,4 +278,32 @@ export interface DisplayActionResult {
   ok: boolean;
   msg?: string;
   error?: string;
+}
+
+// Host capability snapshot (`host_capabilities`, native — capability.rs). One
+// source of truth for "what is this machine?" so inapplicable levers HIDE
+// instead of failing (P2). Hardware is fixed for the process lifetime, so the
+// frontend fetches this once and caches it (see capabilities.ts).
+export interface CapGpu {
+  vendor: 'NVIDIA' | 'AMD' | 'Intel' | 'Other';
+  name: string;
+  instance: string;
+  is_dgpu: boolean;
+}
+export interface Capabilities {
+  ok: boolean;
+  cpu_name: string;
+  cpu_is_amd: boolean;
+  /** AMD driver class key + current ULPS state; null when the driver doesn't expose EnableUlps (lever hides). */
+  amd_ulps: { key: string; enabled: boolean } | null;
+  gpu_count: number;
+  has_nvidia: boolean;
+  has_amd: boolean;
+  has_intel: boolean;
+  has_dgpu: boolean;
+  has_igpu: boolean;
+  hybrid_graphics: boolean;
+  nvme_present: boolean;
+  boot_disk: { number: number; instance: string } | null;
+  gpus: CapGpu[];
 }

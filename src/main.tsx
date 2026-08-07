@@ -41,6 +41,9 @@ async function boot() {
     addAudit(action, detail, level);
   });
 
+  // ponytail: EULA gate (S12) DISABLED by Con's order 2026-07-11 — render <App/>
+  // directly. eula.rs + shell/EulaGate.tsx stay intact; to re-enable, wrap <App/>
+  // in <EulaGate> again (import { EulaGate } from './shell/EulaGate').
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

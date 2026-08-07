@@ -40,6 +40,13 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
       try { sessionStorage.setItem(`gl-tweak:${id}`, st); } catch { /* best-effort */ }
     };
 
+    // Tweaks applied this session show an inline Undo that reverts to the
+    // captured original via the restore manifest. (The Restore Points panel
+    // covers everything, including points captured in earlier sessions.)
+    const [undoable, setUndoable] = useState<Set<string>>(() => new Set());
+    const markUndoable = (id: string) => setUndoable((prev) => prev.has(id) ? prev : new Set(prev).add(id));
+    const clearUndoable = (id: string) => setUndoable((prev) => { if (!prev.has(id)) return prev; const n = new Set(prev); n.delete(id); return n; });
+
     // Whether we're elevated — drives the per-row "needs admin" hint on HKLM
     // tweaks. Defaults to true so nothing flashes before the check resolves.
     const [elevated, setElevated] = useState(true);
@@ -67,7 +74,9 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
         ...(dir === 'on' ? s.also_on ?? [] : s.also_off ?? []),
       ];
       for (const w of writes) {
-        const res = await invoke<{ ok: boolean; error?: string }>('apply_registry', { key: w.key, name: w.value_name, value: w.value, kind: w.kind });
+        // Pass the tweak id/label so the backend captures the ORIGINAL value to
+        // the restore manifest before writing (individual + full rollback).
+        const res = await invoke<{ ok: boolean; error?: string }>('apply_registry', { key: w.key, name: w.value_name, value: w.value, kind: w.kind, id: s.id, label: s.name });
         if (!res?.ok) {
           const msg = res?.error || 'Write failed (admin rights may be required)';
           showNotif(msg, '✕');
@@ -77,7 +86,23 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
         }
       }
       setState(s.id, await readState(s));
+      markUndoable(s.id);
       return true;
+    }
+
+    // Revert a just-applied tweak to its captured original (deletes the value if
+    // it had no original). restore_one reverts every value captured under this id.
+    async function restoreOne(s: RegTweak) {
+      const res = await invoke<{ ok: boolean; restored?: number; error?: string }>('restore_one', { id: s.id });
+      if (res?.ok) {
+        clearUndoable(s.id);
+        setState(s.id, await readState(s));
+        if (!quiet) showNotif(`${s.name}: restored original`, '↩');
+        addAudit(auditTag, `${s.name}: restored original value`, 'ok');
+      } else {
+        showNotif(res?.error || 'Nothing to restore for this tweak', '✕');
+        addAudit(auditTag, `${s.name}: ${res?.error ?? 'restore failed'}`, 'warn');
+      }
     }
 
     async function apply(s: RegTweak, dir: 'on' | 'off') {
@@ -128,6 +153,9 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
                 {/* Enabled = green, Disabled = red. Active state filled; the other stays a quiet outline. */}
                 <button className={`btn ${st === 'on' ? 'btn-success' : 'btn-ghost'}`} style={{ fontSize: 11 }} onClick={() => void apply(s, 'on')}>Enable</button>
                 <button className={`btn ${st === 'off' ? 'btn-danger' : 'btn-ghost'}`} style={{ fontSize: 11 }} onClick={() => void apply(s, 'off')}>Disable</button>
+                {undoable.has(s.id) && (
+                  <button className="btn btn-ghost" style={{ fontSize: 11 }} title="Restore this tweak's original value" onClick={() => void restoreOne(s)}>↩ Undo</button>
+                )}
               </div>
             </div>
           );

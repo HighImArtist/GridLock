@@ -1,0 +1,7 @@
+# Pinned toolchain for reproducible GridLock builds.
+# Bump deliberately; the artifact hash in RELEASE_CHECKLIST.md is tied to this.
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

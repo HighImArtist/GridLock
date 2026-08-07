@@ -225,7 +225,7 @@ export function VpnManager() {
     <>
       <div className="page-header">
         <div className="page-title">VPN Manager</div>
-        <div className="page-sub">WireGuard tunnels with a kernel-enforced WFP kill switch — switch locations, watch traffic, no leaks</div>
+        <div className="page-sub">Connect through a VPN and switch countries. The kill switch cuts your internet the instant the VPN drops, so nothing ever leaks out unprotected.</div>
       </div>
 
       {/* Connection + traffic */}

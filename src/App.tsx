@@ -21,8 +21,11 @@ const PANELS: Record<string, () => Promise<{ default: ComponentType<PanelProps> 
   registry: () => import('./panels/RegistryEditor').then((m) => ({ default: m.RegistryEditor })),
   fps: () => import('./panels/FpsBoost').then((m) => ({ default: m.FpsBoost })),
   nvidia: () => import('./panels/NvidiaOptimizer').then((m) => ({ default: m.NvidiaOptimizer })),
+  amd: () => import('./panels/AmdOptimizer').then((m) => ({ default: m.AmdOptimizer })),
   display: () => import('./panels/DisplayMonitor').then((m) => ({ default: m.DisplayMonitor })),
   tweaks: () => import('./panels/SystemTweaks').then((m) => ({ default: m.SystemTweaks })),
+  restore: () => import('./panels/RestorePoints').then((m) => ({ default: m.RestorePoints })),
+  msimode: () => import('./panels/MsiMode').then((m) => ({ default: m.MsiMode })),
   overclock: () => import('./panels/OverclockSuite').then((m) => ({ default: m.OverclockSuite })),
   debloat: () => import('./panels/DeBloater').then((m) => ({ default: m.DeBloater })),
   vpn: () => import('./panels/VpnManager').then((m) => ({ default: m.VpnManager })),
@@ -32,16 +35,17 @@ const PANELS: Record<string, () => Promise<{ default: ComponentType<PanelProps> 
 const TITLES: Record<string, string> = {
   dashboard: 'Dashboard', sysmon: 'System Monitor', security: 'Security Center',
   exe: 'EXE Interceptor', vpn: 'VPN Manager', overclock: 'Overclock Suite',
-  nvidia: 'NVIDIA Optimizer', display: 'Display & Monitors', tweaks: 'System Tweaks',
-  registry: 'Registry Editor', fps: 'Game FPS Boost', troubleshoot: 'Troubleshooter',
-  debloat: 'DeBloater', theme: 'Theme Builder', deploy: 'Setup & Deploy',
+  nvidia: 'NVIDIA Optimizer', amd: 'AMD Optimizer', display: 'Display & Monitors',
+  tweaks: 'System Tweaks', registry: 'Registry Editor', fps: 'Game FPS Boost',
+  troubleshoot: 'Troubleshooter', debloat: 'DeBloater', theme: 'Theme Builder',
+  restore: 'Restore Points', msimode: 'MSI Mode & IRQ Affinity',
 };
 
 function Placeholder({ id }: { id: string }) {
   return (
     <div className="page-header">
       <div className="page-title">{TITLES[id] ?? id}</div>
-      <div className="page-sub">This module is being migrated to the React frontend (Phase B).</div>
+      <div className="page-sub">This panel isn't available in this build.</div>
     </div>
   );
 }

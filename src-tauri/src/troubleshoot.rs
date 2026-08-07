@@ -154,35 +154,13 @@ pub async fn ts_launch_pack(id: String) -> Value {
 }
 
 // ── Anti-cheat compatibility probe ───────────────────────────
+// Delegates to the native `anticheat` detector (no PowerShell Get-Service
+// spawn): one comprehensive catalog, three native signals (service Start key,
+// running process, driver .sys on disk). The Troubleshooter panel renders the
+// returned `anticheats` list; `blocked` mirrors the OPTIMIZE lever gate.
 #[tauri::command]
 pub async fn ts_anticheat_check() -> Value {
-    tauri::async_runtime::spawn_blocking(|| {
-        // (display name, service names to probe)
-        let probes: [(&str, &[&str]); 5] = [
-            ("Riot Vanguard (Valorant/LoL)", &["vgc", "vgk"]),
-            ("FACEIT Anti-Cheat", &["FACEIT"]),
-            ("Easy Anti-Cheat", &["EasyAntiCheat", "EasyAntiCheat_EOS"]),
-            ("BattlEye", &["BEService"]),
-            ("ESEA", &["ESEADriver2"]),
-        ];
-        let mut found: Vec<Value> = Vec::new();
-        for (name, services) in probes {
-            for svc in services {
-                let (out, _, ok) = ps(&format!(
-                    "(Get-Service -Name '{}' -ErrorAction SilentlyContinue).Status",
-                    svc
-                ));
-                let status = out.trim().to_string();
-                if ok && !status.is_empty() {
-                    found.push(serde_json::json!({
-                        "name": name, "service": svc, "status": status,
-                    }));
-                    break;
-                }
-            }
-        }
-        serde_json::json!({ "ok": true, "anticheats": found })
-    })
-    .await
-    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+    tauri::async_runtime::spawn_blocking(crate::anticheat::anticheat_detect)
+        .await
+        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
 }

@@ -102,20 +102,13 @@ const PROCTHROTTLEMAX: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
 #[tauri::command]
 pub async fn cpu_tune_get() -> Value {
     tauri::async_runtime::spawn_blocking(|| {
-        let read = |setting: &str| -> Option<u32> {
-            let (out, _, ok) = ps(&format!(
-                "powercfg /q scheme_current {} {} | Select-String 'Current AC Power Setting Index' | ForEach-Object {{ ($_ -split ':')[1].Trim() }}",
-                SUB_PROCESSOR, setting
-            ));
-            if !ok { return None; }
-            u32::from_str_radix(out.trim().trim_start_matches("0x"), 16).ok()
-        };
-        let boost = read(PERFBOOSTMODE);
-        let maxstate = read(PROCTHROTTLEMAX);
-        let (cpu, _, _) = ps("(Get-CimInstance Win32_Processor).Name");
+        // Native powrprof reads against the active scheme — no powercfg/WMI spawn.
+        let boost = crate::power::read_index(SUB_PROCESSOR, PERFBOOSTMODE, true);
+        let maxstate = crate::power::read_index(SUB_PROCESSOR, PROCTHROTTLEMAX, true);
+        let cpu = crate::power::cpu_name();
         serde_json::json!({
             "ok": boost.is_some() || maxstate.is_some(),
-            "cpu_name": cpu.trim(),
+            "cpu_name": cpu,
             "boost_mode": boost,    // 0 off · 1 enabled · 2 aggressive · 3/4 efficient
             "max_state": maxstate,  // percent
         })
@@ -132,19 +125,37 @@ pub async fn cpu_tune_apply(boost_mode: u32, max_state: u32) -> Value {
             return serde_json::json!({ "ok": false, "error": "Invalid boost mode" });
         }
         let max_state = max_state.clamp(50, 100); // floor at 50% so a typo can't crawl the box
-        let cmd = format!(
-            "powercfg /setacvalueindex scheme_current {sub} {boost} {bm}; \
-             powercfg /setdcvalueindex scheme_current {sub} {boost} {bm}; \
-             powercfg /setacvalueindex scheme_current {sub} {thr} {ms}; \
-             powercfg /setactive scheme_current",
-            sub = SUB_PROCESSOR, boost = PERFBOOSTMODE, thr = PROCTHROTTLEMAX,
-            bm = boost_mode, ms = max_state
-        );
-        let (_, stderr, ok) = ps(&cmd);
+
+        // Reversible: capture each setting's original AC+DC index before writing,
+        // grouped under one restore point ("cpu_tune"). First-write-wins keeps the
+        // true original if applied repeatedly.
+        for (sub, setting) in [(SUB_PROCESSOR, PERFBOOSTMODE), (SUB_PROCESSOR, PROCTHROTTLEMAX)] {
+            let ac = crate::power::read_index(sub, setting, true).unwrap_or(0);
+            let dc = crate::power::read_index(sub, setting, false).unwrap_or(0);
+            let _ = crate::restore::capture(
+                "cpu_tune",
+                "CPU Performance Tuning",
+                crate::restore::RestoreTarget::PowerValueIndex {
+                    sub_guid: sub.into(),
+                    setting_guid: setting.into(),
+                    original_ac: ac,
+                    original_dc: dc,
+                },
+                false,
+            );
+        }
+
+        // Boost mode applies to AC + DC; processor throttle max to AC (as before).
+        let mut errors: Vec<String> = Vec::new();
+        if let Err(e) = crate::power::write_index(SUB_PROCESSOR, PERFBOOSTMODE, true, boost_mode) { errors.push(e); }
+        if let Err(e) = crate::power::write_index(SUB_PROCESSOR, PERFBOOSTMODE, false, boost_mode) { errors.push(e); }
+        if let Err(e) = crate::power::write_index(SUB_PROCESSOR, PROCTHROTTLEMAX, true, max_state) { errors.push(e); }
+
+        let ok = errors.is_empty();
         serde_json::json!({
             "ok": ok,
             "msg": if ok { format!("CPU plan applied: boost mode {}, max state {}%", boost_mode, max_state) } else { String::new() },
-            "error": stderr,
+            "error": errors.join("; "),
         })
     })
     .await

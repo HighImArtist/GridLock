@@ -92,7 +92,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
     <>
       <div className="page-header">
         <div className="page-title">Dashboard</div>
-        <div className="page-sub">System overview — all systems nominal</div>
+        <div className="page-sub">An at-a-glance look at your PC's health.</div>
       </div>
 
       <div className="rc-grid">

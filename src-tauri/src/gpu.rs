@@ -24,6 +24,7 @@ type FnTemp = unsafe extern "C" fn(NvmlDevice, u32, *mut u32) -> i32;
 type FnUtil = unsafe extern "C" fn(NvmlDevice, *mut NvmlUtilization) -> i32;
 type FnClock = unsafe extern "C" fn(NvmlDevice, u32, *mut u32) -> i32;
 type FnPower = unsafe extern "C" fn(NvmlDevice, *mut u32) -> i32;
+type FnThrottle = unsafe extern "C" fn(NvmlDevice, *mut u64) -> i32;
 
 #[repr(C)]
 struct NvmlUtilization {
@@ -37,6 +38,7 @@ struct Nvml {
     util: FnUtil,
     clock: FnClock,
     power: Option<FnPower>, // absent on very old drivers
+    throttle: Option<FnThrottle>, // current clocks throttle reasons (bitmask)
 }
 // NVML is internally thread-safe and the device handle is process-global; we
 // additionally serialize all access behind the Mutex below. Raw pointers aren't
@@ -89,6 +91,8 @@ fn init_nvml() -> Option<Nvml> {
         let clock: FnClock = std::mem::transmute(get(b"nvmlDeviceGetClockInfo\0")?);
         let power: Option<FnPower> =
             get(b"nvmlDeviceGetPowerUsage\0").map(|p| std::mem::transmute::<_, FnPower>(p));
+        let throttle: Option<FnThrottle> = get(b"nvmlDeviceGetCurrentClocksThrottleReasons\0")
+            .map(|p| std::mem::transmute::<_, FnThrottle>(p));
 
         let mut device: NvmlDevice = std::ptr::null_mut();
         if handle_by_index(0, &mut device) != 0 {
@@ -100,6 +104,7 @@ fn init_nvml() -> Option<Nvml> {
             util,
             clock,
             power,
+            throttle,
         })
     }
 }
@@ -147,6 +152,22 @@ fn sample_nvml() -> Option<GpuTelemetry> {
         }
     }
     Some(out)
+}
+
+/// Current GPU clock-throttle reasons as the NVML bitmask
+/// (nvmlClocksThrottleReason*), or None when NVML / the symbol is unavailable
+/// (old driver, non-NVIDIA box). Native, no process spawn.
+pub fn throttle_reasons() -> Option<u64> {
+    let guard = NVML.lock().ok()?;
+    let n = guard.as_ref()?;
+    let throttle = n.throttle?;
+    unsafe {
+        let mut bits = 0u64;
+        if throttle(n.device, &mut bits) == 0 {
+            return Some(bits);
+        }
+    }
+    None
 }
 
 // Fallback for NVIDIA boxes where NVML failed to load: ONE batched query rather

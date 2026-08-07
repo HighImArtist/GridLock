@@ -96,15 +96,10 @@ Set-Location $repoDir
 $commit = git rev-parse --short HEAD
 Write-OK "Building commit $commit"
 
-# ── Optional: VirusTotal key ─────────────────────────────────────────────────
-# The VT scanner key is baked at compile time from src-tauri\.env (gitignored,
-# never committed). Without it the app builds and runs fine — the file/URL
-# scanner just reports "unavailable".
-if (-not (Test-Path 'src-tauri\.env')) {
-    Write-Warn "src-tauri\.env not found — building WITHOUT a VirusTotal key."
-    Write-Warn "File/URL scanning will show 'unavailable'. To enable: create src-tauri\.env"
-    Write-Warn "containing  VT_API_KEY=<key>  and re-run this script."
-}
+# ── VirusTotal scanner (bring-your-own-key at RUNTIME) ───────────────────────
+# Nothing is baked into the build. After install, enter a free VirusTotal API key
+# in GridLock → Security Center (stored in Windows Credential Manager, never on
+# disk or in the binary). Until then the file/URL scanner reports "unavailable".
 
 # ── Build ────────────────────────────────────────────────────────────────────
 Write-Step 3 "Installing npm dependencies…"

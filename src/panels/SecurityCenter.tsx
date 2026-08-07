@@ -167,16 +167,16 @@ export function SecurityCenter() {
   const fwOn = sec ? [sec.fw_domain, sec.fw_private, sec.fw_public].filter(Boolean).length : 0;
   const na = { text: 'N/A', kind: 'neutral' as BadgeKind };
   const subText = unavailable
-    ? 'Windows Security unavailable (desktop app only)'
+    ? 'Cannot read Windows Security from here (desktop app only)'
     : (() => {
-        const issues = [!sec!.realtime && 'Defender off', fwOn < 3 && 'firewall gaps', !sec!.tamper && 'tamper protection off'].filter(Boolean);
-        return issues.length ? `Live posture — ${issues.join(', ')}` : 'Live posture — protected';
+        const issues = [!sec!.realtime && 'Defender is off', fwOn < 3 && 'a firewall is off', !sec!.tamper && 'tamper protection is off'].filter(Boolean);
+        return issues.length ? `Checked just now — needs attention: ${issues.join(', ')}` : 'Checked just now — you are protected';
       })();
 
   const ksArmed = ks?.armed ?? false;
   const wfpDesc = ks
-    ? `User-mode WFP filters, dynamic BFE session (auto-rollback on exit) — ${ks.tunnel_found ? `tunnel detected (${ks.tunnel_count})` : 'no VPN tunnel up'}${ks.endpoints?.length ? ` · endpoints: ${ks.endpoints.join(', ')}` : ''}`
-    : 'User-mode WFP filters — only loopback, the VPN tunnel and its endpoint may pass. Dynamic BFE session: filters vanish if GridLock exits.';
+    ? `Blocks all internet traffic that is not going through your VPN, so nothing leaks if the VPN drops. ${ks.tunnel_found ? `VPN tunnel detected (${ks.tunnel_count})` : 'No VPN tunnel is up right now'}${ks.endpoints?.length ? ` · allowed: ${ks.endpoints.join(', ')}` : ''}`
+    : 'Blocks all internet traffic that is not going through your VPN, so nothing leaks if the VPN drops. The block is tied to GridLock running - if GridLock closes, your connection goes back to normal rather than staying stuck.';
 
   return (
     <>
@@ -197,19 +197,19 @@ export function SecurityCenter() {
           <div className="card-title" style={{ margin: 0 }}>Windows Security</div>
           <button className="btn btn-ghost" style={{ fontSize: 12 }} onClick={() => void loadStatus(true)}>↻ Refresh</button>
         </div>
-        <SecRow icon="🛡" name="Real-Time Protection" desc="Microsoft Defender real-time scanning" badge={unavailable ? na : onOff(sec!.realtime)} />
-        <SecRow icon="☁" name="Cloud & Network Protection" desc="Cloud-delivered protection (NIS/MAPS)" badge={unavailable ? na : onOff(sec!.nis)} />
-        <SecRow icon="🔒" name="Tamper Protection" desc="Prevents apps from disabling Defender" badge={unavailable ? na : onOff(sec!.tamper)} />
-        <SecRow icon="🧱" name="Firewall" desc="Domain / Private / Public profiles" badge={unavailable ? na : { text: `${fwOn}/3 ON`, kind: fwOn === 3 ? 'ok' : fwOn === 0 ? 'danger' : 'warn' }} />
-        <SecRow icon="🧬" name="Memory Integrity" desc="HVCI core isolation (hypervisor-enforced)" badge={unavailable ? na : onOff(sec!.memory_integrity)} />
-        <SecRow icon="🔐" name="User Account Control" desc="Elevation consent prompts" badge={unavailable ? na : onOff(sec!.uac)} />
-        <SecRow icon="📡" name="Definition Freshness" desc={unavailable ? 'Antivirus signature age' : `Signatures ${sec!.sig_version || ''} · ${sec!.sig_age} day(s) old`} badge={unavailable ? na : { text: `${sec!.sig_age}d`, kind: sec!.sig_age <= 2 ? 'ok' : sec!.sig_age <= 7 ? 'warn' : 'danger' }} />
-        <SecRow icon="🔍" name="Last Quick Scan" desc={unavailable ? 'Defender quick scan recency' : `Quick scan ${sec!.quick_scan_age} day(s) ago`} badge={unavailable ? na : { text: `${sec!.quick_scan_age}d ago`, kind: sec!.quick_scan_age <= 7 ? 'ok' : 'warn' }} />
-        <SecRow icon="🦠" name="Active Threats" desc={unavailable ? 'Recent Defender threat detections' : sec!.threat_count ? sec!.threats : 'No recent Defender detections'} badge={unavailable ? na : { text: sec!.threat_count ? String(sec!.threat_count) : 'CLEAN', kind: sec!.threat_count ? 'danger' : 'ok' }} />
+        <SecRow icon="🛡" name="Real-Time Protection" desc="Defender checks every file as it is opened, rather than only when you run a scan" badge={unavailable ? na : onOff(sec!.realtime)} />
+        <SecRow icon="☁" name="Cloud & Network Protection" desc="Lets Defender check suspicious files against Microsoft's live database, so it catches brand-new threats" badge={unavailable ? na : onOff(sec!.nis)} />
+        <SecRow icon="🔒" name="Tamper Protection" desc="Stops any program - including malware - from switching Defender off behind your back" badge={unavailable ? na : onOff(sec!.tamper)} />
+        <SecRow icon="🧱" name="Firewall" desc="Windows has three firewalls: one for home networks, one for public Wi-Fi, one for work domains. All three should be on" badge={unavailable ? na : { text: `${fwOn}/3 ON`, kind: fwOn === 3 ? 'ok' : fwOn === 0 ? 'danger' : 'warn' }} />
+        <SecRow icon="🧬" name="Memory Integrity" desc="Walls off the most sensitive part of Windows so malware cannot tamper with it. Some older drivers and a few games will not run with it on" badge={unavailable ? na : onOff(sec!.memory_integrity)} />
+        <SecRow icon="🔐" name="User Account Control" desc="The ‘do you want to allow this app to make changes?’ prompt. Your main defence against a program installing itself silently" badge={unavailable ? na : onOff(sec!.uac)} />
+        <SecRow icon="📡" name="Definition Freshness" desc={unavailable ? 'How up to date your antivirus is' : `Defender's threat list is ${sec!.sig_age} day(s) old${sec!.sig_version ? ` (version ${sec!.sig_version})` : ''}. Under 2 days is healthy.`} badge={unavailable ? na : { text: `${sec!.sig_age}d`, kind: sec!.sig_age <= 2 ? 'ok' : sec!.sig_age <= 7 ? 'warn' : 'danger' }} />
+        <SecRow icon="🔍" name="Last Quick Scan" desc={unavailable ? 'When Defender last checked the usual hiding places' : `Defender last checked the usual hiding places ${sec!.quick_scan_age} day(s) ago`} badge={unavailable ? na : { text: `${sec!.quick_scan_age}d ago`, kind: sec!.quick_scan_age <= 7 ? 'ok' : 'warn' }} />
+        <SecRow icon="🦠" name="Active Threats" desc={unavailable ? 'Anything Defender has caught recently' : sec!.threat_count ? sec!.threats : 'Defender has not caught anything recently'} badge={unavailable ? na : { text: sec!.threat_count ? String(sec!.threat_count) : 'CLEAN', kind: sec!.threat_count ? 'danger' : 'ok' }} />
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Microsoft Defender Scan</div>
+        <div className="card-title">Run a Defender Scan</div>
         <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 12 }}>Runs a real Defender scan in the background — the Windows Security app is never opened. Quick scans common locations; Full scans every file (can take a while).</div>
         <div className="btn-row">
           <button className="btn btn-primary" disabled={scanning} onClick={() => void defenderScan(false)}>⚡ Quick Scan</button>
@@ -237,7 +237,7 @@ export function SecurityCenter() {
 
       <div className="card mb8">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div className="card-title" style={{ margin: 0 }}>System Hardening Audit</div>
+          <div className="card-title" style={{ margin: 0 }}>Security Health Check</div>
           <div style={{ fontFamily: 'var(--mono)', fontSize: 22, fontWeight: 600, color: audit ? (audit.score > 80 ? 'var(--green)' : audit.score > 60 ? 'var(--orange)' : 'var(--red)') : undefined }}>
             {audit ? `${audit.score}/100` : '—'}
           </div>
@@ -254,7 +254,7 @@ export function SecurityCenter() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">GridLock Modules</div>
+        <div className="card-title">GridLock's Own Protections</div>
         <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>GridLock's own protection features and their real implementation state. Honest status — nothing here reports active until it ships.</div>
         <div className="sec-item">
           <div className="sec-icon warn">🧱</div>
@@ -264,7 +264,7 @@ export function SecurityCenter() {
         </div>
         <div className="sec-item">
           <div className="sec-icon ok">🔒</div>
-          <div className="sec-text"><div className="sec-name">EXE / MSI Interceptor</div><div className="sec-desc">WinVerifyTrust signature check + TOCTOU lock on new binaries — arm it in the EXE Interceptor tab</div></div>
+          <div className="sec-text"><div className="sec-name">EXE / MSI Interceptor</div><div className="sec-desc">Checks the digital signature of every program you download and locks the file while it does, so nothing can swap it out mid-check. Switch it on in the EXE Interceptor tab.</div></div>
           <Badge text={intRunning ? 'ARMED' : 'OFF'} kind={intRunning ? 'ok' : 'neutral'} />
         </div>
         <div className="sec-item">
@@ -296,7 +296,7 @@ export function SecurityCenter() {
         </div>
         <div className="sec-item">
           <div className="sec-icon ok">🔐</div>
-          <div className="sec-text"><div className="sec-name">Pinned + SHA256-Verified Updates</div><div className="sec-desc">Update endpoints hardcoded and hash-checked — shipped in the installer pipeline</div></div>
+          <div className="sec-text"><div className="sec-name">Pinned + SHA256-Verified Updates</div><div className="sec-desc">GridLock will only download updates from one fixed address, and checks the fingerprint of what it downloads before running it.</div></div>
           <Badge text="ACTIVE" kind="ok" />
         </div>
       </div>

@@ -206,6 +206,36 @@ pub fn drs_set(setting_id: u32, value: u32) -> Result<(), String> {
     }
 }
 
+/// The Restore-Points group id for a single DRS setting. Shared by the individual
+/// apply, the one-click perf lever, AND that lever's revert, so all three file
+/// and find the SAME restore entry — there is exactly one restore point per
+/// setting regardless of which surface touched it. (This is the user-facing
+/// grouping key; the manifest's internal first-write-wins identity is derived
+/// separately from `setting_id` in `restore::target_identity`.)
+fn drs_restore_id(setting_id: u32) -> String {
+    format!("nvdrs_{setting_id:#010x}")
+}
+
+/// Apply one DWORD setting AND record its true original to the restore manifest
+/// FIRST, so every NVAPI 3D-setting write is reversible from the Restore Points
+/// UI exactly like a registry tweak. `id` groups the entry in that UI (use
+/// `drs_restore_id`); `label` is the human name shown there. Capture is
+/// best-effort and first-write-wins — a manifest hiccup never blocks the apply.
+/// `None` original ⇒ the setting was at the driver default ⇒ its restore is
+/// `drs_restore_default`.
+fn drs_set_tracked(id: &str, label: &str, setting_id: u32, value: u32) -> Result<(), String> {
+    let original = drs_read_all(&[setting_id])
+        .ok()
+        .and_then(|mut v| v.pop().flatten());
+    let _ = crate::restore::capture(
+        id,
+        label,
+        crate::restore::RestoreTarget::NvapiDrs { setting_id, original },
+        false,
+    );
+    drs_set(setting_id, value)
+}
+
 // ════════════════════════════════════════════════════════════
 // Fan control (legacy NVAPI cooler API)
 // ════════════════════════════════════════════════════════════
@@ -472,6 +502,10 @@ struct Cat {
     name: &'static str,
     desc: &'static str,
     perf_label: &'static str,
+    // True for settings that ONLY affect OpenGL applications. The UI groups these
+    // apart and warns that they do nothing for DirectX/Vulkan titles, so a user
+    // never mistakes "written" for "made my DX/Vulkan game faster".
+    ogl_only: bool,
     options: &'static [Opt],
 }
 
@@ -479,8 +513,9 @@ const CATALOG: &[Cat] = &[
     Cat {
         id: 0x1057_EB71, // PREFERRED_PSTATE_ID
         name: "Power Management Mode",
-        desc: "Governs GPU clock behaviour. \"Prefer Maximum Performance\" holds clocks high — fewer stutters at the cost of more power and heat.",
+        desc: "Governs GPU clock behaviour. \"Prefer Maximum Performance\" holds clocks high — fewer 1%-low stutters from down-clocking between frames, at the cost of more power and heat. Works on all APIs.",
         perf_label: "Performance",
+        ogl_only: false,
         options: &[
             Opt { label: "Optimal Power", value: 5, perf: false },
             Opt { label: "Adaptive (Normal)", value: 0, perf: false },
@@ -492,6 +527,7 @@ const CATALOG: &[Cat] = &[
         name: "Vertical Sync",
         desc: "Force Off uncaps frame rate (higher FPS, possible tearing). Force On caps to the monitor refresh.",
         perf_label: "Performance (Off)",
+        ogl_only: false,
         options: &[
             Opt { label: "Use 3D App Setting", value: 0x6092_5292, perf: false },
             Opt { label: "Force Off", value: 0x0841_6747, perf: true },
@@ -501,8 +537,9 @@ const CATALOG: &[Cat] = &[
     Cat {
         id: 0x007B_A09E, // PRERENDERLIMIT_ID — "Low Latency Mode" in modern NVCPL
         name: "Low Latency Mode (Max Pre-Rendered Frames)",
-        desc: "Frames the CPU may queue ahead of the GPU. 1 = lowest latency (\"On\"). Higher feels smoother but adds input lag.",
+        desc: "Frames the CPU may queue ahead of the GPU. 1 = lowest latency (\"On\"). Higher feels smoother but adds input lag. Applies to DirectX; Vulkan/OpenGL latency is driven by the engine.",
         perf_label: "Latency",
+        ogl_only: false,
         options: &[
             Opt { label: "Use 3D App Setting", value: 0, perf: false },
             Opt { label: "On (1 frame)", value: 1, perf: true },
@@ -511,10 +548,38 @@ const CATALOG: &[Cat] = &[
         ],
     },
     Cat {
+        id: 0x0019_8FFF, // PS_SHADERDISKCACHE_ID — driver default is ON
+        name: "Shader Cache",
+        desc: "Stores compiled shaders on disk so they aren't recompiled every launch — fewer first-run and traversal hitches (better 1% lows) across DirectX, Vulkan AND OpenGL. Modern drivers default this On; keep it On. Some \"optimizer\" tools wrongly disable it — this lets you confirm/restore it.",
+        perf_label: "Performance (On)",
+        ogl_only: false,
+        options: &[
+            Opt { label: "Off", value: 0, perf: false },
+            Opt { label: "On", value: 1, perf: true },
+        ],
+    },
+    Cat {
+        id: 0x1074_C972, // FXAA_ENABLE_ID
+        name: "FXAA (Fast Antialiasing)",
+        desc: "Cheap post-process antialiasing. Off gives a small FPS gain and a sharper image. (Only applies when the game itself doesn't already drive AA.)",
+        perf_label: "Performance (Off)",
+        ogl_only: false,
+        options: &[
+            Opt { label: "Off", value: 0, perf: true },
+            Opt { label: "On", value: 1, perf: false },
+        ],
+    },
+    // ── OpenGL-only settings ─────────────────────────────────────
+    // These are WRITTEN correctly (verified by the live round-trip test) but only
+    // the OpenGL driver reads them. They do NOTHING for DirectX 11/12 or Vulkan —
+    // i.e. almost every modern game. The UI groups + labels them so toggling one
+    // is never mistaken for a general FPS boost. `ogl_only: true`.
+    Cat {
         id: 0x20D5_237B, // OGL_THREAD_CONTROL_ID
         name: "Threaded Optimization (OpenGL)",
-        desc: "Multi-threads the OpenGL driver. Enable for higher FPS in OpenGL titles (Minecraft, emulators, older games).",
+        desc: "OpenGL ONLY — multi-threads the OpenGL driver. Helps a few OpenGL titles (Minecraft Java, emulators, older games); has NO effect on DirectX or Vulkan games. Written to the global profile, so a game with its own NVIDIA profile overrides it.",
         perf_label: "Performance",
+        ogl_only: true,
         options: &[
             Opt { label: "Auto", value: 0, perf: false },
             Opt { label: "Enable", value: 1, perf: true },
@@ -524,20 +589,11 @@ const CATALOG: &[Cat] = &[
     Cat {
         id: 0x20FD_D83A, // OGL_TRIPLE_BUFFER_ID
         name: "Triple Buffering (OpenGL)",
-        desc: "Smooths frame delivery when OpenGL VSync is on. Only affects OpenGL applications.",
+        desc: "OpenGL ONLY, and only while OpenGL V-Sync is ON — smooths frame delivery without the usual V-Sync FPS penalty. Does nothing for DirectX/Vulkan, and nothing while V-Sync is Off (the performance default). Leave Off unless you run an OpenGL title with V-Sync on.",
         perf_label: "Smoothness",
+        ogl_only: true,
         options: &[
             Opt { label: "Off", value: 0, perf: false },
-            Opt { label: "On", value: 1, perf: false },
-        ],
-    },
-    Cat {
-        id: 0x1074_C972, // FXAA_ENABLE_ID
-        name: "FXAA (Fast Antialiasing)",
-        desc: "Cheap post-process antialiasing. Off gives a small FPS gain and a sharper image.",
-        perf_label: "Performance (Off)",
-        options: &[
-            Opt { label: "Off", value: 0, perf: true },
             Opt { label: "On", value: 1, perf: false },
         ],
     },
@@ -584,6 +640,7 @@ fn build_settings_json() -> serde_json::Value {
                 "name": c.name,
                 "desc": c.desc,
                 "perf_label": c.perf_label,
+                "ogl_only": c.ogl_only,
                 "current": cur,
                 "options": c.options.iter().map(|o| serde_json::json!({
                     "label": o.label, "value": o.value, "perf": o.perf
@@ -632,7 +689,9 @@ fn nvcpl_apply_setting_sync(setting_id: u32, value: u32) -> serde_json::Value {
                 "error": "Value not in the allowed option set for this setting" })
         }
     };
-    match drs_set(setting_id, value) {
+    // Capture-before-write so this setting is reversible from Restore Points
+    // (per-setting id ⇒ its own restore point, like an individual registry tweak).
+    match drs_set_tracked(&drs_restore_id(setting_id), cat.name, setting_id, value) {
         Ok(()) => {
             let _ = refresh_cache(); // keep the snapshot truthful after a write
             serde_json::json!({ "ok": true, "msg": format!("{} → {}", cat.name, label) })
@@ -655,6 +714,93 @@ pub async fn nvcpl_reset_setting(setting_id: u32) -> serde_json::Value {
             }
             Err(e) => serde_json::json!({ "ok": false, "error": e }),
         }
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+// ════════════════════════════════════════════════════════════
+// OPTIMIZE lever 4 — one-click Prefer-Max-Performance + Low-Latency
+// ════════════════════════════════════════════════════════════
+// The two driver-side 3D settings with a real, measurable FPS/latency effect:
+//   • Power Management Mode → "Prefer Maximum Performance" — holds GPU clocks
+//     high instead of down-clocking between frames (fewer 1%-low stutters).
+//   • Low Latency Mode → "On" — caps the render queue to 1 frame (the driver-
+//     level latency reduction; true Reflex is a per-game SDK, not a DRS toggle).
+// Each is captured to the manifest under its OWN per-setting id (`drs_restore_id`)
+// — the same entry an individual apply would file — so apply, revert, and the
+// Restore Points panel all act on one coherent set and the lever's Revert can
+// never miss a setting the user had already touched individually. AUTO-class:
+// documented, reversible, proven with a PresentMon before/after capture.
+
+/// (catalog setting id, performance value, restore-UI label). Each pair MUST be a
+/// `perf`-flagged option in CATALOG — `perf_levers_match_catalog` guards the drift.
+const PERF_LEVERS: &[(u32, u32, &str)] = &[
+    (0x1057_EB71, 1, "Power Management Mode → Prefer Max Performance"),
+    (0x007B_A09E, 1, "Low Latency Mode → On"),
+];
+
+#[tauri::command]
+pub async fn nvcpl_apply_perf_levers() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(|| {
+        if !available() {
+            return serde_json::json!({ "ok": false,
+                "error": "NVAPI unavailable — an NVIDIA GPU + driver is required." });
+        }
+        let mut applied: Vec<&str> = Vec::new();
+        let mut errors: Vec<String> = Vec::new();
+        for &(id, value, label) in PERF_LEVERS {
+            // Per-setting id ⇒ one restore point per setting, unified with any
+            // individual apply; manifest target-identity keeps first-write-wins.
+            match drs_set_tracked(&drs_restore_id(id), label, id, value) {
+                Ok(()) => applied.push(label),
+                Err(e) => errors.push(format!("{label}: {e}")),
+            }
+        }
+        if !applied.is_empty() {
+            let _ = refresh_cache();
+        }
+        serde_json::json!({
+            "ok": errors.is_empty(),
+            "applied": applied,
+            "error": errors.join("; "),
+            "msg": format!("Applied {} performance lever(s) — reversible from Restore Points", applied.len()),
+        })
+    })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+#[tauri::command]
+pub async fn nvcpl_reset_perf_levers() -> serde_json::Value {
+    // Revert each lever by its own per-setting id — restores the captured true
+    // original (or the driver default when None), and removes the entry. A lever
+    // that was never applied has no backup: that's a no-op, not a failure.
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut restored = 0u64;
+        let mut errors: Vec<String> = Vec::new();
+        for &(id, _value, label) in PERF_LEVERS {
+            let r = crate::restore::restore_one(drs_restore_id(id));
+            if r["ok"].as_bool() == Some(true) {
+                restored += r["restored"].as_u64().unwrap_or(0);
+            } else {
+                let err = r["error"].as_str().unwrap_or("");
+                if !err.contains("No backup found") {
+                    errors.push(format!("{label}: {err}"));
+                }
+            }
+        }
+        let _ = refresh_cache();
+        serde_json::json!({
+            "ok": errors.is_empty(),
+            "restored": restored,
+            "error": errors.join("; "),
+            "msg": if restored > 0 {
+                format!("Reverted {restored} performance setting(s) to original")
+            } else {
+                "No applied performance levers to revert".to_string()
+            },
+        })
     })
     .await
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
@@ -742,6 +888,25 @@ mod tests {
         let restored = drs_read_all(&[PMODE]).expect("restore read failed")[0];
         assert_eq!(restored, original, "failed to restore original value");
         eprintln!("round-trip OK, restored to {:?}", restored);
+    }
+
+    // The one-click lever must only ever drive KNOWN-correct, perf-flagged
+    // catalog options. If a catalog id/value drifts this fails before it can ship
+    // a bogus DWORD into the driver DB.
+    #[test]
+    fn perf_levers_match_catalog() {
+        for &(id, value, _label) in PERF_LEVERS {
+            let cat = CATALOG
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("PERF_LEVERS id {id:#010x} absent from CATALOG"));
+            let opt = cat
+                .options
+                .iter()
+                .find(|o| o.value == value)
+                .unwrap_or_else(|| panic!("{} has no option value {value}", cat.name));
+            assert!(opt.perf, "{} → {} is not the performance choice", cat.name, opt.label);
+        }
     }
 
     // READ-ONLY probe: tells us whether the legacy cooler API works on this

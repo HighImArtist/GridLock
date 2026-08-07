@@ -7,30 +7,33 @@ import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { TweakRows, type TweakRowsHandle } from '../components/TweakRows';
+import { ProofRun } from '../components/ProofRun';
 import type { RegTweak } from '../ui/tweakrows';
 
 const MMPROF = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile';
 const GAMES = `${MMPROF}\\Tasks\\Games`;
 
 const PIPELINE: RegTweak[] = [
-  { id: 'fps-gamemode', name: 'Windows Game Mode', desc: 'Prioritizes the foreground game for CPU/GPU and parks Windows Update activity while playing. Microsoft’s own switch — fully anti-cheat safe.', key: 'HKCU:\\Software\\Microsoft\\GameBar', value_name: 'AutoGameModeEnabled', on: { value: '1', kind: 'dword' }, off: { value: '0', kind: 'dword' } },
-  { id: 'fps-gamedvr', name: 'Disable Game DVR / background capture', desc: 'Stops the Xbox capture pipeline recording gameplay in the background — frees GPU encode, RAM and a few FPS. (ON = capture disabled.)', key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_Enabled', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' }, also_on: [{ key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', value_name: 'AppCaptureEnabled', value: '0', kind: 'dword' }], also_off: [{ key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', value_name: 'AppCaptureEnabled', value: '1', kind: 'dword' }] },
-  { id: 'fps-fse', name: 'Disable Fullscreen Optimizations (global)', desc: 'Forces classic exclusive-fullscreen presentation — lower latency and sharper output in some titles; you lose instant alt-tab. Try per-game first if unsure.', key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_FSEBehaviorMode', on: { value: '2', kind: 'dword' }, off: { value: '0', kind: 'dword' }, also_on: [{ key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_DXGIHonorFSEWindowsCompatible', value: '1', kind: 'dword' }, { key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_HonorUserFSEBehaviorMode', value: '1', kind: 'dword' }], also_off: [{ key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_DXGIHonorFSEWindowsCompatible', value: '0', kind: 'dword' }, { key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_HonorUserFSEBehaviorMode', value: '0', kind: 'dword' }] },
-  { id: 'fps-gamebarpanel', name: 'Disable Xbox Game Bar startup panel & tips', desc: 'Stops the Game Bar overlay popping its panel and tips when a game launches. The Win+G hotkey still works if you want it.', key: 'HKCU:\\Software\\Microsoft\\GameBar', value_name: 'ShowStartupPanel', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
-  { id: 'fps-hags', name: 'Hardware-Accelerated GPU Scheduling (HAGS)', desc: 'GPU manages its own scheduling queue — lower latency on RTX-class cards (driver 451+), and required for DLSS 3 Frame Generation. Standard Windows graphics setting, anti-cheat safe. Requires reboot.', key: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', value_name: 'HwSchMode', on: { value: '2', kind: 'dword' }, off: { value: '1', kind: 'dword' }, reboot: true },
+  { id: 'fps-gamemode', name: 'Windows Game Mode', desc: 'Tells Windows to put the game you are playing first for processor and graphics time, and to hold off on Windows Update while you play. This is Microsoft’s own switch — completely safe with anti-cheat.', key: 'HKCU:\\Software\\Microsoft\\GameBar', value_name: 'AutoGameModeEnabled', on: { value: '1', kind: 'dword' }, off: { value: '0', kind: 'dword' } },
+  { id: 'fps-gamedvr', name: 'Turn off background game recording', desc: 'Windows quietly records the last few minutes of your gameplay in the background in case you want to clip it. Switching that off gives you back graphics-card capacity, memory and a few frames per second. (ON here means the recording is turned off.)', key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_Enabled', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' }, also_on: [{ key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', value_name: 'AppCaptureEnabled', value: '0', kind: 'dword' }], also_off: [{ key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', value_name: 'AppCaptureEnabled', value: '1', kind: 'dword' }] },
+  { id: 'fps-fse', name: 'Disable Fullscreen Optimizations (global)', desc: 'Makes games take over the screen completely, the old-fashioned way, instead of Windows managing the window. In some games that means less input lag and a sharper picture — but Alt-Tabbing out becomes slower. If you are unsure, try it on one game first rather than everything at once.', key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_FSEBehaviorMode', on: { value: '2', kind: 'dword' }, off: { value: '0', kind: 'dword' }, also_on: [{ key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_DXGIHonorFSEWindowsCompatible', value: '1', kind: 'dword' }, { key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_HonorUserFSEBehaviorMode', value: '1', kind: 'dword' }], also_off: [{ key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_DXGIHonorFSEWindowsCompatible', value: '0', kind: 'dword' }, { key: 'HKCU:\\System\\GameConfigStore', value_name: 'GameDVR_HonorUserFSEBehaviorMode', value: '0', kind: 'dword' }] },
+  { id: 'fps-gamebarpanel', name: 'Stop the Xbox Game Bar popping up', desc: 'Stops the Xbox Game Bar throwing its panel and tips on screen every time you launch a game. You can still open it yourself with Windows key + G.', key: 'HKCU:\\Software\\Microsoft\\GameBar', value_name: 'ShowStartupPanel', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
+  { id: 'fps-hags', name: 'Hardware-Accelerated GPU Scheduling (HAGS)', desc: 'Lets the graphics card manage its own work queue instead of Windows doing it. On newer cards that usually means slightly less input lag, and it is required for NVIDIA’s DLSS 3 Frame Generation. An ordinary Windows graphics setting, safe with anti-cheat. Needs a restart.', key: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', value_name: 'HwSchMode', on: { value: '2', kind: 'dword' }, off: { value: '1', kind: 'dword' }, reboot: true },
+  { id: 'fps-gamedvr-policy', name: 'Keep background recording off for the whole PC', desc: 'Belt and braces for the switch above: keeps background game recording off for the whole PC, so a Windows update can’t quietly turn it back on. (ON here means recording is off everywhere.)', key: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR', value_name: 'AllowGameDVR', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
 ];
 
 const SCHEDULER: RegTweak[] = [
-  { id: 'fps-sysresp', name: 'System responsiveness: favor games', desc: 'Lowers the CPU share reserved for background multimedia tasks from 20% to 10%, leaving more headroom for the game.', key: MMPROF, value_name: 'SystemResponsiveness', on: { value: '10', kind: 'dword' }, off: { value: '20', kind: 'dword' } },
-  { id: 'fps-netthrottle', name: 'Disable network throttling for multimedia', desc: 'Removes the ~10-packets-per-ms cap Windows applies while multimedia plays — can shave latency spikes in online games on fast connections.', key: MMPROF, value_name: 'NetworkThrottlingIndex', on: { value: '4294967295', kind: 'dword' }, off: { value: '10', kind: 'dword' } },
-  { id: 'fps-gametask', name: 'High priority for the "Games" scheduler task', desc: 'Raises the multimedia-scheduler class games run under: CPU priority 6, scheduling category High, SFIO High. The same values pro-gaming guides set; reversible to Windows defaults.', key: GAMES, value_name: 'Priority', on: { value: '6', kind: 'dword' }, off: { value: '2', kind: 'dword' }, also_on: [{ key: GAMES, value_name: 'Scheduling Category', value: 'High', kind: 'string' }, { key: GAMES, value_name: 'SFIO Priority', value: 'High', kind: 'string' }], also_off: [{ key: GAMES, value_name: 'Scheduling Category', value: 'Medium', kind: 'string' }, { key: GAMES, value_name: 'SFIO Priority', value: 'Normal', kind: 'string' }] },
-  { id: 'fps-prisep', name: 'Foreground app CPU boost (Win32PrioritySeparation)', desc: 'Gives the focused app (your game) longer, weighted CPU timeslices (value 38/0x26 — the common gaming preset). Disable restores the Windows default.', key: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl', value_name: 'Win32PrioritySeparation', on: { value: '38', kind: 'dword' }, off: { value: '2', kind: 'dword' } },
+  { id: 'fps-sysresp', name: 'Reserve less of the CPU for background media', desc: 'Windows holds back a fifth of your processor for background audio and video work. This halves that reservation, leaving more of the CPU free for the game.', key: MMPROF, value_name: 'SystemResponsiveness', on: { value: '10', kind: 'dword' }, off: { value: '20', kind: 'dword' } },
+  { id: 'fps-netthrottle', name: 'Disable network throttling for multimedia', desc: 'Whenever audio or video is playing, Windows caps how fast network traffic is allowed through. Removing that cap can smooth out lag spikes in online games, especially on a fast connection.', key: MMPROF, value_name: 'NetworkThrottlingIndex', on: { value: '4294967295', kind: 'dword' }, off: { value: '10', kind: 'dword' } },
+  { id: 'fps-gametask', name: 'Put games at the front of the queue', desc: 'Windows sorts running programs into categories and gives each one a share of the processor and disk. This moves the "Games" category up the queue so games get served first. These are the same values the well-known gaming guides use, and it reverts cleanly to the Windows defaults.', key: GAMES, value_name: 'Priority', on: { value: '6', kind: 'dword' }, off: { value: '2', kind: 'dword' }, also_on: [{ key: GAMES, value_name: 'Scheduling Category', value: 'High', kind: 'string' }, { key: GAMES, value_name: 'SFIO Priority', value: 'High', kind: 'string' }], also_off: [{ key: GAMES, value_name: 'Scheduling Category', value: 'Medium', kind: 'string' }, { key: GAMES, value_name: 'SFIO Priority', value: 'Normal', kind: 'string' }] },
+  { id: 'fps-prisep', name: 'Give the app you are using more CPU time', desc: 'The window you are actually looking at — your game — gets longer uninterrupted turns on the processor than everything running behind it. This is the setting most gaming guides recommend. Disable puts the Windows default back.', key: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl', value_name: 'Win32PrioritySeparation', on: { value: '38', kind: 'dword' }, off: { value: '2', kind: 'dword' } },
+  { id: 'fps-powerthrottle', name: 'Stop Windows slowing down the game to save power', desc: 'Stops Windows slowing the game down to save power. Speeds stay steadier, which mostly shows up as fewer sudden stutters. Makes the biggest difference on laptops. Reverts to the Windows default.', key: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling', value_name: 'PowerThrottlingOff', on: { value: '1', kind: 'dword' }, off: { value: '0', kind: 'dword' } },
 ];
 
 const INPUT: RegTweak[] = [
-  { id: 'fps-mouseaccel', name: 'Disable mouse acceleration (Enhance Pointer Precision)', desc: 'Raw 1:1 mouse input — the same distance moved is always the same cursor/aim distance. The first thing every FPS player turns off.', key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseSpeed', on: { value: '0', kind: 'string' }, off: { value: '1', kind: 'string' }, also_on: [{ key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold1', value: '0', kind: 'string' }, { key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold2', value: '0', kind: 'string' }], also_off: [{ key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold1', value: '6', kind: 'string' }, { key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold2', value: '10', kind: 'string' }], relog: true },
-  { id: 'fps-visualfx', name: 'Visual effects: best performance', desc: 'Switches Explorer animations, shadows and transitions to the performance preset — frees a little GPU/CPU for the game. Sign out/in to fully apply.', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects', value_name: 'VisualFXSetting', on: { value: '2', kind: 'dword' }, off: { value: '0', kind: 'dword' }, relog: true },
-  { id: 'fps-transparency', name: 'Disable window transparency effects', desc: 'Removes acrylic/blur compositing cost — a small slice of GPU headroom back. (ON = transparency off.)', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', value_name: 'EnableTransparency', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
+  { id: 'fps-mouseaccel', name: 'Turn off mouse acceleration', desc: 'By default Windows moves your cursor further when you move the mouse faster, so the same physical movement doesn’t always aim the same distance. Turning it off makes mouse movement consistent every time — the first thing most shooter players change.', key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseSpeed', on: { value: '0', kind: 'string' }, off: { value: '1', kind: 'string' }, also_on: [{ key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold1', value: '0', kind: 'string' }, { key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold2', value: '0', kind: 'string' }], also_off: [{ key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold1', value: '6', kind: 'string' }, { key: 'HKCU:\\Control Panel\\Mouse', value_name: 'MouseThreshold2', value: '10', kind: 'string' }], relog: true },
+  { id: 'fps-visualfx', name: 'Visual effects: best performance', desc: 'Turns off the animations, shadows and fade effects in windows and menus. Windows looks plainer but feels snappier, and the game gets a little more to work with. Sign out and back in for the full effect.', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects', value_name: 'VisualFXSetting', on: { value: '2', kind: 'dword' }, off: { value: '0', kind: 'dword' }, relog: true },
+  { id: 'fps-transparency', name: 'Turn off see-through window effects', desc: 'Removes the frosted-glass blur behind the Start menu and window bars. Small job for the graphics card, but it is one it does constantly. (ON here means transparency is off.)', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', value_name: 'EnableTransparency', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
 ];
 
 export function FpsBoost() {
@@ -61,23 +64,23 @@ export function FpsBoost() {
     <>
       <div className="page-header">
         <div className="page-title">Game FPS Boost</div>
-        <div className="page-sub">Every safe performance switch in one place — one click to boost, one click to revert</div>
+        <div className="page-sub">Every safe way to squeeze out more frames, in one place. One click to apply them all, one click to put everything back.</div>
       </div>
 
       <div className="card mb8" style={{ borderLeft: '3px solid var(--accent)' }}>
         <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          🛡 <b>Anti-cheat guarantee:</b> this panel contains ONLY standard Windows and driver settings. Nothing touches TPM, Secure
-          Boot, memory integrity (VBS/HVCI), test signing or kernel drivers — Valorant (Vanguard), Fortnite/Apex (EAC) and Rainbow Six
-          (BattlEye) all run unaffected. Settings that interact with games in any other way (like Fullscreen Optimizations) say so in
-          their description.
+          🛡 <b>Safe to use with anti-cheat:</b> everything on this page is an ordinary Windows or graphics-driver setting. None of it
+          touches the parts of your PC that anti-cheat software guards — Secure Boot, TPM, memory integrity or system drivers — so
+          Valorant, Fortnite, Apex, Rainbow Six and Call of Duty all carry on as normal. Any setting that changes how a game itself
+          behaves (like Fullscreen Optimizations) says so in its own description.
         </div>
       </div>
 
       <div className="card mb8">
         <div className="card-title">One-Click Boost</div>
         <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>
-          Applies every switch below to its performance position and sets the High Performance power plan. <b>Revert All</b> returns
-          every value to the Windows default.
+          Flips every switch on this page to its faster setting and puts Windows on the High Performance power plan.
+          <b> Revert All</b> puts every one of them back exactly as Windows had it.
         </div>
         <div className="btn-row">
           <button className="btn btn-primary" onClick={() => void applyAll('on')}>🚀 Boost Everything</button>
@@ -85,13 +88,15 @@ export function FpsBoost() {
         </div>
       </div>
 
+      <ProofRun lever="fps-boost" label="FPS Boost" />
+
       <div className="card mb8">
-        <div className="card-title">Gaming Pipeline</div>
+        <div className="card-title">Game Recording &amp; Fullscreen</div>
         <TweakRows ref={pipeline} tweaks={PIPELINE} auditTag="FPS BOOST" />
       </div>
 
       <div className="card mb8">
-        <div className="card-title">CPU Scheduler &amp; Network</div>
+        <div className="card-title">Processor &amp; Network Priority</div>
         <TweakRows ref={scheduler} tweaks={SCHEDULER} auditTag="FPS BOOST" />
       </div>
 
@@ -105,7 +110,7 @@ export function FpsBoost() {
         <div className="sec-item">
           <div className="sec-text">
             <div className="sec-name">High Performance power plan</div>
-            <div className="sec-desc">Keeps CPU cores from parking/down-clocking between frames. Balanced restores the Windows default.</div>
+            <div className="sec-desc">Stops the processor idling down between frames to save power, so it is always ready for the next one. Balanced puts the normal Windows setting back.</div>
           </div>
           <div className="btn-row" style={{ margin: 0 }}>
             <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void setPower('performance')}>High Performance</button>

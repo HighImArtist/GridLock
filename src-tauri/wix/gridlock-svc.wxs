@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  GridLock — MSI uninstall cleanup for the boot-watchdog service (P1c).
+
+  The LocalSystem `GridLockSvc` boot watchdog is registered LAZILY at runtime
+  (main.rs `ensure_watchdog_service_installed` → "gridlock-svc.exe install"), the
+  first time a reboot-to-revert lever (MSI/IRQ) is applied — so the MSI never
+  tracks it as a component. Without this fragment, uninstalling GridLock would
+  leave an orphaned auto-start LocalSystem service whose ImagePath points at a
+  deleted exe.
+
+  This runs "gridlock-svc.exe uninstall" (stop + DeleteService) on a REAL
+  uninstall, BEFORE RemoveFiles deletes the exe, in the deferred no-impersonate
+  context. A per-machine install ⇒ that context is LocalSystem, which has the
+  rights to remove a service. Return="ignore" so a never-installed or
+  already-removed service can never block uninstall.
+
+  Wired in tauri.conf.json `bundle.windows.wix`:
+      "fragmentPaths":      ["wix/gridlock-svc.wxs"],
+      "componentGroupRefs": ["GridLockSvcCleanup"]
+  The ComponentGroupRef is what pulls this fragment (and with it the CustomAction
+  + sequencing) into the package — the WiX linker drops any fragment nothing
+  references. The single registry value is that anchor (doubling as a tidy
+  install marker the MSI removes again on uninstall).
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- Link anchor: referenced from the main feature via componentGroupRefs. -->
+    <ComponentGroup Id="GridLockSvcCleanup" Directory="INSTALLDIR">
+      <Component Id="GridLockSvcCleanupAnchor" Guid="*" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\GridLock\Install"
+                       Name="WatchdogSvcCleanup" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Type-34 custom action: working directory = resolved INSTALLDIR, exe by
+         bare name. Deferred custom actions cannot expand [INSTALLDIR] inside
+         ExeCommand, but the resolved Directory IS honored as the process working
+         directory, so "gridlock-svc.exe" resolves from the install folder with
+         no property formatting needed. -->
+    <CustomAction Id="GridLockSvcUninstall"
+                  Directory="INSTALLDIR"
+                  ExeCommand="gridlock-svc.exe uninstall"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <!-- Real uninstall only (NOT the remove phase of a major upgrade — the
+           freshly-installed app re-registers the service on demand anyway), and
+           before RemoveFiles deletes gridlock-svc.exe. -->
+      <Custom Action="GridLockSvcUninstall" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

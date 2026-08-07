@@ -4,10 +4,22 @@ dist/
 *.log
 *.tmp
 
+# Generated gridlock-svc sidecar (rebuilt from source by build-msi.ps1 before
+# every `tauri build`, so it never goes stale — never commit the artifact).
+src-tauri/binaries/
+
 # Secrets — never commit
 .env
 **/.env
 *.env
+
+# Local runtime state & VPN secrets — machine-local, never commit.
+# WireGuard *.conf carry private keys; the JSON manifests are per-machine state
+# (the live copies live under C:\ProgramData\GridLock, outside the repo — these
+# rules are belt-and-suspenders against a stray dev copy landing in the tree).
+*.conf
+restore_manifest.json
+presentmon_runs.json
 
 # Local Claude Code session config (permission allowlists can embed command
 # lines containing secret values — keep machine-local)

@@ -54,7 +54,9 @@ static INTERCEPT_POOL: Lazy<std::sync::mpsc::SyncSender<InterceptJob>> = Lazy::n
 // (re-saved, copied back, an AV touch) is NOT re-hashed, re-verified, or re-sent
 // to VirusTotal, and emits no duplicate verdict. A changed mtime or size
 // invalidates the entry and forces a fresh analysis.
-static HASH_CACHE: Lazy<Mutex<std::collections::HashMap<(std::path::PathBuf, u64, u64), String>>> =
+// (path, mtime-secs, size) — see file_identity for the (mtime,size) discriminator.
+type HashKey = (std::path::PathBuf, u64, u64);
+static HASH_CACHE: Lazy<Mutex<std::collections::HashMap<HashKey, String>>> =
     Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
 const HASH_CACHE_MAX: usize = 512;
 

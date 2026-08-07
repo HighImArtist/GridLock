@@ -112,7 +112,7 @@ export function SystemMonitor() {
     <>
       <div className="page-header">
         <div className="page-title">System Monitor</div>
-        <div className="page-sub">Real-time telemetry &amp; task manager</div>
+        <div className="page-sub">What your PC is doing right now - processor, memory, disk and network - plus every running program.</div>
       </div>
 
       <div className="sm-specs">

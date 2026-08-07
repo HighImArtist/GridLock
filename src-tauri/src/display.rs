@@ -398,7 +398,9 @@ pub async fn display_topology(mode: String) -> serde_json::Value {
             "external" => "/external",
             _ => return serde_json::json!({ "ok": false, "error": "Unknown topology mode" }),
         };
-        let (_, stderr, ok) = ps(&format!("DisplaySwitch.exe {arg}"));
+        let (_, stderr, ok) = ps(&format!(
+            "& \"$env:SystemRoot\\System32\\DisplaySwitch.exe\" {arg}"
+        ));
         serde_json::json!({ "ok": ok, "error": stderr,
             "msg": format!("Display topology → {mode}") })
     })

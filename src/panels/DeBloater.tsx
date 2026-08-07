@@ -196,7 +196,7 @@ export function DeBloater() {
     <>
       <div className="page-header">
         <div className="page-title">DeBloater</div>
-        <div className="page-sub">Remove Store/UWP bloatware and install curated apps via winget</div>
+        <div className="page-sub">Uninstall the apps Microsoft pre-loads onto Windows that you never asked for, and install ones you actually want.</div>
       </div>
 
       <div className="btn-row" style={{ marginBottom: 16 }}>

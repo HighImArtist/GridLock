@@ -105,8 +105,8 @@ pub fn set_vt_key(key: String) -> serde_json::Value {
         if ok {
             *VT_KEY_CACHE.lock().unwrap() = Some(Some(k.to_string()));
         }
-        return serde_json::json!({ "ok": ok,
-            "error": if ok { "" } else { "Could not save the key to Credential Manager." } });
+        serde_json::json!({ "ok": ok,
+            "error": if ok { "" } else { "Could not save the key to Credential Manager." } })
     }
     #[cfg(not(target_os = "windows"))]
     serde_json::json!({ "ok": false, "error": "Unsupported platform" })
@@ -119,7 +119,7 @@ pub fn clear_vt_key() -> serde_json::Value {
     {
         let ok = cred_delete(VT_CRED_TARGET);
         *VT_KEY_CACHE.lock().unwrap() = Some(None);
-        return serde_json::json!({ "ok": ok });
+        serde_json::json!({ "ok": ok })
     }
     #[cfg(not(target_os = "windows"))]
     serde_json::json!({ "ok": false })
@@ -461,8 +461,9 @@ pub fn vt_lookup(hash: &str) -> VtResult {
     }
 }
 
-// VirusTotal v3 URL reputation scan. Uses the compiled-in key (never exposed to
-// the frontend). Submits the URL, then polls the analysis until completed.
+// VirusTotal v3 URL reputation scan. Uses the user's bring-your-own-key from
+// Windows Credential Manager (never exposed to the frontend). Submits the URL,
+// then polls the analysis until completed.
 #[tauri::command]
 pub async fn scan_url(url: String) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {

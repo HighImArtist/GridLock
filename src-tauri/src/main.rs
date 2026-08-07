@@ -2,21 +2,30 @@
 // Native metrics (sysinfo) — NO PowerShell popups for monitoring
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod anticheat;
+mod capability;
 mod comsec;
 mod debloat;
 mod display;
+mod eula;
 mod gpu;
 mod interceptor;
 mod malwarebytes;
 mod metrics;
+mod msimode;
 mod nvapi;
 mod nvidia;
 mod policy_guard;
+mod power;
+mod powercore;
 mod precision;
+mod presentmon;
+mod restore;
 mod scanner;
 mod troubleshoot;
 mod tweaks;
 mod util;
+mod watchdog;
 mod wfp;
 
 use tauri::{
@@ -94,8 +103,82 @@ fn relaunch_as_admin() -> serde_json::Value {
         "error": if err.is_empty() { "Elevation was cancelled".to_string() } else { err } })
 }
 
+// ── Boot watchdog (P1c) ──────────────────────────────────────
+// Make sure the LocalSystem boot-watchdog service (gridlock-svc) is registered so
+// a reboot-to-revert lever can be auto-rolled-back if the next boots never reach
+// the desktop. The service exe ships beside the app exe; `install` is idempotent
+// (already-registered ⇒ success). Best-effort and only meaningful when elevated —
+// callers reflect the result so the UI can warn when the safety net is absent.
+#[cfg(target_os = "windows")]
+fn ensure_watchdog_service_installed() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => return false,
+    };
+    // SECURITY: only register the LocalSystem service when GridLock runs from a
+    // protected, admin-only location (the MSI installs under Program Files).
+    // Registering it from a user-writable dir — e.g. a dev/from-source run out of
+    // target\ — would let a standard user overwrite gridlock-svc.exe and gain
+    // SYSTEM at the next boot (classic writable-service-binary EoP). Dev builds
+    // don't need the boot watchdog, so skip silently elsewhere.
+    let in_program_files = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .any(|root| !root.is_empty() && exe.starts_with(&root));
+    if !in_program_files {
+        return false;
+    }
+    let svc = match exe.parent().map(|d| d.join("gridlock-svc.exe")) {
+        Some(p) if p.exists() => p,
+        _ => return false,
+    };
+    std::process::Command::new(&svc)
+        .arg("install")
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_watchdog_service_installed() -> bool {
+    false
+}
+
+/// Pending-revert status for the Restore Points / MSI panels.
 #[tauri::command]
-fn apply_registry(key: String, name: String, value: String, kind: String) -> serde_json::Value {
+fn watchdog_status() -> serde_json::Value {
+    watchdog::status_json()
+}
+
+/// The app launched successfully this boot — commit any pending reboot-revert
+/// change. Boot-id guarded inside `confirm_healthy`, so calling it on every
+/// startup never disarms the guard before the risky reboot has happened.
+#[tauri::command]
+fn watchdog_confirm() -> serde_json::Value {
+    let committed = matches!(watchdog::confirm_healthy(), watchdog::Confirm::Committed);
+    serde_json::json!({ "ok": true, "committed": committed })
+}
+
+/// User explicitly accepts the pending change — cancel the auto-rollback guard
+/// without reverting (the restore-manifest entry still allows a manual undo).
+#[tauri::command]
+fn watchdog_disarm() -> serde_json::Value {
+    watchdog::disarm();
+    serde_json::json!({ "ok": true })
+}
+
+#[tauri::command]
+fn apply_registry(
+    key: String,
+    name: String,
+    value: String,
+    kind: String,
+    id: Option<String>,
+    label: Option<String>,
+) -> serde_json::Value {
     let allowed = [
         "HKCU:\\",
         "HKLM:\\SYSTEM\\CurrentControlSet",
@@ -105,36 +188,15 @@ fn apply_registry(key: String, name: String, value: String, kind: String) -> ser
     if !allowed.iter().any(|p| key.starts_with(p)) {
         return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
     }
-    // HARD-CONSTRAINT DENY-LIST (checked regardless of the allowlist above, since the
-    // HKLM\SYSTEM\CurrentControlSet / SOFTWARE\Policies prefixes would otherwise reach
-    // these). GridLock must NEVER write keys that disable VBS/HVCI, Secure Boot,
-    // code-integrity/test-signing, or kernel anti-cheat services. The curated tweak
-    // catalogs never touch these, so this only stops a malicious/compromised caller.
-    {
-        let kl = key.to_ascii_lowercase();
-        let nl = name.to_ascii_lowercase();
-        const FORBIDDEN: &[&str] = &[
-            "deviceguard",                 // VBS / HVCI / Credential Guard (Control + Policies)
-            "hypervisorenforced",          // HVCI value path
-            "\\control\\ci",               // code integrity / test-signing config
-            "\\control\\secureboot",       // Secure Boot
-            "\\control\\lsa\\lsacfgflags", // Credential Guard (VBS)
-        ];
-        const ANTICHEAT_SVCS: &[&str] = &[
-            "\\services\\vgk", "\\services\\vgc", "\\services\\beservice",
-            "\\services\\bedaisy", "\\services\\easyanticheat", "\\services\\faceit",
-            "\\services\\mhyprot", "\\services\\esea", "\\services\\xhunter",
-        ];
-        let denied = FORBIDDEN.iter().any(|p| kl.contains(p))
-            || ANTICHEAT_SVCS.iter().any(|p| kl.contains(p))
-            // Changing ANY service's start type via the registry is the generic
-            // anti-cheat / Defender disable vector — services are managed via
-            // tweak_action (Set-Service), never through apply_registry.
-            || (kl.contains("\\services\\") && nl == "start");
-        if denied {
-            return serde_json::json!({ "ok": false,
-                "error": "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, or an anti-cheat/security service — GridLock never modifies these." });
-        }
+    // HARD-CONSTRAINT DENY-LIST (S3) — checked regardless of the allowlist above
+    // (the broad HKLM prefixes would otherwise reach these). Shared verbatim with
+    // the LocalSystem watchdog's marker replay (`watchdog::apply_regop`) so both
+    // privileged write paths enforce one normalized boundary: no VBS/HVCI, Secure
+    // Boot, Code Integrity, LSA/Credential Guard, Defender, UAC, anti-cheat service,
+    // or execution-hijack (IFEO/Winlogon/service-binary) key — at any spelling.
+    if watchdog::is_protected_reg_write(&key, &name) {
+        return serde_json::json!({ "ok": false,
+            "error": "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, LSA/Credential Guard, Defender, UAC, an anti-cheat/security service, or an execution-hijack vector — GridLock never modifies these." });
     }
     // HKCU is per-user and always writable; HKLM is system-wide and needs admin.
     // When we're not elevated, fail fast with an actionable message instead of a
@@ -143,6 +205,29 @@ fn apply_registry(key: String, name: String, value: String, kind: String) -> ser
     if key.starts_with("HKLM") && !process_is_elevated() {
         return serde_json::json!({ "ok": false, "needs_admin": true,
             "error": "This is a system-wide setting — restart GridLock as administrator to change it." });
+    }
+    // Capture the ORIGINAL value BEFORE we change it, so this tweak is
+    // individually reversible (and part of a full rollback). First-write-wins,
+    // so re-applying never clobbers the true original; a value that did not
+    // exist is recorded as None ⇒ its restore deletes the value. Only when the
+    // caller supplies a tweak `id` — free-form registry-editor writes opt out.
+    if let Some(tweak_id) = id.as_deref() {
+        let original = restore::reg_read_raw(&key, &name);
+        let entry_label = label.clone().unwrap_or_else(|| name.clone());
+        if let Err(e) = restore::capture(
+            tweak_id,
+            &entry_label,
+            restore::RestoreTarget::Registry {
+                key: key.clone(),
+                name: name.clone(),
+                original,
+            },
+            false,
+        ) {
+            // A manifest hiccup must not block the apply, but it MUST be visible
+            // — a silent failure here means an unbackuppable change.
+            eprintln!("[restore] capture failed for {tweak_id}: {e}");
+        }
     }
     // Native write — no PowerShell spawn, no string interpolation into a shell.
     // The path is allowlisted (above) and split exactly like read_registry; the
@@ -699,6 +784,11 @@ fn validate_wg_config(text: &str) -> Result<(), String> {
             continue;
         };
         let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_string());
+        // Reject script-execution directives outright — a config GridLock persists
+        // and hands to wireguard.exe must never carry PostUp/PreUp/PostDown/PreDown.
+        if matches!(k.as_str(), "postup" | "preup" | "postdown" | "predown") {
+            return Err("Script directives (PostUp/PreUp/PostDown/PreDown) are not allowed".into());
+        }
         match (section, k.as_str()) {
             ("interface", "privatekey") => iface_priv = Some(v),
             ("peer", "publickey") => peer_pub = Some(v),
@@ -819,18 +909,6 @@ fn iface_octets(alias: &str) -> Option<(u64, u64)> {
 #[cfg(not(target_os = "windows"))]
 fn iface_octets(_alias: &str) -> Option<(u64, u64)> {
     None
-}
-
-#[tauri::command]
-fn apply_oc_profile(profile: String) -> serde_json::Value {
-    let cmd = match profile.as_str() {
-        "performance" => "powercfg -setactive SCHEME_MIN; powercfg -change -monitor-timeout-ac 30; powercfg -change -disk-timeout-ac 0; powercfg -change -standby-timeout-ac 0",
-        "balanced" => "powercfg -setactive SCHEME_BALANCED",
-        "ultra" => "powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 2>$null; powercfg -setactive e9a42b02-d5df-448d-aa00-03f14749eb61",
-        _ => return serde_json::json!({ "ok": false, "error": "Unknown profile" }),
-    };
-    let (_, stderr, ok) = ps(cmd);
-    serde_json::json!({ "ok": ok, "error": stderr, "msg": "Power profile applied" })
 }
 
 #[tauri::command]
@@ -1081,6 +1159,10 @@ fn harden_dll_search() {}
 fn main() {
     // First thing: harden the DLL search path before any runtime LoadLibrary runs.
     harden_dll_search();
+    // SECURITY (S6): lock C:\ProgramData\GridLock to SYSTEM+Admins before any state
+    // file lands there. The LocalSystem watchdog replays a marker from this dir as
+    // registry writes at boot, so it must never be standard-user-writable.
+    watchdog::harden_data_dir();
     metrics::spawn_cpu_sampler();
     // Pre-warm NVAPI + snapshot the 3D settings off the UI path so the NVIDIA
     // tab's Control Panel list renders instantly on first open.
@@ -1102,6 +1184,13 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // The app launching means this boot reached the desktop and GridLock
+            // runs — commit any pending reboot-revert change. No-op unless we've
+            // actually rebooted since it was armed (boot-id guarded), so it never
+            // disarms the guard before the risky reboot. Belt-and-suspenders to the
+            // gridlock-svc boot watchdog, which is the primary committer at boot.
+            let _ = watchdog::confirm_healthy();
+
             // System tray (v2): build the menu, then the tray icon, then wire
             // the same show/hide behaviour the v1 SystemTray had.
             let show = MenuItem::with_id(app, "show", "Show GridLock", true, None::<&str>)?;
@@ -1169,6 +1258,23 @@ fn main() {
             metrics::kill_process,
             apply_registry,
             read_registry,
+            restore::restore_one,
+            restore::restore_all,
+            restore::list_manifest,
+            eula::eula_status,
+            eula::eula_accept,
+            eula::eula_decline,
+            watchdog_status,
+            watchdog_confirm,
+            watchdog_disarm,
+            capability::host_capabilities,
+            presentmon::pm_available,
+            presentmon::pm_capture,
+            presentmon::pm_compare,
+            presentmon::pm_list_runs,
+            presentmon::pm_report_finalize,
+            presentmon::pm_list_reports,
+            presentmon::pm_report_delete,
             elevation_status,
             relaunch_as_admin,
             scan_security,
@@ -1188,6 +1294,8 @@ fn main() {
             nvapi::nvcpl_get_settings,
             nvapi::nvcpl_apply_setting,
             nvapi::nvcpl_reset_setting,
+            nvapi::nvcpl_apply_perf_levers,
+            nvapi::nvcpl_reset_perf_levers,
             nvapi::fan_info,
             nvapi::fan_set,
             nvapi::fan_restore_auto,
@@ -1199,11 +1307,17 @@ fn main() {
             display::display_set_gamma,
             display::display_gamma_reset,
             import_wg_config,
-            apply_oc_profile,
+            power::apply_oc_profile,
+            power::power_throttle_status,
+            power::core_parking_status,
+            power::set_core_parking,
+            msimode::msimode_list,
+            msimode::msimode_apply,
             troubleshoot::ts_repair,
             troubleshoot::ts_driver_scan,
             troubleshoot::ts_launch_pack,
             troubleshoot::ts_anticheat_check,
+            anticheat::anticheat_detect,
             scanner::scan_file,
             scanner::defender_scan_file,
             scanner::scan_url,

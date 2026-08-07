@@ -9,10 +9,17 @@ import { useSwr } from '../hooks/useSwr';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
+import { ProofRun } from '../components/ProofRun';
 import type { GpuTelemetry, OcProfilesResult, OcApplyResult, FanInfo } from '../types';
 
 const ACTIVE_KEY = 'gridlock-oc-active-profile';
 const PRECISION_KEY = 'gridlock-oc-precision';
+
+interface ThrottleStatus {
+  ok: boolean;
+  cpu: { available: boolean; cores?: number; max_mhz?: number; current_mhz?: number; limit_mhz?: number; limited?: boolean };
+  gpu: { available: boolean; bits?: number; thermal?: boolean; power_cap?: boolean; hw_slowdown?: boolean; reasons?: string[] };
+}
 
 function Cell({ label, v, unit }: { label: string; v: number | null | undefined; unit: string }) {
   return (
@@ -26,6 +33,7 @@ function Cell({ label, v, unit }: { label: string; v: number | null | undefined;
 export function OverclockSuite() {
   const [bootId, setBootId] = useState('');
   const [telemetry, setTelemetry] = useState<GpuTelemetry | null>(null);
+  const [throttle, setThrottle] = useState<ThrottleStatus | null>(null);
   const { data: profiles, refresh: refreshProfiles } = useSwr<OcProfilesResult>('oc_profiles');
   const { data: cpu, refresh: refreshCpu } = useSwr<{ ok: boolean; cpu_name?: string; boost_mode?: number; max_state?: number }>('cpu_tune_get');
   const { data: fan, refresh: refreshFan } = useSwr<FanInfo>('fan_info');
@@ -79,7 +87,15 @@ export function OverclockSuite() {
   // Telemetry poll every 2s.
   useEffect(() => {
     let alive = true;
-    const poll = async () => { const t = await invoke<GpuTelemetry>('gpu_telemetry'); if (alive) setTelemetry(t ?? null); };
+    const poll = async () => {
+      const [t, th] = await Promise.all([
+        invoke<GpuTelemetry>('gpu_telemetry'),
+        invoke<ThrottleStatus>('power_throttle_status'),
+      ]);
+      if (!alive) return;
+      setTelemetry(t ?? null);
+      setThrottle(th ?? null);
+    };
     void poll();
     const timer = window.setInterval(() => void poll(), 2000);
     return () => { alive = false; clearInterval(timer); };
@@ -230,6 +246,41 @@ export function OverclockSuite() {
       </div>
 
       <div className="card mb8">
+        <div className="card-title">Throttle Status <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}>LIVE</span></div>
+        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
+          Whether the CPU or GPU is being held below its rated clocks by thermal or power limits — the first thing to measure on a
+          thermally-constrained laptop before chasing FPS. Read-only (CPU: native power info; GPU: NVML throttle reasons).
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
+          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
+            <div style={{ fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 4 }}>CPU</div>
+            {throttle?.cpu?.available ? (
+              <>
+                <div style={{ fontFamily: 'var(--mono)', fontSize: 14, color: 'var(--text)' }}>{throttle.cpu.current_mhz} / {throttle.cpu.max_mhz} MHz</div>
+                <span className={`sec-badge ${throttle.cpu.limited ? 'badge-danger' : 'badge-ok'}`} style={{ fontSize: 9, marginTop: 6, display: 'inline-block' }}>
+                  {throttle.cpu.limited ? `LIMITED → ${throttle.cpu.limit_mhz} MHz cap` : 'NOT LIMITED'}
+                </span>
+              </>
+            ) : <div style={{ fontSize: 12, color: 'var(--text3)' }}>unavailable</div>}
+          </div>
+          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
+            <div style={{ fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 4 }}>GPU</div>
+            {throttle?.gpu?.available ? (
+              (throttle.gpu.reasons?.filter((r) => r !== 'GPU idle').length ?? 0) === 0 ? (
+                <span className="sec-badge badge-ok" style={{ fontSize: 9 }}>NOT THROTTLING</span>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {throttle.gpu.reasons!.map((r) => (
+                    <span key={r} className={`sec-badge ${/(thermal|power|slowdown)/i.test(r) ? 'badge-danger' : 'badge-neutral'}`} style={{ fontSize: 9 }}>{r}</span>
+                  ))}
+                </div>
+              )
+            ) : <div style={{ fontSize: 12, color: 'var(--text3)' }}>NVML unavailable (non-NVIDIA or old driver)</div>}
+          </div>
+        </div>
+      </div>
+
+      <div className="card mb8">
         <div className="card-title">Safe Envelope <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>HARDWARE-SCANNED</span></div>
         <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
           {!profiles ? 'Scanning hardware…' : !profiles.ok ? (profiles.error ?? 'GPU scan failed.') : (
@@ -272,6 +323,8 @@ export function OverclockSuite() {
           }}>↩ Reset to Stock</button>
         </div>
       </div>
+
+      <ProofRun lever="overclock" label="Overclock" />
 
       <div className="card mb8">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

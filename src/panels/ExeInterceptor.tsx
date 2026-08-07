@@ -207,7 +207,7 @@ export function ExeInterceptor() {
     <>
       <div className="page-header">
         <div className="page-title">EXE Interceptor</div>
-        <div className="page-sub">Real-time guard for new executables and installers</div>
+        <div className="page-sub">Checks every program you download - who signed it, its fingerprint, and its reputation. It warns you; it does not stop you running anything.</div>
       </div>
 
       <div className="grid2">
@@ -218,8 +218,10 @@ export function ExeInterceptor() {
           </div>
           <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
             Watches <span style={{ color: 'var(--text1)' }}>{dirs}</span> for new <b>.exe</b> / <b>.msi</b> files. Each catch is locked
-            against modification (deny-write handle), its Authenticode signature is validated natively via <b>WinVerifyTrust</b>, then
+            against modification (deny-write handle) <i>while it is inspected</i>, its Authenticode signature is validated natively via <b>WinVerifyTrust</b>, then
             hashed and checked against VirusTotal. Verdicts stream to the Dashboard and the Security audit log instantly.
+            <br /><span style={{ color: 'var(--text3)' }}>This is an <b>advisory inspector</b> — it flags risky downloads but does <b>not</b> stop them from running. To actually block
+            unsigned code from executing, enforce <b>Policy Guard</b> (below).</span>
           </div>
           <div className="btn-row" style={{ marginTop: 14 }}>
             <button className={`btn ${running ? 'btn-danger' : 'btn-success'}`} disabled={intBusy} onClick={() => void toggle()}>
@@ -274,7 +276,7 @@ export function ExeInterceptor() {
           </span>
         </div>
         <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          Layered defense: the <b>EXE Interceptor</b> blocks unsigned/unknown executables in real time; <b>Quick Virus Scan</b> runs a
+          Layered defense: the <b>EXE Interceptor</b> inspects and flags new downloads in real time (advisory — to <i>block</i> unsigned code, enforce <b>Policy Guard</b> above); <b>Quick Virus Scan</b> runs a
           full signature scan <b>headlessly inside GridLock</b> on the Windows Defender engine — no window opens, nothing extra needs to
           be installed. <b>Malwarebytes</b> is an optional third layer: GridLock reads its detection logs and quarantine inventory from
           disk (read-only), but its consumer engine has no API or CLI that other apps may drive — so scanning <i>with MB's engine</i> can
@@ -289,7 +291,7 @@ export function ExeInterceptor() {
         {glScan && <div style={{ marginTop: 10, fontSize: 12, color: glScan.color }}>{glScan.text}</div>}
         <div style={{ marginTop: 12 }}>
           {!mbInstalled ? (
-            <div style={{ fontSize: 12, color: 'var(--text3)' }}>Malwarebytes not detected — install it from malwarebytes.com to add signature-based detection to GridLock's behavioral guard.</div>
+            <div style={{ fontSize: 12, color: 'var(--text3)' }}>Malwarebytes not detected — install it from malwarebytes.com to add signature-based detection to GridLock's download inspection.</div>
           ) : !mbDet?.ok ? (
             <div style={{ fontSize: 12, color: 'var(--orange)' }}>{mbDet?.error ?? 'Could not read Malwarebytes data.'}</div>
           ) : (
@@ -315,7 +317,7 @@ export function ExeInterceptor() {
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="card-title">🌐 URL / Website Scanner</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>Checks a URL against VirusTotal — powered by GridLock, free, no API key required.</div>
+        <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>Checks a URL against VirusTotal using your saved API key — add one in Security Center to enable.</div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             type="text" placeholder="https://example.com" value={url}
