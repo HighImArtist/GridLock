@@ -30,6 +30,18 @@ export function Overlays() {
     setConfirm(null);
   };
 
+  // Timed prompts (e.g. "Keep this display mode?") cancel themselves when the
+  // backend's own timer would have reverted anyway.
+  useEffect(() => {
+    if (!confirm?.timeoutMs) return;
+    const req = confirm;
+    const t = window.setTimeout(() => {
+      req.resolve(false);
+      setConfirm((cur) => (cur === req ? null : cur));
+    }, req.timeoutMs);
+    return () => clearTimeout(t);
+  }, [confirm]);
+
   return (
     <>
       <div className={`notif${show ? ' show' : ''}`} role="status" aria-live="polite">
@@ -43,8 +55,8 @@ export function Overlays() {
         <Modal title={confirm.title} onClose={() => resolve(false)} width={380} initialFocus="[data-confirm-cancel]">
           <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5, marginBottom: 22, whiteSpace: 'pre-line' }}>{confirm.body}</div>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-ghost" data-confirm-cancel onClick={() => resolve(false)}>Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={() => resolve(true)}>Confirm</button>
+            <button type="button" className="btn btn-ghost" data-confirm-cancel onClick={() => resolve(false)}>{confirm.cancelLabel ?? 'Cancel'}</button>
+            <button type="button" className="btn btn-primary" onClick={() => resolve(true)}>{confirm.confirmLabel ?? 'Confirm'}</button>
           </div>
         </Modal>
       )}

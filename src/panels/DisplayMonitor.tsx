@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
+import { showConfirm } from '../ui/confirm';
 import { useSwr } from '../hooks/useSwr';
 import type { DisplayInfo, DisplayListResult, DisplayActionResult } from '../types';
 
@@ -90,6 +91,20 @@ export function DisplayMonitor() {
 
   const act: Act = async (cmd, args, audit) => {
     const res = await invoke<DisplayActionResult>(cmd, args);
+    if (res?.ok && res.pending) {
+      // A new mode is only temporary until kept: if the monitor can't show
+      // it, the backend reverts on its own after confirm_secs.
+      const device = String(args.device);
+      refresh();
+      showConfirm(
+        'Keep this display mode?',
+        `${res.msg ?? 'New mode applied'}\n\nIt reverts automatically in ${res.confirm_secs ?? 15} seconds unless you keep it — so a mode your monitor can't show fixes itself.`,
+        () => void act('display_confirm_mode', { device }, `keep mode → ${device}`),
+        () => void act('display_revert_mode', { device }, `revert mode → ${device}`),
+        { confirmLabel: 'Keep', cancelLabel: 'Revert', timeoutMs: (res.confirm_secs ?? 15) * 1000 },
+      );
+      return;
+    }
     if (res?.ok) {
       showNotif(res.msg ?? 'Applied', '✓');
       addAudit('DISPLAY', res.msg ?? audit, 'ok');

@@ -187,15 +187,21 @@ pub async fn create_restore_point() -> Value {
         // Enable System Protection on C: if off, then checkpoint. Windows
         // throttles checkpoints to one per 24h by default — surface that
         // case honestly instead of pretending a point was made.
-        let (_, _, _) = ps("Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue");
+        // The 24 h throttle is only a WARNING (exit 0), so success is judged by
+        // whether a newer restore point actually exists afterwards.
         let (out, stderr, ok) = ps(
-            "Checkpoint-Computer -Description 'GridLock Precision OC' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; 'created'",
+            "$d = $env:SystemDrive + '\\'; \
+             Enable-ComputerRestore -Drive $d -ErrorAction SilentlyContinue; \
+             $seq = { (Get-ComputerRestorePoint -ErrorAction SilentlyContinue | Measure-Object -Property SequenceNumber -Maximum).Maximum }; \
+             $before = & $seq; \
+             Checkpoint-Computer -Description 'GridLock Precision OC' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable w; \
+             if ((& $seq) -gt $before) { 'created' } elseif ($w) { 'throttled' } else { 'none' }",
         );
         if ok && out.contains("created") {
             return serde_json::json!({ "ok": true,
                 "msg": "Restore point 'GridLock Precision OC' created." });
         }
-        let throttled = stderr.contains("already been created") || stderr.contains("24");
+        let throttled = out.contains("throttled") || stderr.contains("already been created");
         serde_json::json!({
             "ok": false,
             "error": if throttled {

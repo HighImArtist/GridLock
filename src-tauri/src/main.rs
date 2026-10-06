@@ -536,9 +536,15 @@ async fn defender_scan(full: bool) -> serde_json::Value {
         // -ErrorAction Stop makes Start-MpScan failures terminating so they
         // surface as a non-zero exit (e.g. "a scan is already in progress")
         // instead of silently exiting 0 and looking like a clean result.
+        // Only detections made during THIS scan count as its result — the
+        // detection history persists, so without the time filter every clean
+        // scan after an old detection reported "N threats". A small margin
+        // covers clock granularity at the start.
         let cmd = format!(
-            "Start-MpScan -ScanType {} -ErrorAction Stop; \
+            "$start = (Get-Date).AddSeconds(-5); \
+             Start-MpScan -ScanType {} -ErrorAction Stop; \
              $t = Get-MpThreatDetection -ErrorAction SilentlyContinue | \
+                  Where-Object {{ $_.InitialDetectionTime -ge $start }} | \
                   Sort-Object InitialDetectionTime -Descending; \
              ($t | Select-Object -First 10 -ExpandProperty ThreatID | \
                   ForEach-Object {{ (Get-MpThreat -ThreatID $_).ThreatName }}) -join '|'",
@@ -1325,6 +1331,8 @@ fn main() {
             nvapi::fan_restore_auto,
             display::display_list,
             display::display_set_mode,
+            display::display_confirm_mode,
+            display::display_revert_mode,
             display::display_set_primary,
             display::display_topology,
             display::display_set_hdr,

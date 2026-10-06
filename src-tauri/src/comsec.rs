@@ -13,7 +13,7 @@ use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
-use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Variant::{VariantClear, VARIANT};
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_RETURN_IMMEDIATELY,
@@ -142,6 +142,9 @@ fn wmi_query(namespace: &str, wql: &str, props: &[&str]) -> Option<Vec<Map<Strin
                 {
                     row.insert(p.to_string(), variant_to_json(&var));
                 }
+                // windows-rs VARIANT has no Drop: free the BSTR/array it owns,
+                // or every status poll leaks.
+                let _ = VariantClear(&mut var);
             }
             rows.push(row);
         }
@@ -172,13 +175,24 @@ pub fn defender_status() -> Option<Map<String, Value>> {
 }
 
 /// The five most-recent Defender threat names (newest first), or None if WMI is
-/// unavailable. WQL has no ORDER BY, so we sort the fixed-width CIM datetime
-/// strings in Rust.
+/// unavailable. Detection times live on MSFT_MpThreatDetection and names on
+/// MSFT_MpThreat, so the two are joined on ThreatID. WQL has no ORDER BY, so
+/// the fixed-width CIM datetime strings are sorted in Rust.
 pub fn defender_threats() -> Option<Vec<String>> {
+    let ns = "ROOT\\Microsoft\\Windows\\Defender";
+    let id_of = |m: &Map<String, Value>| m.get("ThreatID").map(|v| v.to_string().trim_matches('"').to_string());
+    let names: std::collections::HashMap<String, String> = wmi_query(
+        ns,
+        "SELECT ThreatID, ThreatName FROM MSFT_MpThreat",
+        &["ThreatID", "ThreatName"],
+    )?
+    .into_iter()
+    .filter_map(|m| Some((id_of(&m)?, m.get("ThreatName")?.as_str()?.to_string())))
+    .collect();
     let mut rows = wmi_query(
-        "ROOT\\Microsoft\\Windows\\Defender",
-        "SELECT ThreatName, InitialDetectionTime FROM MSFT_MpThreat",
-        &["ThreatName", "InitialDetectionTime"],
+        ns,
+        "SELECT ThreatID, InitialDetectionTime FROM MSFT_MpThreatDetection",
+        &["ThreatID", "InitialDetectionTime"],
     )?;
     rows.sort_by(|a, b| {
         let key = |m: &Map<String, Value>| {
@@ -189,14 +203,11 @@ pub fn defender_threats() -> Option<Vec<String>> {
         };
         key(b).cmp(&key(a)) // descending (newest first)
     });
+    let mut seen = std::collections::HashSet::new();
     Some(
         rows.into_iter()
-            .filter_map(|m| {
-                m.get("ThreatName")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            })
-            .filter(|s| !s.is_empty())
+            .filter_map(|m| names.get(&id_of(&m)?).cloned())
+            .filter(|s| !s.is_empty() && seen.insert(s.clone()))
             .take(5)
             .collect(),
     )

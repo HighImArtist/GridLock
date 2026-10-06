@@ -278,6 +278,9 @@ export interface DisplayActionResult {
   ok: boolean;
   msg?: string;
   error?: string;
+  /** display_set_mode: applied temporarily; keep via display_confirm_mode. */
+  pending?: boolean;
+  confirm_secs?: number;
 }
 
 // Host capability snapshot (`host_capabilities`, native — capability.rs). One
