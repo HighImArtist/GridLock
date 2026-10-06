@@ -19,7 +19,7 @@ export function Titlebar() {
         <div className="dot max" title="Maximize" onClick={() => void win()?.toggleMaximize()} />
       </div>
       <div className="titlebar-drag" data-tauri-drag-region />
-      <div className="titlebar-title">GridLock — v3.1 Beta</div>
+      <div className="titlebar-title">GridLock — v{__APP_VERSION__} Beta</div>
       <div className="titlebar-right">
         <div className="cpu-bar" id="cpu-display">
           CPU {m ? `${m.cpu}%` : '—'} · RAM {m ? `${m.ram}%` : '—'}

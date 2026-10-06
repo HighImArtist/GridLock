@@ -7,7 +7,7 @@ import { ResourceCard } from '../components/ResourceCard';
 import { useMetrics } from '../hooks/useMetrics';
 import { useAudit } from '../hooks/useAudit';
 import { useSwr } from '../hooks/useSwr';
-import { getSecurityStatus } from '../security';
+import { getSecurityStatus, securityPosture } from '../security';
 import { showNotif } from '../ui/notify';
 import type { Level as AuditLevel } from '../ui/audit';
 import type { HardwareInfo, SecurityStatus } from '../types';
@@ -75,12 +75,11 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
   const gpuUsage = Number(m?.gpu_usage) || 0;
   const uptime = useUptime(m?.uptime);
 
-  // Security posture (same five checks as v2).
+  // Security posture (same five checks as v2; shared with the sidebar badge).
   const fwOn = sec ? [sec.fw_domain, sec.fw_private, sec.fw_public].filter(Boolean).length : 0;
-  const checks = sec ? [sec.realtime, fwOn === 3, sec.tamper, sec.uac, sec.memory_integrity] : [];
-  const active = checks.filter(Boolean).length;
-  const issues = checks.length - active;
-  const secPct = checks.length ? Math.round((active / checks.length) * 100) : 0;
+  const [active, total] = securityPosture(sec);
+  const issues = total - active;
+  const secPct = total ? Math.round((active / total) * 100) : 0;
   const secColor = !sec ? 'var(--text3)' : issues === 0 ? 'var(--green)' : issues <= 2 ? 'var(--orange)' : 'var(--red)';
   const secLabel = !sec || sec.ok === false ? 'N/A' : issues === 0 ? 'Protected' : `${issues} issue${issues > 1 ? 's' : ''}`;
 
@@ -141,7 +140,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
             { label: 'Defender', value: sec ? (sec.realtime ? 'Active' : 'Off') : '—' },
             { label: 'Firewall', value: sec ? `${fwOn}/3` : '—' },
             { label: 'Tamper', value: sec ? (sec.tamper ? 'On' : 'Off') : '—' },
-            { label: 'Protections', value: `${active}/${checks.length || 5}` },
+            { label: 'Protections', value: `${active}/${total || 5}` },
           ]}
         />
         <ResourceCard title="Uptime" icon="⏱" value={uptime} />

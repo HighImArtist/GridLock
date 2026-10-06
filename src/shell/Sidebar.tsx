@@ -1,7 +1,9 @@
 // Sidebar navigation. Mirrors the v2 markup/section grouping exactly so the
 // legacy CSS (.sidebar, .nav-item, .nav-badge) applies unchanged; the active
 // panel is driven by React state in App instead of DOM class toggling.
+import { useEffect, useState } from 'react';
 import { useCapabilities } from '../capabilities';
+import { getSecurityStatus, onSecurityStatus, securityPosture } from '../security';
 import type { Capabilities } from '../types';
 
 interface NavItem {
@@ -31,7 +33,7 @@ const SECTIONS: NavSection[] = [
   {
     label: 'Security',
     items: [
-      { id: 'security', icon: '🛡', label: 'Security Center', badge: { text: '2', cls: 'badge-warn' } },
+      { id: 'security', icon: '🛡', label: 'Security Center' },
       { id: 'exe', icon: '⚡', label: 'EXE Interceptor', badge: { text: 'NEW', cls: 'badge-new' } },
       { id: 'vpn', icon: '🌐', label: 'VPN Manager', badge: { text: 'PRO', cls: 'badge-pro' } },
     ],
@@ -75,12 +77,28 @@ export function Sidebar({ active, onNavigate }: { active: string; onNavigate: (i
   // Hide an item only once we KNOW it doesn't apply; unknown caps ⇒ keep it.
   const shown = (item: NavItem) => !item.applies || !caps || item.applies(caps);
 
+  // Security Center badge = live count of failing posture checks (hidden at 0 or
+  // while unknown). Follows later refreshes made from the Security Center.
+  const [secIssues, setSecIssues] = useState(0);
+  useEffect(() => {
+    const update = (s: Parameters<typeof securityPosture>[0]) => {
+      const [passing, total] = securityPosture(s);
+      setSecIssues(total - passing);
+    };
+    void getSecurityStatus().then(update);
+    return onSecurityStatus(update);
+  }, []);
+  const badgeFor = (item: NavItem) =>
+    item.id === 'security' && secIssues > 0
+      ? { text: String(secIssues), cls: 'badge-warn' }
+      : item.badge;
+
   return (
     <div className="sidebar">
       <div className="gridlock-logo">
         <div className="logo-icon">🔒</div>
         <div className="logo-text">GridLock</div>
-        <div className="logo-version">v3.1.1</div>
+        <div className="logo-version">v{__APP_VERSION__}</div>
       </div>
 
       {SECTIONS.map((section) => {
@@ -89,7 +107,9 @@ export function Sidebar({ active, onNavigate }: { active: string; onNavigate: (i
         return (
         <div className="nav-section" key={section.label}>
           <div className="nav-label">{section.label}</div>
-          {items.map((item) => (
+          {items.map((item) => {
+            const badge = badgeFor(item);
+            return (
             <div
               key={item.id}
               className={`nav-item${active === item.id ? ' active' : ''}`}
@@ -100,9 +120,10 @@ export function Sidebar({ active, onNavigate }: { active: string; onNavigate: (i
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate(item.id); } }}
             >
               <span className="nav-icon">{item.icon}</span> {item.label}
-              {item.badge && <span className={`nav-badge ${item.badge.cls}`}>{item.badge.text}</span>}
+              {badge && <span className={`nav-badge ${badge.cls}`}>{badge.text}</span>}
             </div>
-          ))}
+            );
+          })}
         </div>
         );
       })}

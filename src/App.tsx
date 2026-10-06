@@ -7,6 +7,7 @@ import { Titlebar } from './shell/Titlebar';
 import { Sidebar } from './shell/Sidebar';
 import { Overlays } from './shell/Overlays';
 import { AdminBanner } from './shell/AdminBanner';
+import { PanelBoundary } from './shell/PanelBoundary';
 
 type PanelProps = { onNavigate: (id: string) => void };
 
@@ -61,7 +62,13 @@ function panelFor(id: string): ComponentType<PanelProps> {
 
 export function App() {
   const [active, setActive] = useState('dashboard');
+  // Bumped by "Try again" so the panel remounts with a freshly-built lazy loader.
+  const [attempt, setAttempt] = useState(0);
   const Panel = panelFor(active);
+  const retry = () => {
+    cache.delete(active);
+    setAttempt((n) => n + 1);
+  };
 
   return (
     <>
@@ -74,11 +81,13 @@ export function App() {
       <Sidebar active={active} onNavigate={setActive} />
       <div className="main" id="main-viewport">
         <AdminBanner />
-        {/* key={active} remounts on navigation so the panel fades in smoothly. */}
-        <div className="panel active panel-enter" key={active}>
-          <Suspense fallback={<div className="page-header"><div className="page-sub">Loading…</div></div>}>
-            <Panel onNavigate={setActive} />
-          </Suspense>
+        {/* Keyed by panel (+ retry count) so navigation remounts and fades in smoothly. */}
+        <div className="panel active panel-enter" key={`${active}:${attempt}`}>
+          <PanelBoundary title={TITLES[active] ?? active} onRetry={retry}>
+            <Suspense fallback={<div className="page-header"><div className="page-sub">Loading…</div></div>}>
+              <Panel onNavigate={setActive} />
+            </Suspense>
+          </PanelBoundary>
         </div>
       </div>
       <Overlays />

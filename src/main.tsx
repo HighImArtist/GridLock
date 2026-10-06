@@ -50,7 +50,7 @@ async function boot() {
     </StrictMode>,
   );
 
-  addAudit('GRIDLOCK START', 'v3.1 Beta — React frontend online', 'ok');
+  addAudit('GRIDLOCK START', `v${__APP_VERSION__} Beta — React frontend online`, 'ok');
   void seedSecurityEvents();
 }
 
