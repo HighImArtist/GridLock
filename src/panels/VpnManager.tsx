@@ -8,9 +8,9 @@
 // Each imported config is remembered in localStorage with its endpoint host (for
 // pinging) and a user-entered location label. Configs are imported by pasting
 // the .conf text — keys never leave the machine.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '../ipc';
-import { useSwr } from '../hooks/useSwr';
+import { useKillswitchStatus } from '../vpn';
 import { showNotif } from '../ui/notify';
 import { showConfirm } from '../ui/confirm';
 import { addAudit } from '../ui/audit';
@@ -26,6 +26,11 @@ const cfgCode = (c: VpnConfig): string => c.country || deriveCountryCode(c.locat
 
 const CONFIGS_KEY = 'gl-vpn-configs-v2';
 const CYCLED_KEY = 'gl-vpn-cycled';
+
+// Which config GridLock itself last connected this session. `killswitch_status`
+// only reports THAT a tunnel is up, not which one, so the UI names the server
+// only when it knows (a tunnel brought up elsewhere shows as a generic one).
+let connectedServer: string | null = null;
 
 function loadConfigs(): VpnConfig[] {
   try {
@@ -78,40 +83,53 @@ export function VpnManager() {
   // "Change location" picker popup
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  // Kill switch / tunnel status
-  const { data: ks, refresh: refreshKs } = useSwr<KillswitchStatus>('killswitch_status');
+  // Kill switch / tunnel status — the shared store, so the titlebar pill and
+  // Dashboard card update the moment this panel connects or disconnects.
+  const { status: ks, refresh: refreshKs } = useKillswitchStatus();
   const [ksBusy, setKsBusy] = useState(false);
   const armed = ks?.armed ?? false;
   const tunnelUp = ks?.tunnel_found ?? false;
-  useEffect(() => { setConnected(tunnelUp); }, [tunnelUp]);
+  const tunnelKnown = ks !== undefined;
+  useEffect(() => {
+    setConnected(tunnelUp);
+    if (tunnelKnown && !tunnelUp) connectedServer = null; // only forget on a real "no tunnel" read
+  }, [tunnelUp, tunnelKnown]);
+  // The server we know is carrying the tunnel (null when up but unidentified).
+  const activeName = connected && connectedServer && configs.some((c) => c.name === connectedServer) ? connectedServer : null;
 
-  // Ping every server's endpoint and rank fastest → slowest.
+  // Ping every server's endpoint and rank fastest → slowest. Each batch gets a
+  // sequence number so a slow older batch can't overwrite a newer one.
+  const pingSeq = useRef(0);
   const pingAll = useCallback(async () => {
     if (configs.length === 0) return;
+    const seq = ++pingSeq.current;
     setPinging(true);
     const entries = await Promise.all(configs.map(async (c) => {
       if (!c.host) return [c.name, -1] as const;
       const res = await invoke<{ ok: boolean; ms: number }>('vpn_ping', { host: c.host });
       return [c.name, res?.ok ? res.ms : -1] as const;
     }));
+    if (seq !== pingSeq.current) return;
     setPings(Object.fromEntries(entries));
     setPinging(false);
   }, [configs]);
 
+  // Re-runs whenever the config list changes (import / forget), with the fresh list.
   useEffect(() => { void pingAll(); }, [pingAll]);
+  useEffect(() => () => { pingSeq.current++; }, []); // drop in-flight batches on unmount
 
-  // Live traffic while connected.
+  // Live traffic while connected — only for the tunnel we know we started.
   useEffect(() => {
-    if (!connected || !selected) { setTraffic(null); return; }
+    if (!activeName) { setTraffic(null); return; }
     let alive = true;
     const poll = async () => {
-      const res = await invoke<{ ok: boolean; rx: number; tx: number }>('vpn_traffic', { name: selected });
+      const res = await invoke<{ ok: boolean; rx: number; tx: number }>('vpn_traffic', { name: activeName });
       if (alive && res?.ok) setTraffic({ rx: res.rx, tx: res.tx });
     };
     void poll();
     const t = window.setInterval(() => void poll(), 2000);
     return () => { alive = false; clearInterval(t); };
-  }, [connected, selected]);
+  }, [activeName]);
 
   // Servers sorted by latency (failed/unknown sink to the bottom).
   const ranked = [...configs].sort((a, b) => {
@@ -125,16 +143,24 @@ export function VpnManager() {
 
   const doConnect = useCallback(async (server: string): Promise<boolean> => {
     const res = await invoke<{ ok: boolean; error?: string }>('vpn_connect', { server });
-    if (res?.ok) { setConnected(true); addAudit('VPN', `Connected: ${server}`, 'ok'); refreshKs(); return true; }
+    if (res?.ok) { connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}`, 'ok'); void refreshKs(); return true; }
     showNotif(res?.error || 'Connect failed (is WireGuard installed?)', '✕');
     addAudit('VPN', `Connect ${server}: ${res?.error ?? 'failed'}`, 'warn');
     return false;
   }, [refreshKs]);
 
-  const doDisconnect = useCallback(async () => {
-    await invoke<{ ok: boolean }>('vpn_disconnect');
+  const doDisconnect = useCallback(async (): Promise<boolean> => {
+    const res = await invoke<{ ok: boolean; error?: string }>('vpn_disconnect');
+    void refreshKs();
+    if (!res?.ok) {
+      const msg = res?.error || 'Disconnect failed — the tunnel may still be up';
+      showNotif(msg, '✕');
+      addAudit('VPN', `Disconnect: ${msg}`, 'warn');
+      return false;
+    }
+    connectedServer = null;
     setConnected(false);
-    refreshKs();
+    return true;
   }, [refreshKs]);
 
   const connect = async () => {
@@ -147,8 +173,9 @@ export function VpnManager() {
 
   const disconnect = async () => {
     setBusy(true);
-    await doDisconnect();
+    const ok = await doDisconnect();
     setBusy(false);
+    if (!ok) return;
     markCycled();              // a connect→disconnect cycle has now happened
     showNotif('Tunnel stopped', '✓');
     addAudit('VPN', 'Disconnected', 'info');
@@ -157,7 +184,7 @@ export function VpnManager() {
   const reconnect = async () => {
     if (!selected) return;
     setBusy(true);
-    await doDisconnect();
+    if (!(await doDisconnect())) { setBusy(false); return; }
     await new Promise((r) => setTimeout(r, 600));
     const ok = await doConnect(selected);
     setBusy(false);
@@ -171,7 +198,7 @@ export function VpnManager() {
     setPickerOpen(false);
     if (!connected) { showNotif(`Location set to ${name}`, '📍'); return; }
     setBusy(true);
-    await doDisconnect();
+    if (!(await doDisconnect())) { setBusy(false); return; }
     await new Promise((r) => setTimeout(r, 600));
     const ok = await doConnect(name);
     setBusy(false);
@@ -192,7 +219,8 @@ export function VpnManager() {
       setConfigs(next); saveConfigs(next); setSelected(name);
       setImpName(''); setImpCountry(''); setImpLoc(''); setImpRaw('');
       showNotif(`Imported "${name}"`, '✓'); addAudit('VPN', `Config imported: ${name}`, 'ok');
-      void pingAll();
+      // No explicit pingAll() here: it would close over the OLD config list.
+      // The [pingAll] effect re-runs with the new list on the next render.
     } else {
       showNotif(res?.error || 'Import failed', '✕');
     }
@@ -211,8 +239,8 @@ export function VpnManager() {
       const res = await invoke<KillswitchStatus>('vpn_killswitch', { enable: enabling });
       setKsBusy(false);
       if (res?.ok) showNotif(res.armed ? 'Kill switch ARMED — WFP filters live' : 'Kill switch disarmed', res.armed ? '🛡' : '✓');
-      else if (res?.error) { showNotif(res.error, '✕'); addAudit('KILL SWITCH', res.error, 'warn'); }
-      refreshKs();
+      else { const msg = res?.error || 'Kill switch change failed (desktop app / admin required)'; showNotif(msg, '✕'); addAudit('KILL SWITCH', msg, 'warn'); }
+      void refreshKs();
     };
     if (enabling && !tunnelUp) {
       showConfirm('Arm kill switch with no tunnel up?', 'No WireGuard tunnel is detected. Arming now blocks ALL non-loopback traffic at the kernel network layer until a tunnel comes up — your internet will appear to stop. Continue?', () => void act());
@@ -232,7 +260,7 @@ export function VpnManager() {
       <div className="card mb8">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div className="card-title" style={{ margin: 0 }}>Connection</div>
-          <span className={`sec-badge ${connected ? 'badge-ok' : 'badge-neutral'}`}>{connected ? `TUNNEL UP · ${selected}` : 'DISCONNECTED'}</span>
+          <span className={`sec-badge ${connected ? 'badge-ok' : 'badge-neutral'}`} role="status">{!ks && !connected ? 'STATUS UNKNOWN' : connected ? (activeName && activeName === selected ? `TUNNEL UP · ${selected}` : activeName ? `TUNNEL UP · ${activeName}` : 'TUNNEL UP') : 'DISCONNECTED'}</span>
         </div>
         <div className="btn-row" style={{ marginBottom: 10 }}>
           <button className="btn btn-success" disabled={busy || connected || !selected} onClick={() => void connect()}>🌐 Connect</button>
@@ -241,7 +269,7 @@ export function VpnManager() {
           <button className="btn btn-ghost" disabled={busy || !canReconnect || !selected} onClick={() => void reconnect()} title={canReconnect ? 'Disconnect then reconnect the selected server' : 'Connect and disconnect once to enable'}>🔄 Reconnect</button>
           <button className="btn btn-ghost" disabled={busy || configs.length === 0} onClick={() => setPickerOpen(true)} title="Pick a location from your imported servers">📍 Change location</button>
         </div>
-        {connected && (
+        {activeName && (
           <div style={{ display: 'flex', gap: 18, fontSize: 12, color: 'var(--text2)' }}>
             <span>▼ Down: <b style={{ color: 'var(--green)', fontFamily: 'var(--mono)' }}>{traffic ? fmtBytes(traffic.rx) : '—'}</b></span>
             <span>▲ Up: <b style={{ color: 'var(--accent)', fontFamily: 'var(--mono)' }}>{traffic ? fmtBytes(traffic.tx) : '—'}</b></span>
@@ -264,20 +292,32 @@ export function VpnManager() {
           const ms = pings[c.name];
           const isSel = selected === c.name;
           return (
-            <div className="sec-item" key={c.name} onClick={() => setSelected(c.name)} style={{ cursor: 'pointer', borderRadius: 8, background: isSel ? 'var(--surface2)' : undefined, paddingLeft: 8, paddingRight: 8 }}>
+            <div
+              className="sec-item"
+              key={c.name}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isSel}
+              aria-label={`Select ${c.location} (${c.name})`}
+              onClick={() => setSelected(c.name)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return; // let the Forget button handle its own keys
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(c.name); }
+              }}
+              style={{ cursor: 'pointer', borderRadius: 8, background: isSel ? 'var(--surface2)' : undefined, paddingLeft: 8, paddingRight: 8 }}>
               <div className="sec-text">
                 <div className="sec-name">
                   {isSel ? '🔘 ' : '⚪ '}
                   {cfgCode(c) && <span className="flag" style={{ marginRight: 6 }}>{flagEmoji(cfgCode(c))}</span>}
                   {c.location}
-                  {connected && isSel && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>ACTIVE</span>}
+                  {activeName === c.name && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>ACTIVE</span>}
                 </div>
                 <div className="sec-desc" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>{cfgCode(c) ? `${countryName(cfgCode(c))} · ` : ''}{c.host || c.name}</div>
               </div>
               <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: pingColor(ms), minWidth: 64, textAlign: 'right' }}>
                 {ms == null ? '…' : ms < 0 ? 'timeout' : `${ms} ms`}
               </span>
-              <button className="btn btn-ghost" style={{ fontSize: 11, marginLeft: 8 }} onClick={(e) => { e.stopPropagation(); forget(c.name); }}>Forget</button>
+              <button className="btn btn-ghost" style={{ fontSize: 11, marginLeft: 8 }} aria-label={`Forget ${c.name}`} onClick={(e) => { e.stopPropagation(); forget(c.name); }}>Forget</button>
             </div>
           );
         })}
@@ -301,7 +341,7 @@ export function VpnManager() {
         </div>
         <div className="btn-row">
           <button className={`btn ${armed ? 'btn-danger' : 'btn-primary'}`} disabled={ksBusy} onClick={() => void toggleKillswitch()}>{ksBusy ? '…' : armed ? '⏸ Disarm Kill Switch' : '🛡 Arm Kill Switch'}</button>
-          <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => refreshKs()}>↻ Refresh</button>
+          <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void refreshKs()}>↻ Refresh</button>
         </div>
       </div>
 
@@ -314,15 +354,17 @@ export function VpnManager() {
           and stored locally — keys never leave your machine. The endpoint is auto-detected so its latency can be measured.
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-          <input style={inputStyle} placeholder="Server name (e.g. mullvad-ams)" value={impName} onChange={(e) => setImpName(e.target.value)} />
-          <select style={{ ...inputStyle, cursor: 'pointer' }} value={impCountry} onChange={(e) => setImpCountry(e.target.value)} title="Country (sets the flag shown in the location list)">
+          <input style={inputStyle} aria-label="Server name" placeholder="Server name (e.g. mullvad-ams)" value={impName} onChange={(e) => setImpName(e.target.value)} />
+          <select style={{ ...inputStyle, cursor: 'pointer' }} value={impCountry} onChange={(e) => setImpCountry(e.target.value)} aria-label="Country" title="Country (sets the flag shown in the location list)">
             <option value="">Country…</option>
             {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
           </select>
-          <input style={inputStyle} placeholder="City / label (optional)" value={impLoc} onChange={(e) => setImpLoc(e.target.value)} />
+          <input style={inputStyle} aria-label="City or label (optional)" placeholder="City / label (optional)" value={impLoc} onChange={(e) => setImpLoc(e.target.value)} />
         </div>
         <textarea
           style={{ ...inputStyle, fontFamily: 'var(--mono)', minHeight: 120, resize: 'vertical' }}
+          aria-label="WireGuard config (.conf contents)"
+          spellCheck={false}
           placeholder={'[Interface]\nPrivateKey = …\nAddress = …\n\n[Peer]\nPublicKey = …\nEndpoint = …:51820\nAllowedIPs = 0.0.0.0/0'}
           value={impRaw}
           onChange={(e) => setImpRaw(e.target.value)}
@@ -367,7 +409,7 @@ export function VpnManager() {
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {code ? countryName(code) : c.location}
-                            {connected && isSel && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>ACTIVE</span>}
+                            {activeName === c.name && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>ACTIVE</span>}
                           </span>
                           <span style={{ display: 'block', fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</span>
                         </span>

@@ -3,16 +3,39 @@
 // defender_eta, scan_security, killswitch_status/vpn_killswitch,
 // interceptor_status. VirusTotal is bring-your-own-key: the user's key is stored
 // in Windows Credential Manager (set/cleared here), never embedded or shown back.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../ipc';
-import { getSecurityStatus } from '../security';
+import { getSecurityStatus, securityFetchedAt } from '../security';
+import { useKillswitchStatus } from '../vpn';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
+import { createStore, useStore, defenderScanBusy } from '../ui/jobs';
 import { useAudit } from '../hooks/useAudit';
 import type { SecurityScan, DefenderScan, InterceptorState, KillswitchStatus, SecurityStatus } from '../types';
 
 type BadgeKind = 'ok' | 'warn' | 'danger' | 'neutral';
 const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// "just now" / "4 min ago" / "2 h ago" for the cached Windows Security read.
+function fmtAgo(ts: number | undefined): string {
+  if (!ts) return 'just now';
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+  return `${Math.round(s / 3600)} h ago`;
+}
+
+// Defender scan state lives at module level: a full scan runs for up to 30 min,
+// and navigating away must neither lose the progress nor re-enable the buttons
+// (the backend holds no lock). The progress ticker is module-level too, so it is
+// always cleared when the scan resolves — never left running against an
+// unmounted panel.
+interface DefenderJob {
+  progress: { pct: number; status: string; eta: string } | null;
+  result: { clean: boolean; threats: string[]; count: number } | null;
+}
+const defenderJob = createStore<DefenderJob>({ progress: null, result: null });
+let progTimer: number | undefined;
 
 function Badge({ text, kind }: { text: string; kind: BadgeKind }) {
   return <div className={`sec-badge badge-${kind}`}>{text}</div>;
@@ -35,18 +58,18 @@ export function SecurityCenter() {
   const [sec, setSec] = useState<SecurityStatus | undefined>();
   const events = useAudit();
 
-  // Defender scan state
-  const [scanning, setScanning] = useState(false);
-  const [progress, setProgress] = useState<{ pct: number; status: string; eta: string } | null>(null);
-  const [defResult, setDefResult] = useState<{ clean: boolean; threats: string[]; count: number } | null>(null);
-  const progTimer = useRef<number | undefined>(undefined);
+  // Defender scan state (module-level — see defenderJob)
+  const { progress, result: defResult } = useStore(defenderJob);
+  const scanBusy = useStore(defenderScanBusy);
+  const scanning = !!scanBusy;
+  const setProgress = (p: DefenderJob['progress']) => defenderJob.set((j) => ({ ...j, progress: p }));
 
   // Hardening audit
   const [audit, setAudit] = useState<SecurityScan | null>(null);
   const [auditing, setAuditing] = useState(false);
 
   // GridLock modules
-  const [ks, setKs] = useState<KillswitchStatus | null>(null);
+  const { status: ks, refresh: refreshKs } = useKillswitchStatus();
   const [ksBusy, setKsBusy] = useState(false);
   const [intRunning, setIntRunning] = useState(false);
 
@@ -60,15 +83,14 @@ export function SecurityCenter() {
   }, []);
 
   const loadModules = useCallback(async () => {
-    const [k, ic, vt] = await Promise.all([
-      invoke<KillswitchStatus>('killswitch_status'),
+    const [ic, vt] = await Promise.all([
       invoke<InterceptorState>('interceptor_status'),
       invoke<{ has_key: boolean }>('vt_key_status'),
+      refreshKs(),
     ]);
-    if (k) setKs(k);
     setIntRunning(!!ic?.running);
     setVtHasKey(!!vt?.has_key);
-  }, []);
+  }, [refreshKs]);
 
   const saveVtKey = useCallback(async () => {
     const key = vtInput.trim();
@@ -94,33 +116,44 @@ export function SecurityCenter() {
       setVtHasKey(false);
       addAudit('VIRUSTOTAL', 'API key removed', 'info');
       showNotif('VirusTotal key removed', '✓');
+    } else {
+      showNotif(res === undefined ? 'Could not remove the key (desktop app only)' : 'Could not remove the VirusTotal key', '✕');
     }
+  }, []);
+
+  // Re-render every 30s so "Checked N min ago" stays truthful while open.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
     void loadStatus();
     void loadModules();
-    return () => clearInterval(progTimer.current);
   }, [loadStatus, loadModules]);
 
   async function defenderScan(full: boolean) {
-    if (scanning) { showNotif('A scan is already running', '⏳'); return; }
-    setScanning(true);
-    setDefResult(null);
+    // Shared with the EXE Interceptor's headless scan — one defender_scan at a time.
+    const busy = defenderScanBusy.get();
+    if (busy) { showNotif(`${busy} is already running`, '⏳'); return; }
     const label = full ? 'Full scan' : 'Quick scan';
-    setProgress({ pct: 0, status: `${label} running…`, eta: '—:—' });
+    defenderScanBusy.set(label);
+    defenderJob.set({ progress: { pct: 0, status: `${label} running…`, eta: '—:—' }, result: null });
 
     const estimate = (await invoke<number>('defender_eta', { full })) || (full ? 1800 : 120);
     const start = Date.now();
-    progTimer.current = window.setInterval(() => {
+    clearInterval(progTimer);
+    progTimer = window.setInterval(() => {
       const elapsed = (Date.now() - start) / 1000;
       setProgress({ pct: Math.min(95, (elapsed / estimate) * 100), status: `${label} running…`, eta: fmtDur(Math.max(0, Math.ceil(estimate - elapsed))) });
     }, 250);
     addAudit('DEFENDER SCAN', `${label} started (~${fmtDur(estimate)})`, 'info');
 
     const res = await invoke<DefenderScan>('defender_scan', { full });
-    clearInterval(progTimer.current);
-    setScanning(false);
+    clearInterval(progTimer);
+    progTimer = undefined;
+    defenderScanBusy.set(null);
 
     if (!res || res.ok === false) {
       const msg = res?.msg || 'Scan could not start (Defender/admin required)';
@@ -129,8 +162,10 @@ export function SecurityCenter() {
       showNotif(msg, '✕');
       return;
     }
-    setProgress({ pct: 100, status: `${label} complete`, eta: 'done' });
-    setDefResult({ clean: res.clean, threats: res.threats, count: res.threat_count });
+    defenderJob.set({
+      progress: { pct: 100, status: `${label} complete`, eta: 'done' },
+      result: { clean: res.clean, threats: res.threats, count: res.threat_count },
+    });
     addAudit('DEFENDER SCAN', res.clean ? `${label}: clean` : `${label}: ${res.threat_count} threat(s)`, res.clean ? 'ok' : 'danger');
     showNotif(res.clean ? `${label}: clean` : `${label}: ${res.threat_count} threat(s)`, res.clean ? '✓' : '⚠');
     void loadStatus(true);
@@ -155,11 +190,12 @@ export function SecurityCenter() {
     setKsBusy(false);
     if (res?.ok) {
       showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', res.armed ? '🛡' : '✓');
-    } else if (res?.error) {
-      showNotif(res.error, '✕');
-      addAudit('KILL SWITCH', res.error, 'warn');
+    } else {
+      const msg = res?.error || 'Kill switch change failed (desktop app / admin required)';
+      showNotif(msg, '✕');
+      addAudit('KILL SWITCH', msg, 'warn');
     }
-    void loadModules();
+    void refreshKs();
   }
 
   // Derived Windows Security badges
@@ -170,7 +206,8 @@ export function SecurityCenter() {
     ? 'Cannot read Windows Security from here (desktop app only)'
     : (() => {
         const issues = [!sec!.realtime && 'Defender is off', fwOn < 3 && 'a firewall is off', !sec!.tamper && 'tamper protection is off'].filter(Boolean);
-        return issues.length ? `Checked just now — needs attention: ${issues.join(', ')}` : 'Checked just now — you are protected';
+        const when = `Checked ${fmtAgo(securityFetchedAt())}`;
+        return issues.length ? `${when} — needs attention: ${issues.join(', ')}` : `${when} — you are protected`;
       })();
 
   const ksArmed = ks?.armed ?? false;
@@ -215,10 +252,13 @@ export function SecurityCenter() {
           <button className="btn btn-primary" disabled={scanning} onClick={() => void defenderScan(false)}>⚡ Quick Scan</button>
           <button className="btn btn-ghost" disabled={scanning} onClick={() => void defenderScan(true)}>🔬 Full Scan</button>
         </div>
+        {scanBusy === 'Headless quick scan' && (
+          <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 8 }} role="status">A quick scan started from EXE Interceptor is running — these unlock when it finishes.</div>
+        )}
         {progress && (
           <div style={{ marginTop: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text2)', marginBottom: 6 }}>
-              <span>{progress.status}</span>
+              <span role="status" aria-live="polite">{progress.status}</span>
               <span style={{ fontFamily: 'var(--mono)' }}>{progress.eta}</span>
             </div>
             <div style={{ height: 8, background: 'var(--bg3)', borderRadius: 4, overflow: 'hidden' }}>
@@ -280,6 +320,8 @@ export function SecurityCenter() {
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                 <input
                   type="password"
+                  aria-label="VirusTotal API key"
+                  autoComplete="off"
                   placeholder="VirusTotal API key (64 hex characters)"
                   value={vtInput}
                   onChange={(e) => setVtInput(e.target.value)}
@@ -295,9 +337,9 @@ export function SecurityCenter() {
           <Badge text={vtHasKey ? 'ACTIVE' : 'NO KEY'} kind={vtHasKey ? 'ok' : 'neutral'} />
         </div>
         <div className="sec-item">
-          <div className="sec-icon ok">🔐</div>
-          <div className="sec-text"><div className="sec-name">Pinned + SHA256-Verified Updates</div><div className="sec-desc">GridLock will only download updates from one fixed address, and checks the fingerprint of what it downloads before running it.</div></div>
-          <Badge text="ACTIVE" kind="ok" />
+          <div className="sec-icon">🔐</div>
+          <div className="sec-text"><div className="sec-name">Pinned + SHA256-Verified Updates</div><div className="sec-desc">Not built yet — GridLock has no auto-updater. Updates are installed manually by rebuilding GridLock from source, so nothing is ever downloaded or run on its behalf.</div></div>
+          <Badge text="NOT BUILT" kind="neutral" />
         </div>
       </div>
 

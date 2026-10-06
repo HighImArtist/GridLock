@@ -29,9 +29,13 @@ export function ThemeBuilder() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
           {PRESETS.map((p) => (
             <button
+              type="button"
               key={p.id}
               onClick={() => pick(p.hex)}
               title={p.name}
+              aria-label={`${p.name} accent`}
+              aria-pressed={accent.toLowerCase() === p.hex.toLowerCase()}
+              className="btn-reset"
               style={{
                 width: 38, height: 38, borderRadius: 10, cursor: 'pointer',
                 background: p.hex,

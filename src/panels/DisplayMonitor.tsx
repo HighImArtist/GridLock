@@ -45,10 +45,10 @@ function MonitorCard({ d, i, act }: { d: DisplayInfo; i: number; act: Act }) {
         <span style={{ fontFamily: 'var(--mono)' }}>{d.device}</span> · currently <b>{d.width} × {d.height} @ {d.hz}Hz</b> · position ({d.x}, {d.y})
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select value={res} onChange={(e) => { setRes(e.target.value); const [nw, nh] = e.target.value.split('x').map(Number); const nr = [...new Set(d.modes.filter((m) => m.w === nw && m.h === nh).map((m) => m.hz))].sort((a, b) => b - a); if (nr.length && !nr.includes(hz)) setHz(nr[0]); }} style={selStyle}>
+        <select aria-label={`Resolution for monitor ${i + 1}`} value={res} onChange={(e) => { setRes(e.target.value); const [nw, nh] = e.target.value.split('x').map(Number); const nr = [...new Set(d.modes.filter((m) => m.w === nw && m.h === nh).map((m) => m.hz))].sort((a, b) => b - a); if (nr.length && !nr.includes(hz)) setHz(nr[0]); }} style={selStyle}>
           {resolutions.map((m) => <option key={`${m.w}x${m.h}`} value={`${m.w}x${m.h}`}>{m.w} × {m.h}</option>)}
         </select>
-        <select value={hz} onChange={(e) => setHz(Number(e.target.value))} style={selStyle}>
+        <select aria-label={`Refresh rate for monitor ${i + 1}`} value={hz} onChange={(e) => setHz(Number(e.target.value))} style={selStyle}>
           {rates.map((r) => <option key={r} value={r}>{r} Hz</option>)}
         </select>
         <button className="btn btn-primary" style={{ fontSize: 11 }} onClick={() => void act('display_set_mode', { device: d.device, width: w, height: h, hz }, `mode ${w}×${h}@${hz} → ${d.device}`)}>Apply Mode</button>
@@ -65,7 +65,7 @@ function ColorCard({ d, i, act }: { d: DisplayInfo; i: number; act: Act }) {
   const slider = (label: string, min: number, max: number, val: number, set: (n: number) => void) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
       <span style={{ fontSize: 11, color: 'var(--text2)', width: 80 }}>{label}</span>
-      <input type="range" min={min} max={max} step={1} value={val} onChange={(e) => set(Number(e.target.value))} style={{ flex: 1 }} />
+      <input type="range" aria-label={`${label} for monitor ${i + 1}`} min={min} max={max} step={1} value={val} onChange={(e) => set(Number(e.target.value))} style={{ flex: 1 }} />
       <span style={{ fontSize: 11, fontFamily: 'var(--mono)', width: 44, textAlign: 'right' }}>{val}</span>
     </div>
   );

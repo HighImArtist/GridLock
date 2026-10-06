@@ -18,10 +18,17 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
   }
 }
 
-/** Typed event subscription. Returns an unlisten fn (no-op outside Tauri). */
+/** Typed event subscription. Returns an unlisten fn (no-op outside Tauri, and
+ *  on a failed subscribe — logged, never thrown, so a broken event channel
+ *  can't take down the caller). */
 export async function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
   if (!isTauri()) return () => {};
-  return tauriListen<T>(event, handler);
+  try {
+    return await tauriListen<T>(event, handler);
+  } catch (err) {
+    console.error(`[ipc] listen("${event}") failed:`, err);
+    return () => {};
+  }
 }
 
 /** Native file-open dialog (single file). Resolves null if cancelled or outside Tauri. */

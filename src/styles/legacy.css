@@ -553,7 +553,6 @@
 
 
 /* ── Confirm modal display fix ── */
-#confirm-modal.active { display:flex !important; }
 
 /* ── AI Chat styles ── */
 .ai-msg { display:flex; }

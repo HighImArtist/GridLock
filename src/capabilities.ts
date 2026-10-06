@@ -27,11 +27,6 @@ export async function getCapabilities(): Promise<Capabilities | undefined> {
   return inflight;
 }
 
-/** Synchronous read of the cached snapshot (undefined until first resolve). */
-export function capabilitiesNow(): Capabilities | undefined {
-  return cached;
-}
-
 /** React hook: `undefined` until the one-time fetch resolves, then the snapshot. */
 export function useCapabilities(): Capabilities | undefined {
   const [caps, setCaps] = useState<Capabilities | undefined>(cached);

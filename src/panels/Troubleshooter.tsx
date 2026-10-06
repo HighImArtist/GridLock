@@ -7,6 +7,7 @@ import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
+import { createStore, useStore } from '../ui/jobs';
 
 interface RepairResult { ok: boolean; label?: string; output?: string; error?: string }
 interface DriverScan { ok: boolean; error?: string; problem_devices?: { status: string; class: string; name: string }[] }
@@ -40,25 +41,34 @@ const PACKS: { id: string; label: string }[] = [
 
 const stripIcon = (label: string) => label.replace(/^\S+\s/, '');
 
+// Repair job state lives at module level so it survives navigating away: an
+// SFC/DISM run can take 30 minutes, and the backend has no lock of its own.
+const repairJob = createStore<{ running: boolean; status: string; console: string | null }>({ running: false, status: '', console: null });
+
 export function Troubleshooter() {
-  const [repairRunning, setRepairRunning] = useState(false);
-  const [repairStatus, setRepairStatus] = useState('');
-  const [consoleText, setConsoleText] = useState<string | null>(null);
+  const { running: repairRunning, status: repairStatus, console: consoleText } = useStore(repairJob);
   const [driverBtnBusy, setDriverBtnBusy] = useState(false);
   const [driverResult, setDriverResult] = useState<DriverScan | null>(null);
   const [acResult, setAcResult] = useState<AcCheck | null>(null);
 
   async function runRepair(id: string) {
     const r = REPAIRS.find((x) => x.id === id);
-    if (!r || repairRunning) return;
-    setRepairRunning(true);
-    setRepairStatus(`Running ${stripIcon(r.label)} — expected ${r.mins}. Leave this running; output appears when it finishes.`);
-    setConsoleText(`> ${r.label}\nworking…`);
+    // Read the store, not the render snapshot: a confirm dialog may have been
+    // open while another repair started.
+    if (!r) return;
+    if (repairJob.get().running) { showNotif('A repair is already running', '⏳'); return; }
+    repairJob.set({
+      running: true,
+      status: `Running ${stripIcon(r.label)} — expected ${r.mins}. Leave this running; output appears when it finishes.`,
+      console: `> ${r.label}\nworking…`,
+    });
     addAudit('TROUBLESHOOT', `${r.label} started`, 'info');
     const res = await invoke<RepairResult>('ts_repair', { target: id });
-    setRepairRunning(false);
-    setRepairStatus('');
-    setConsoleText(`> ${res?.label ?? r.label}\n${res?.output || ''}${res?.error ? `\n[stderr] ${res.error}` : ''}`.trim());
+    repairJob.set({
+      running: false,
+      status: '',
+      console: `> ${res?.label ?? r.label}\n${res?.output || ''}${res?.error ? `\n[stderr] ${res.error}` : ''}`.trim(),
+    });
     if (res?.ok) {
       showNotif(`${res.label ?? r.label}: finished`, '✓');
       addAudit('TROUBLESHOOT', `${res.label ?? r.label} finished`, 'ok');
@@ -124,7 +134,7 @@ export function Troubleshooter() {
             <button key={r.id} className="btn btn-ghost" disabled={repairRunning} title={`${r.desc} (${r.mins})`} style={{ fontSize: 11 }} onClick={() => repairClicked(r.id)}>{r.label}</button>
           ))}
         </div>
-        <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>{repairStatus}</div>
+        <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }} role="status" aria-live="polite">{repairStatus}</div>
         {consoleText !== null && (
           <pre style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: 10, fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text2)', maxHeight: 260, overflow: 'auto', whiteSpace: 'pre-wrap', marginTop: 10 }}>{consoleText}</pre>
         )}
@@ -191,7 +201,7 @@ export function Troubleshooter() {
             : !acResult.ok ? <span style={{ color: 'var(--orange)' }}>{acResult.error ?? 'Check failed.'}</span>
             : (acResult.anticheats?.length ?? 0) === 0
               ? (acResult.probe_failed
-                ? <span style={{ color: 'var(--danger)' }}>⚠ The check could not finish, so GridLock is assuming the worst and has switched off the riskiest tweaks. Restart GridLock as administrator and try again; if it keeps happening, a security tool is probably blocking it from looking.</span>
+                ? <span style={{ color: 'var(--red)' }}>⚠ The check could not finish, so GridLock is assuming the worst and has switched off the riskiest tweaks. Restart GridLock as administrator and try again; if it keeps happening, a security tool is probably blocking it from looking.</span>
                 : <span style={{ color: 'var(--text3)' }}>No anti-cheat software found on this PC.</span>)
             : (
               <>

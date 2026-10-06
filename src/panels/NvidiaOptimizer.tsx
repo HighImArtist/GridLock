@@ -7,6 +7,7 @@ import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { useSwr } from '../hooks/useSwr';
+import { LoadFailed } from '../components/LoadFailed';
 import { useCapabilities } from '../capabilities';
 import { TweakRows } from '../components/TweakRows';
 import { ProofRun } from '../components/ProofRun';
@@ -68,7 +69,7 @@ function CplRow({ s, onApply, onReset }: { s: NvcplSetting; onApply: (id: number
 export function NvidiaOptimizer() {
   const [tab, setTab] = useState<Tab>('cpl');
   const { data: info } = useSwr<NvidiaInfo>('nvidia_info');
-  const { data: cpl, refresh: refreshCpl } = useSwr<NvcplResult>('nvcpl_get_settings');
+  const { data: cpl, refresh: refreshCpl, loading: cplLoading, error: cplError } = useSwr<NvcplResult>('nvcpl_get_settings');
   const [appPath, setAppPath] = useState('');
 
   // P2: this panel is normally hidden from the sidebar on non-NVIDIA hosts. If
@@ -183,7 +184,8 @@ export function NvidiaOptimizer() {
             <span className="sec-badge badge-ok" style={{ fontSize: 9, verticalAlign: 'middle' }}>PERF</span>.
           </div>
           <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-            {!cpl ? 'Loading NVAPI…'
+            {!cpl && cplError ? <LoadFailed what="NVIDIA 3D settings" onRetry={refreshCpl} busy={cplLoading} />
+              : !cpl ? 'Loading NVAPI…'
               : !cpl.ok ? <div style={{ color: 'var(--text3)' }}>{cpl.error ?? 'NVAPI unavailable — NVIDIA GPU + driver required.'}</div>
               : (cpl.settings ?? []).length === 0 ? 'No settings available.'
               : (() => {
@@ -240,7 +242,7 @@ export function NvidiaOptimizer() {
               settings" page writes (DirectX\UserGpuPreferences). Paste the full path to the app's .exe.
             </div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-              <input type="text" placeholder="C:\Games\game.exe" value={appPath} onChange={(e) => setAppPath(e.target.value)}
+              <input type="text" aria-label="Path to the app's .exe" spellCheck={false} placeholder="C:\Games\game.exe" value={appPath} onChange={(e) => setAppPath(e.target.value)}
                 style={{ flex: 1, background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '8px 12px', color: 'var(--text)', fontFamily: 'var(--mono)', fontSize: 12, outline: 'none' }} />
             </div>
             <div className="btn-row">

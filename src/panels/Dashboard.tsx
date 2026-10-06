@@ -8,6 +8,8 @@ import { useMetrics } from '../hooks/useMetrics';
 import { useAudit } from '../hooks/useAudit';
 import { useSwr } from '../hooks/useSwr';
 import { getSecurityStatus, securityPosture } from '../security';
+import { useCapabilities } from '../capabilities';
+import { useKillswitchStatus } from '../vpn';
 import { showNotif } from '../ui/notify';
 import type { Level as AuditLevel } from '../ui/audit';
 import type { HardwareInfo, SecurityStatus } from '../types';
@@ -64,9 +66,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
   const events = useAudit();
   const { data: hw } = useSwr<HardwareInfo>('get_hardware_info');
   const [sec, setSec] = useState<SecurityStatus | undefined>();
+  const caps = useCapabilities();
+  const { status: ks } = useKillswitchStatus();
 
   useEffect(() => {
-    void getSecurityStatus().then(setSec);
+    let alive = true;
+    void getSecurityStatus().then((s) => { if (alive) setSec(s); });
+    return () => { alive = false; };
   }, []);
 
   const cpu = Number(m?.cpu) || 0;
@@ -74,6 +80,18 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
   const gpuTemp = Number(m?.gpu_temp) || 0;
   const gpuUsage = Number(m?.gpu_usage) || 0;
   const uptime = useUptime(m?.uptime);
+
+  // GPU telemetry comes from nvidia-smi; the backend reports 0/0 when there is
+  // no NVIDIA GPU (or the probe failed), which must not read as "0°C, idle".
+  // Ring shows GPU *usage* % (a real percentage, like CPU/RAM); temp is a detail.
+  const gpuTelemetry = gpuTemp > 0 || gpuUsage > 0;
+  const gpuNa = caps?.has_nvidia === false ? 'N/A' : '—';
+  const gpuUsageText = gpuTelemetry ? `${gpuUsage}%` : gpuNa;
+  const gpuTempText = gpuTelemetry && gpuTemp > 0 ? `${gpuTemp}°C` : gpuNa;
+
+  // VPN: the shared killswitch_status store (same source as the titlebar pill).
+  const vpnText = !ks ? '—' : ks.tunnel_found ? 'On' : 'Off';
+  const vpnColor = !ks ? 'var(--text3)' : ks.tunnel_found ? 'var(--green)' : 'var(--red)';
 
   // Security posture (same five checks as v2; shared with the sidebar badge).
   const fwOn = sec ? [sec.fw_domain, sec.fw_private, sec.fw_public].filter(Boolean).length : 0;
@@ -83,8 +101,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
   const secColor = !sec ? 'var(--text3)' : issues === 0 ? 'var(--green)' : issues <= 2 ? 'var(--orange)' : 'var(--red)';
   const secLabel = !sec || sec.ok === false ? 'N/A' : issues === 0 ? 'Protected' : `${issues} issue${issues > 1 ? 's' : ''}`;
 
+  // Neutral "—" while the status is loading or unreadable — never a warn badge
+  // for a check we haven't actually made.
+  const secKnown = !!sec && sec.ok !== false;
   const glance = (ok: boolean, okText: string, badText: string) => (
-    <span className={`sec-badge ${ok ? 'badge-ok' : 'badge-warn'}`}>{ok ? okText : badText}</span>
+    !secKnown
+      ? <span className="sec-badge badge-neutral">—</span>
+      : <span className={`sec-badge ${ok ? 'badge-ok' : 'badge-warn'}`}>{ok ? okText : badText}</span>
   );
 
   return (
@@ -120,13 +143,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
         <ResourceCard
           title="GPU"
           icon="🎮"
-          value={`${gpuTemp}°C`}
-          percent={gpuTemp}
+          value={gpuUsageText}
+          percent={gpuTelemetry ? gpuUsage : 0}
           color="var(--orange)"
           details={[
             { label: 'Adapter', value: hw?.gpu ?? '—' },
-            { label: 'Temp', value: `${gpuTemp}°C` },
-            { label: 'Usage', value: `${gpuUsage}%` },
+            { label: 'Temp', value: gpuTempText },
+            { label: 'Usage', value: gpuUsageText },
             { label: 'Driver', value: hw?.gpu_driver ?? '—' },
           ]}
         />
@@ -140,11 +163,20 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
             { label: 'Defender', value: sec ? (sec.realtime ? 'Active' : 'Off') : '—' },
             { label: 'Firewall', value: sec ? `${fwOn}/3` : '—' },
             { label: 'Tamper', value: sec ? (sec.tamper ? 'On' : 'Off') : '—' },
-            { label: 'Protections', value: `${active}/${total || 5}` },
+            { label: 'Protections', value: total ? `${active}/${total}` : '—' },
           ]}
         />
         <ResourceCard title="Uptime" icon="⏱" value={uptime} />
-        <ResourceCard title="VPN Status" icon="🌐" value="Off" color="var(--red)" />
+        <ResourceCard
+          title="VPN Status"
+          icon="🌐"
+          value={vpnText}
+          color={vpnColor}
+          details={ks ? [
+            { label: 'Tunnel', value: ks.tunnel_found ? `Detected (${ks.tunnel_count ?? 1})` : 'None up' },
+            { label: 'Kill switch', value: ks.armed ? 'Armed' : 'Off' },
+          ] : undefined}
+        />
       </div>
 
       <div className="grid2" style={{ marginTop: 14 }}>
@@ -192,7 +224,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
           <div className="card-title">Quick Actions</div>
           <div className="btn-row" style={{ flexWrap: 'wrap' }}>
             <button className="btn btn-success" onClick={() => onNavigate('vpn')}>🌐 VPN Connect</button>
-            <button className="btn btn-ghost" onClick={() => onNavigate('security')}>🛡 Quick Scan</button>
+            <button className="btn btn-ghost" onClick={() => onNavigate('security')}>🛡 Open Security Center</button>
             <button className="btn btn-ghost" onClick={() => onNavigate('overclock')}>🔥 OC Suite</button>
             <button className="btn btn-ghost" onClick={() => onNavigate('troubleshoot')}>🔧 Repair</button>
           </div>

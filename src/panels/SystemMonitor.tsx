@@ -12,6 +12,13 @@ import { Sparkline } from '../components/Sparkline';
 import type { HardwareInfo, ProcRow } from '../types';
 
 type SortKey = 'name' | 'pid' | 'cpu' | 'ram';
+// Fixed direction per column (name/PID A→Z, CPU/RAM heaviest first).
+const SORT_COLS: { key: SortKey; label: string; dir: 'ascending' | 'descending' }[] = [
+  { key: 'name', label: 'Name', dir: 'ascending' },
+  { key: 'pid', label: 'PID', dir: 'ascending' },
+  { key: 'cpu', label: 'CPU', dir: 'descending' },
+  { key: 'ram', label: 'RAM', dir: 'descending' },
+];
 
 const heat = (v: number, warm: number, hot: number) =>
   v >= hot ? 'var(--accent)' : v >= warm ? 'var(--orange)' : 'var(--text)';
@@ -42,6 +49,8 @@ export function SystemMonitor() {
   const [procs, setProcs] = useState<ProcRow[]>([]);
   const [filter, setFilter] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('cpu');
+  // Expanded groups keyed by PID — the list re-sorts every second, so a row
+  // index would point at a different process after the next refresh.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(paused);
@@ -54,8 +63,20 @@ export function SystemMonitor() {
   const disk = Math.round(Number(m?.disk) || 0);
   const uptime = useUptimeStr(m?.uptime);
 
+  // get_processes can take longer than the 1s tick on a loaded box; skip a tick
+  // while one is in flight so calls never overlap or land out of order.
+  const loading = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const load = useCallback(async () => {
-    setProcs((await invoke<ProcRow[]>('get_processes')) || []);
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const rows = await invoke<ProcRow[]>('get_processes');
+      if (alive.current) setProcs(rows || []);
+    } finally {
+      loading.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -92,10 +113,10 @@ export function SystemMonitor() {
     });
   }, [load]);
 
-  const toggle = useCallback((idx: number) =>
+  const toggle = useCallback((pid: number) =>
     setExpanded((s) => {
       const n = new Set(s);
-      n.has(idx) ? n.delete(idx) : n.add(idx);
+      n.has(pid) ? n.delete(pid) : n.add(pid);
       return n;
     }), []);
 
@@ -136,6 +157,8 @@ export function SystemMonitor() {
           <div className="card-title" style={{ margin: 0 }}>Task Manager — Top Processes</div>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
+              type="search"
+              aria-label="Filter processes by name"
               placeholder="Filter…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
@@ -148,21 +171,28 @@ export function SystemMonitor() {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
           <thead>
             <tr style={{ textAlign: 'left', color: 'var(--text3)', fontSize: 11, borderBottom: '0.5px solid var(--border)' }}>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('name')}>Name</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('pid')}>PID</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('cpu')}>CPU</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('ram')}>RAM</th>
+              {SORT_COLS.map((c) => (
+                <th key={c.key} style={{ padding: '6px 4px' }} aria-sort={sortBy === c.key ? c.dir : 'none'}>
+                  <button
+                    type="button"
+                    className="btn-reset"
+                    onClick={() => setSortBy(c.key)}
+                    style={{ fontWeight: sortBy === c.key ? 600 : undefined, color: sortBy === c.key ? 'var(--text2)' : undefined }}
+                  >
+                    {c.label}{sortBy === c.key && <span aria-hidden="true"> {c.dir === 'ascending' ? '▲' : '▼'}</span>}
+                  </button>
+                </th>
+              ))}
               <th style={{ padding: '6px 4px' }}>Status</th>
-              <th style={{ padding: '6px 4px' }} />
+              <th style={{ padding: '6px 4px' }}><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            {visible.map((p, idx) => (
+            {visible.map((p) => (
               <ProcessRow
-                key={`${p.pid}-${idx}`}
+                key={p.pid}
                 p={p}
-                idx={idx}
-                open={expanded.has(idx)}
+                open={expanded.has(p.pid)}
                 onToggle={toggle}
                 onKill={kill}
               />
@@ -176,6 +206,8 @@ export function SystemMonitor() {
 
 const endBtn = (pid: number, name: string, onKill: (pid: number, name: string) => void) => (
   <button
+    type="button"
+    aria-label={`End ${name} (PID ${pid})`}
     onClick={(e) => { e.stopPropagation(); onKill(pid, name); }}
     style={{ background: 'color-mix(in srgb, var(--red) 13%, transparent)', color: 'var(--red)', border: '0.5px solid color-mix(in srgb, var(--red) 27%, transparent)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' }}
   >End</button>
@@ -198,9 +230,9 @@ function sameRow(a: ProcRow, b: ProcRow): boolean {
 // re-renders ONLY the rows whose values actually changed — idle processes stay
 // put. Handlers are stable (useCallback in the parent) so they don't bust memo.
 const ProcessRow = memo(
-  function ProcessRow({ p, idx, open, onToggle, onKill }: {
-    p: ProcRow; idx: number; open: boolean;
-    onToggle: (idx: number) => void; onKill: (pid: number, name: string) => void;
+  function ProcessRow({ p, open, onToggle, onKill }: {
+    p: ProcRow; open: boolean;
+    onToggle: (pid: number) => void; onKill: (pid: number, name: string) => void;
   }) {
     const kids = p.children || [];
     return (
@@ -208,7 +240,14 @@ const ProcessRow = memo(
         <tr style={{ borderBottom: '0.5px solid var(--border)' }}>
           <td style={{ padding: '6px 4px', fontWeight: 500 }}>
             {kids.length ? (
-              <span onClick={() => onToggle(idx)} style={{ cursor: 'pointer', marginRight: 4, display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}>▶</span>
+              <button
+                type="button"
+                className="btn-reset"
+                aria-expanded={open}
+                aria-label={`${open ? 'Collapse' : 'Expand'} ${p.name} (${kids.length} processes)`}
+                onClick={() => onToggle(p.pid)}
+                style={{ marginRight: 4, display: 'inline-block', width: 14, transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}
+              >▶</button>
             ) : (
               <span style={{ display: 'inline-block', width: 14 }} />
             )}
@@ -234,7 +273,7 @@ const ProcessRow = memo(
       </Fragment>
     );
   },
-  (a, b) => a.open === b.open && a.idx === b.idx && a.onToggle === b.onToggle && a.onKill === b.onKill && sameRow(a.p, b.p),
+  (a, b) => a.open === b.open && a.onToggle === b.onToggle && a.onKill === b.onKill && sameRow(a.p, b.p),
 );
 
 function StatCard({ label, unit, value, color, spark, sparkMax = 100 }: { label: string; unit: string; value: number; color: string; spark: number; sparkMax?: number }) {

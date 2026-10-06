@@ -106,18 +106,18 @@ export function MsiMode() {
       </div>
 
       {blocked && (list?.blocked_anticheat?.length ? (
-        <div className="card mb8" style={{ borderColor: 'var(--danger)' }}>
-          <div className="card-title" style={{ color: 'var(--danger)' }}>🛡 Disabled — anti-cheat detected</div>
+        <div className="card mb8" style={{ borderColor: 'var(--red)' }}>
+          <div className="card-title" style={{ color: 'var(--red)' }}>🛡 Disabled — anti-cheat detected</div>
           <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
             This PC has anti-cheat software on it (<b>{list.blocked_anticheat.join(', ')}</b>), so GridLock has locked this page.
             Rearranging how devices interrupt the processor is exactly the sort of low-level change anti-cheat systems watch for —
-            <b style={{ color: 'var(--danger)' }}> doing it could get your game account permanently banned</b>.
+            <b style={{ color: 'var(--red)' }}> doing it could get your game account permanently banned</b>.
             Close the game and its anti-cheat, then hit refresh, and this page will unlock.
           </div>
         </div>
       ) : (
-        <div className="card mb8" style={{ borderColor: 'var(--danger)' }}>
-          <div className="card-title" style={{ color: 'var(--danger)' }}>🛡 Disabled — anti-cheat status could not be verified</div>
+        <div className="card mb8" style={{ borderColor: 'var(--red)' }}>
+          <div className="card-title" style={{ color: 'var(--red)' }}>🛡 Disabled — anti-cheat status could not be verified</div>
           <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
             GridLock could not finish checking this PC for anti-cheat software. When it cannot be sure, it assumes the worst and
             keeps this page locked rather than risk getting you banned. Try restarting GridLock as administrator and hitting
@@ -177,7 +177,7 @@ export function MsiMode() {
                   </div>
                   <div className="sec-desc" style={{ fontFamily: 'var(--mono)', fontSize: 10.5, wordBreak: 'break-all' }}>{d.instance}</div>
                   {isBoot && (
-                    <div className="sec-desc" style={{ color: 'var(--danger)', marginTop: 4 }}>
+                    <div className="sec-desc" style={{ color: 'var(--red)', marginTop: 4 }}>
                       GridLock won’t change the interrupt policy of the disk Windows boots from — a bad value could prevent boot and the
                       watchdog can’t recover it.
                     </div>

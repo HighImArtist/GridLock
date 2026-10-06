@@ -14,7 +14,8 @@ import { isElevated, tweakNeedsAdmin } from '../ui/elevation';
 import type { RegTweak, RegWrite, TweakState } from '../ui/tweakrows';
 
 export interface TweakRowsHandle {
-  applyAll: (dir: 'on' | 'off') => Promise<void>;
+  /** Apply every row in order; resolves with how many writes stuck vs failed. */
+  applyAll: (dir: 'on' | 'off') => Promise<{ ok: number; failed: number }>;
 }
 
 async function readState(s: RegTweak): Promise<TweakState> {
@@ -116,7 +117,9 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
 
     useImperativeHandle(ref, () => ({
       applyAll: async (dir) => {
-        for (const s of tweaks) await applyOne(s, dir);
+        let ok = 0; let failed = 0;
+        for (const s of tweaks) { if (await applyOne(s, dir)) ok++; else failed++; }
+        return { ok, failed };
       },
     }), [tweaks]);
 

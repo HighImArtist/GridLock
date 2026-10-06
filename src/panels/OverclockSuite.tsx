@@ -10,10 +10,15 @@ import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { ProofRun } from '../components/ProofRun';
+import { LoadFailed } from '../components/LoadFailed';
 import type { GpuTelemetry, OcProfilesResult, OcApplyResult, FanInfo } from '../types';
 
 const ACTIVE_KEY = 'gridlock-oc-active-profile';
 const PRECISION_KEY = 'gridlock-oc-precision';
+
+// localStorage can throw (quota, disabled storage); the markers are best-effort.
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* best-effort */ } };
+const lsRemove = (k: string) => { try { localStorage.removeItem(k); } catch { /* best-effort */ } };
 
 interface ThrottleStatus {
   ok: boolean;
@@ -34,9 +39,9 @@ export function OverclockSuite() {
   const [bootId, setBootId] = useState('');
   const [telemetry, setTelemetry] = useState<GpuTelemetry | null>(null);
   const [throttle, setThrottle] = useState<ThrottleStatus | null>(null);
-  const { data: profiles, refresh: refreshProfiles } = useSwr<OcProfilesResult>('oc_profiles');
+  const { data: profiles, refresh: refreshProfiles, loading: profilesLoading, error: profilesError } = useSwr<OcProfilesResult>('oc_profiles');
   const { data: cpu, refresh: refreshCpu } = useSwr<{ ok: boolean; cpu_name?: string; boost_mode?: number; max_state?: number }>('cpu_tune_get');
-  const { data: fan, refresh: refreshFan } = useSwr<FanInfo>('fan_info');
+  const { data: fan, refresh: refreshFan, loading: fanLoading, error: fanError } = useSwr<FanInfo>('fan_info');
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [precisionBadge, setPrecisionBadge] = useState<string | null>(null);
@@ -44,7 +49,9 @@ export function OverclockSuite() {
   // Precision sliders
   const [core, setCore] = useState(0);
   const [mem, setMem] = useState(0);
-  const [pwr, setPwr] = useState(0);
+  // null until the scanned envelope reports a power range — never send (or
+  // show) a 0 W power limit for an unknown envelope.
+  const [pwr, setPwr] = useState<number | null>(null);
   const pwrInit = useRef(false);
 
   // CPU plan
@@ -74,14 +81,14 @@ export function OverclockSuite() {
     } catch { /* ignore */ }
     try {
       const raw = localStorage.getItem(PRECISION_KEY);
-      if (raw) { const { summary, boot } = JSON.parse(raw); if (boot === bootId) setPrecisionBadge(summary); else localStorage.removeItem(PRECISION_KEY); }
+      if (raw) { const { summary, boot } = JSON.parse(raw); if (boot === bootId) setPrecisionBadge(summary); else lsRemove(PRECISION_KEY); }
     } catch { /* ignore */ }
   }, [bootId]);
 
   const setActiveProfile = (id: string | null) => {
     setActiveId(id);
-    if (id === null || !bootId) localStorage.removeItem(ACTIVE_KEY);
-    else localStorage.setItem(ACTIVE_KEY, JSON.stringify({ id, boot: bootId }));
+    if (id === null || !bootId) lsRemove(ACTIVE_KEY);
+    else lsSet(ACTIVE_KEY, JSON.stringify({ id, boot: bootId }));
   };
 
   // Telemetry poll every 2s.
@@ -153,19 +160,22 @@ export function OverclockSuite() {
       () => void applyLimits(p.id, p.name, p.core_offset, p.mem_offset, p.power_limit),
     );
 
-  const precisionConfirm = () =>
+  const envelopeKnown = !!profiles?.ok && env.pwrMax > 0 && pwr !== null;
+  const precisionConfirm = () => {
+    if (!envelopeKnown || pwr === null) { showNotif('GPU envelope not scanned yet — wait for the hardware scan', '⚠'); return; }
     showConfirm(
       'Apply precision settings?',
       `Core ${core >= 0 ? '+' : ''}${core} MHz · Memory ${mem >= 0 ? '+' : ''}${mem} MHz · ${pwr} W. Values stay inside the hardware-scanned safe envelope and reset to stock on reboot.`,
-      () => void precisionApply(),
+      () => void precisionApply(pwr),
     );
+  };
 
-  async function precisionApply() {
-    const res = await invoke<OcApplyResult & { core?: number; mem?: number; power?: number }>('precision_apply', { coreOffset: core, memOffset: mem, powerLimit: pwr });
+  async function precisionApply(powerLimit: number) {
+    const res = await invoke<OcApplyResult & { core?: number; mem?: number; power?: number }>('precision_apply', { coreOffset: core, memOffset: mem, powerLimit });
     if (res?.ok) {
       const summary = `ACTIVE · core ${res.core! >= 0 ? '+' : ''}${res.core} / mem ${res.mem! >= 0 ? '+' : ''}${res.mem} / ${res.power}W`;
       setPrecisionBadge(summary);
-      if (bootId) localStorage.setItem(PRECISION_KEY, JSON.stringify({ summary, boot: bootId }));
+      if (bootId) lsSet(PRECISION_KEY, JSON.stringify({ summary, boot: bootId }));
       setActiveProfile(null);
       refreshProfiles();
       const note = `Precision OC: ${res.applied?.join(', ') ?? 'applied'}${res.clamped ? ' — request was clamped to the envelope' : ''}`;
@@ -181,7 +191,7 @@ export function OverclockSuite() {
     const res = await invoke<{ ok: boolean; applied?: string[]; error?: string }>('precision_reset');
     if (res?.ok) {
       setPrecisionBadge(null);
-      localStorage.removeItem(PRECISION_KEY);
+      lsRemove(PRECISION_KEY);
       setActiveProfile(null);
       refreshProfiles();
       showNotif(`GPU reset: ${res.applied?.join(', ') ?? 'defaults restored'}`, '✓');
@@ -283,7 +293,8 @@ export function OverclockSuite() {
       <div className="card mb8">
         <div className="card-title">Safe Envelope <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>HARDWARE-SCANNED</span></div>
         <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          {!profiles ? 'Scanning hardware…' : !profiles.ok ? (profiles.error ?? 'GPU scan failed.') : (
+          {!profiles && profilesError ? <LoadFailed what="the GPU envelope" onRetry={refreshProfiles} busy={profilesLoading} />
+            : !profiles ? 'Scanning hardware…' : !profiles.ok ? (profiles.error ?? 'GPU scan failed.') : (
             <>
               {profiles.gpu_name && <><b>{profiles.gpu_name}</b>{profiles.gpu_vram ? ` · ${Number(profiles.gpu_vram) || 0} GB VRAM` : ''}<br /></>}
               {profiles.power_limit_min != null && profiles.power_limit_max != null && <>Power limit range: <span style={{ fontFamily: 'var(--mono)' }}>{profiles.power_limit_min}–{profiles.power_limit_max} W</span><br /></>}
@@ -301,7 +312,8 @@ export function OverclockSuite() {
           backend. Worst case is reduced performance, never damage. Settings reset to stock on reboot unless re-applied.
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {!profiles?.ok ? <div style={{ color: 'var(--text3)' }}>{profiles?.error ?? 'Scanning hardware…'}</div>
+          {!profiles && profilesError ? <LoadFailed what="the safe profiles" onRetry={refreshProfiles} busy={profilesLoading} />
+            : !profiles?.ok ? <div style={{ color: 'var(--text3)' }}>{profiles?.error ?? 'Scanning hardware…'}</div>
             : (profiles.profiles ?? []).map((p) => (
               <div className="sec-item" style={{ alignItems: 'center' }} key={p.id}>
                 <div className="sec-text">
@@ -338,37 +350,37 @@ export function OverclockSuite() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 24px' }}>
           <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
-              <span>CORE CLOCK OFFSET</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text1)' }}>{core >= 0 ? '+' : ''}{core} MHz</span>
+              <span>CORE CLOCK OFFSET</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text)' }}>{core >= 0 ? '+' : ''}{core} MHz</span>
             </div>
-            <input type="range" min={coreMin} max={env.coreCap} step={5} value={core} onChange={(e) => setCore(Number(e.target.value))} style={{ width: '100%' }} />
+            <input type="range" aria-label="Core clock offset (MHz)" min={coreMin} max={env.coreCap} step={5} value={core} onChange={(e) => setCore(Number(e.target.value))} style={{ width: '100%' }} />
           </div>
           <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
-              <span>MEMORY CLOCK OFFSET</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text1)' }}>{mem >= 0 ? '+' : ''}{mem} MHz</span>
+              <span>MEMORY CLOCK OFFSET</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text)' }}>{mem >= 0 ? '+' : ''}{mem} MHz</span>
             </div>
-            <input type="range" min={memMin} max={env.memCap} step={10} value={mem} onChange={(e) => setMem(Number(e.target.value))} style={{ width: '100%' }} />
+            <input type="range" aria-label="Memory clock offset (MHz)" min={memMin} max={env.memCap} step={10} value={mem} onChange={(e) => setMem(Number(e.target.value))} style={{ width: '100%' }} />
           </div>
           <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', gridColumn: '1 / -1' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
-              <span>POWER LIMIT</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text1)' }}>{pwr} W</span>
+              <span>POWER LIMIT</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text)' }}>{pwr === null ? '—' : `${pwr} W`}</span>
             </div>
-            <input type="range" min={pwrSliderMin} max={pwrSliderMax} step={5} value={pwr} onChange={(e) => setPwr(Number(e.target.value))} style={{ width: '100%' }} />
+            <input type="range" aria-label="Power limit (W)" min={pwrSliderMin} max={pwrSliderMax} step={5} value={pwr ?? pwrSliderMax} disabled={pwr === null} onChange={(e) => setPwr(Number(e.target.value))} style={{ width: '100%' }} />
           </div>
         </div>
         <div className="btn-row" style={{ marginTop: 14 }}>
-          <button className="btn btn-primary" onClick={precisionConfirm}>Apply Precision Settings</button>
+          <button className="btn btn-primary" disabled={!envelopeKnown} title={envelopeKnown ? undefined : 'Available once the GPU envelope has been scanned'} onClick={precisionConfirm}>Apply Precision Settings</button>
           <button className="btn btn-ghost" onClick={() => void precisionReset()}>↩ Reset GPU to Defaults</button>
         </div>
 
         <div style={{ borderTop: '0.5px solid var(--border2)', margin: '16px 0 12px' }} />
-        <div style={{ fontSize: 12, color: 'var(--text1)', fontWeight: 600, marginBottom: 4 }}>CPU Performance <span style={{ color: 'var(--text3)', fontWeight: 400, fontSize: 11 }}>{cpu?.cpu_name ? `— ${cpu.cpu_name}` : ''}</span></div>
+        <div style={{ fontSize: 12, color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>CPU Performance <span style={{ color: 'var(--text3)', fontWeight: 400, fontSize: 11 }}>{cpu?.cpu_name ? `— ${cpu.cpu_name}` : ''}</span></div>
         <div style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.6, marginBottom: 10 }}>
           The software-safe slice of CPU tuning (Windows power plan): turbo-boost behaviour and max processor state. CPU
           multiplier/voltage need motherboard-level access — set those in BIOS; software vcore tools use kernel drivers that break
           anti-cheat compatibility.
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select value={boost} onChange={(e) => setBoost(Number(e.target.value))} style={inputStyle}>
+          <select aria-label="CPU boost mode" value={boost} onChange={(e) => setBoost(Number(e.target.value))} style={inputStyle}>
             <option value={0}>Boost: Disabled (cool & quiet)</option>
             <option value={1}>Boost: Enabled (default)</option>
             <option value={2}>Boost: Aggressive (max clocks)</option>
@@ -401,7 +413,7 @@ export function OverclockSuite() {
               Fan API active — <b>{fan.coolers}</b> cooler(s), currently <b>{fan.manual ? `manual ${fan.level}%` : 'automatic (driver curve)'}</b>.
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-              <input type="range" min={30} max={100} value={fanPct} onChange={(e) => setFanPct(Number(e.target.value))} style={{ flex: 1 }} />
+              <input type="range" aria-label="Fan speed (%)" min={30} max={100} value={fanPct} onChange={(e) => setFanPct(Number(e.target.value))} style={{ flex: 1 }} />
               <span style={{ fontFamily: 'var(--mono)', fontSize: 13, minWidth: 42, textAlign: 'right' }}>{fanPct}%</span>
             </div>
             <div className="btn-row">
@@ -413,7 +425,9 @@ export function OverclockSuite() {
             </div>
           </>
         ) : (
-          <div style={{ fontSize: 12, color: 'var(--text2)' }}>{fan?.error ?? 'Probing fan API…'}</div>
+          !fan && fanError
+            ? <LoadFailed what="fan control status" onRetry={refreshFan} busy={fanLoading} />
+            : <div style={{ fontSize: 12, color: 'var(--text2)' }}>{fan?.error ?? 'Probing fan API…'}</div>
         )}
       </div>
     </>

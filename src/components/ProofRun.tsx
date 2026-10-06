@@ -27,7 +27,11 @@ type Phase = 'idle' | 'baseline' | 'ready-after' | 'after';
 export function ProofRun({ lever, label }: { lever: string; label: string }) {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [proc, setProc] = useState('');
-  const [secs, setSecs] = useState(60);
+  // Raw text while typing (so "1" on the way to "120" isn't clamped to 5);
+  // clamped to 5–600 on blur and whenever a capture starts.
+  const [secsRaw, setSecsRaw] = useState('60');
+  const clampSecs = (raw: string) => Math.max(5, Math.min(600, Math.round(Number(raw)) || 60));
+  const secs = clampSecs(secsRaw);
   const [phase, setPhase] = useState<Phase>('idle');
   const [baseline, setBaseline] = useState<Run | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
@@ -43,6 +47,7 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
   }
 
   async function capture(kind: 'baseline' | 'after'): Promise<Run | null> {
+    setSecsRaw(String(secs)); // normalise the field to what is actually sent
     const res = await invoke<{ ok: boolean; run?: Run; error?: string }>('pm_capture', {
       durationSecs: secs, process: proc.trim() || null, label: kind,
     });
@@ -78,7 +83,8 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
   }
 
   async function del(id: string) {
-    await invoke('pm_report_delete', { id });
+    const res = await invoke<{ ok: boolean; error?: string }>('pm_report_delete', { id });
+    if (!res || res.ok === false) showNotif(res?.error || 'Could not delete the measurement', '✕');
     await refresh();
   }
 
@@ -105,8 +111,9 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
           </label>
           <label style={{ fontSize: 11, color: 'var(--text2)' }}>
             Seconds&nbsp;
-            <input type="number" min={5} max={600} value={secs} disabled={locked}
-              onChange={(e) => setSecs(Math.max(5, Math.min(600, Number(e.target.value) || 60)))} style={{ width: 64 }} />
+            <input type="number" inputMode="numeric" min={5} max={600} value={secsRaw} disabled={locked}
+              onChange={(e) => setSecsRaw(e.target.value)}
+              onBlur={() => setSecsRaw(String(clampSecs(secsRaw)))} style={{ width: 64 }} />
           </label>
         </div>
         <div className="btn-row" style={{ margin: 0 }}>
@@ -147,7 +154,7 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
                   <div className="sec-desc" style={{ fontSize: 11 }}>{r.summary}</div>
                 </div>
                 <div className="btn-row" style={{ margin: 0 }}>
-                  <button className="btn btn-ghost" style={{ fontSize: 11 }} title="Delete this measurement" onClick={() => void del(r.id)}>✕</button>
+                  <button className="btn btn-ghost" style={{ fontSize: 11 }} title="Delete this measurement" aria-label={`Delete measurement for ${r.process || 'all processes'}`} onClick={() => void del(r.id)}>✕</button>
                 </div>
               </div>
             );

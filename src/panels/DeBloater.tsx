@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react';
 import { invoke } from '../ipc';
 import { useSwr } from '../hooks/useSwr';
+import { LoadFailed } from '../components/LoadFailed';
 import { showNotif } from '../ui/notify';
 import { showConfirm } from '../ui/confirm';
 import { addAudit } from '../ui/audit';
@@ -53,7 +54,7 @@ function ManagerRow({ app, onRemoved }: { app: RemovableApp; onRemoved: () => vo
 }
 
 function AppManager() {
-  const { data, refresh } = useSwr<RemovableResult>('debloat_removable');
+  const { data, refresh, loading, error } = useSwr<RemovableResult>('debloat_removable');
   const [autoBusy, setAutoBusy] = useState(false);
   const apps = data?.apps ?? [];
   const installedCount = apps.filter((a) => a.installed).length;
@@ -96,7 +97,8 @@ function AppManager() {
         <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
           A hand-picked list of safe-to-remove Microsoft Store apps. Each removal is per-user and reinstallable from the Store.
         </div>
-        {!data ? <div style={{ fontSize: 12, color: 'var(--text3)' }}>Checking which apps are installed…</div>
+        {!data && error ? <LoadFailed what="the installed-apps list" onRetry={refresh} busy={loading} />
+          : !data ? <div style={{ fontSize: 12, color: 'var(--text3)' }} role="status">Checking which apps are installed…</div>
           : apps.length === 0 ? <div style={{ fontSize: 12, color: 'var(--text3)' }}>Catalog unavailable.</div>
           : apps.map((a) => <ManagerRow key={a.appx} app={a} onRemoved={refresh} />)}
       </div>
@@ -123,7 +125,7 @@ function InstallRow({ app }: { app: CatalogApp }) {
 }
 
 function AppInstaller() {
-  const { data } = useSwr<CatalogResult>('debloat_catalog');
+  const { data, refresh, loading, error } = useSwr<CatalogResult>('debloat_catalog');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const apps = data?.apps ?? [];
@@ -156,12 +158,14 @@ function AppInstaller() {
         sources only, no bundled extras. Some installs (e.g. Visual Studio) may still show their own UI.
       </div>
       <input
-        type="text" placeholder="🔍 Search apps…" value={query} onChange={(e) => setQuery(e.target.value)}
+        type="search" aria-label="Search apps" placeholder="🔍 Search apps…" value={query} onChange={(e) => setQuery(e.target.value)}
         style={{ width: '100%', boxSizing: 'border-box', background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '8px 12px', color: 'var(--text)', fontSize: 12, outline: 'none', marginBottom: 12 }}
       />
       <div style={{ maxHeight: '52vh', overflowY: 'auto', paddingRight: 4 }}>
-        {!data ? (
-          <div style={{ fontSize: 12, color: 'var(--text3)' }}>Loading catalog…</div>
+        {!data && error ? (
+          <LoadFailed what="the app catalog" onRetry={refresh} busy={loading} />
+        ) : !data ? (
+          <div style={{ fontSize: 12, color: 'var(--text3)' }} role="status">Loading catalog…</div>
         ) : searching ? (
           // Search mode: results only appear once you start typing.
           results.length === 0
@@ -173,14 +177,18 @@ function AppInstaller() {
             const isOpen = open.has(cat);
             return (
               <div key={cat} style={{ marginBottom: 4 }}>
-                <div
+                <button
+                  type="button"
+                  className="btn-reset"
+                  aria-expanded={isOpen}
+                  aria-controls={`cat-${cat.replace(/\W+/g, '-')}`}
                   onClick={() => toggle(cat)}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '10px 4px', borderBottom: '0.5px solid var(--border)' }}
+                  style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '10px 4px', borderBottom: '0.5px solid var(--border)' }}
                 >
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>{cat}</span>
-                  <span style={{ fontSize: 11, color: 'var(--text3)' }}>{list.length} · {isOpen ? '▾' : '▸'}</span>
-                </div>
-                {isOpen && <div style={{ paddingTop: 4 }}>{list.map((a) => <InstallRow key={a.id} app={a} />)}</div>}
+                  <span style={{ fontSize: 11, color: 'var(--text3)' }}>{list.length} · <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span></span>
+                </button>
+                {isOpen && <div id={`cat-${cat.replace(/\W+/g, '-')}`} style={{ paddingTop: 4 }}>{list.map((a) => <InstallRow key={a.id} app={a} />)}</div>}
               </div>
             );
           })

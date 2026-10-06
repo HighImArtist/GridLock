@@ -10,6 +10,7 @@ import { useAudit } from '../hooks/useAudit';
 import { showNotif } from '../ui/notify';
 import { showConfirm } from '../ui/confirm';
 import { addAudit } from '../ui/audit';
+import { createStore, useStore, defenderScanBusy } from '../ui/jobs';
 import type { FileScan, InterceptorState, UrlScan, PolicyGuardStatus, MbStatus, MbDetections } from '../types';
 
 const RISK = {
@@ -17,6 +18,10 @@ const RISK = {
   MEDIUM: { color: 'var(--orange)', badge: 'badge-warn' },
   HIGH: { color: 'var(--red)', badge: 'badge-danger' },
 } as const;
+
+// Headless quick-scan state outlives the panel (a scan runs for minutes), so
+// navigating away and back can't re-enable the button mid-scan.
+const glScanJob = createStore<{ running: boolean; color: string; text: string } | null>(null);
 
 function ScanResult({ r, avLine }: { r: FileScan; avLine?: { color: string; text: string } }) {
   if (!r.ok) return <div style={{ fontSize: 12, color: 'var(--red)' }}>Scan failed: {r.error ?? 'unknown error'}</div>;
@@ -30,7 +35,7 @@ function ScanResult({ r, avLine }: { r: FileScan; avLine?: { color: string; text
   return (
     <>
       <div className="flex-between">
-        <div style={{ fontSize: 13, color: 'var(--text1)', fontWeight: 600, wordBreak: 'break-all' }}>{name}</div>
+        <div style={{ fontSize: 13, color: 'var(--text)', fontWeight: 600, wordBreak: 'break-all' }}>{name}</div>
         <span className={`sec-badge ${v.badge}`}>RISK {label} · {r.risk ?? 0}</span>
       </div>
       <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6, wordBreak: 'break-all' }}>
@@ -71,7 +76,9 @@ export function ExeInterceptor() {
   const mbInstalled = mbState?.installed ?? false;
 
   // Headless Defender quick scan
-  const [glScan, setGlScan] = useState<{ running: boolean; color: string; text: string } | null>(null);
+  const glScan = useStore(glScanJob);
+  const setGlScan = glScanJob.set;
+  const defenderBusy = useStore(defenderScanBusy);
 
   // URL scanner
   const [url, setUrl] = useState('');
@@ -89,7 +96,11 @@ export function ExeInterceptor() {
     setIntBusy(true);
     const r = await invoke<InterceptorState>(running ? 'stop_interceptor' : 'start_interceptor');
     setIntBusy(false);
-    if (r && !r.ok && r.error) addAudit('INTERCEPTOR ERROR', r.error, 'warn');
+    if (!r || r.ok === false) {
+      const msg = r?.error || `Could not ${running ? 'disarm' : 'arm'} the interceptor (desktop app only)`;
+      showNotif(msg, '✕');
+      addAudit('INTERCEPTOR ERROR', msg, 'warn');
+    }
     refreshInt();
   };
 
@@ -153,10 +164,13 @@ export function ExeInterceptor() {
     );
 
   const glQuickScan = async () => {
-    if (glScan?.running) return;
+    const busy = defenderScanBusy.get();
+    if (busy) { showNotif(`${busy} is already running`, '⏳'); return; }
+    defenderScanBusy.set('Headless quick scan');
     setGlScan({ running: true, color: 'var(--text2)', text: 'Quick scan running headless on the Defender engine (typically 1–5 min)…' });
     addAudit('VIRUS SCAN', 'Headless quick scan started (Defender engine)', 'info');
     const r = await invoke<{ ok: boolean; threats?: string[]; clean?: boolean; msg?: string; error?: string }>('defender_scan', { full: false });
+    defenderScanBusy.set(null);
     if (!r?.ok) {
       setGlScan({ running: false, color: 'var(--orange)', text: r?.msg || r?.error || 'Scan failed.' });
       addAudit('VIRUS SCAN', r?.msg ?? 'quick scan failed', 'warn');
@@ -217,7 +231,7 @@ export function ExeInterceptor() {
             <span className={`sec-badge ${running ? 'badge-ok' : 'badge-neutral'}`}>{running ? 'ARMED' : 'OFF'}</span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-            Watches <span style={{ color: 'var(--text1)' }}>{dirs}</span> for new <b>.exe</b> / <b>.msi</b> files. Each catch is locked
+            Watches <span style={{ color: 'var(--text)' }}>{dirs}</span> for new <b>.exe</b> / <b>.msi</b> files. Each catch is locked
             against modification (deny-write handle) <i>while it is inspected</i>, its Authenticode signature is validated natively via <b>WinVerifyTrust</b>, then
             hashed and checked against VirusTotal. Verdicts stream to the Dashboard and the Security audit log instantly.
             <br /><span style={{ color: 'var(--text3)' }}>This is an <b>advisory inspector</b> — it flags risky downloads but does <b>not</b> stop them from running. To actually block
@@ -283,12 +297,15 @@ export function ExeInterceptor() {
           only be started from the Malwarebytes window itself.
         </div>
         <div className="btn-row" style={{ marginTop: 14 }}>
-          <button className="btn btn-primary" disabled={glScan?.running} onClick={() => void glQuickScan()}>{glScan?.running ? '🛡 Scanning…' : '🛡 Quick Virus Scan (headless)'}</button>
+          <button className="btn btn-primary" disabled={!!defenderBusy} onClick={() => void glQuickScan()}>{glScan?.running ? '🛡 Scanning…' : '🛡 Quick Virus Scan (headless)'}</button>
           <button className="btn btn-ghost" disabled={!mbInstalled} onClick={() => void mbLaunchScan()}>🅼 Open Malwarebytes</button>
           <button className="btn btn-ghost" disabled={!mbInstalled} onClick={() => refreshMbDet()}>🔄 Refresh MB Detections</button>
           <span style={{ fontSize: 12, color: 'var(--text3)', alignSelf: 'center' }}>{mbMsg}</span>
         </div>
-        {glScan && <div style={{ marginTop: 10, fontSize: 12, color: glScan.color }}>{glScan.text}</div>}
+        <div role="status" aria-live="polite">
+          {glScan && <div style={{ marginTop: 10, fontSize: 12, color: glScan.color }}>{glScan.text}</div>}
+          {!glScan?.running && defenderBusy && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text3)' }}>A Defender scan started from the Security Center is running — wait for it to finish.</div>}
+        </div>
         <div style={{ marginTop: 12 }}>
           {!mbInstalled ? (
             <div style={{ fontSize: 12, color: 'var(--text3)' }}>Malwarebytes not detected — install it from malwarebytes.com to add signature-based detection to GridLock's download inspection.</div>
@@ -320,7 +337,7 @@ export function ExeInterceptor() {
         <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>Checks a URL against VirusTotal using your saved API key — add one in Security Center to enable.</div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input
-            type="text" placeholder="https://example.com" value={url}
+            type="text" placeholder="https://example.com" aria-label="URL to check" value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void scanURL(); }}
             style={{ flex: 1, background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '8px 12px', color: 'var(--text)', fontFamily: 'var(--mono)', fontSize: 12, outline: 'none' }}
