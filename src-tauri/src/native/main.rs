@@ -2,8 +2,9 @@
 //!
 //! TRANSITIONAL: this bin builds ALONGSIDE the Tauri app (feature `native`) so
 //! panels are ported one at a time without ever breaking the shipping app. Every
-//! mutating system call goes through `backend.rs`, which is DRY-RUN today — the
-//! shell is provably safe to run. When all 16 panels are live here, the Tauri bin
+//! mutating system call goes through `backend.rs` — those calls are REAL (same
+//! regcore allowlist/deny-list gate as the Tauri app), and revert restores the
+//! captured originals. When all 16 panels are live here, the Tauri bin
 //! + WebView2 dependency get deleted and this becomes `gridlock.exe`.
 //!
 //! Build/run:  cargo run --features native --bin gridlock-native
@@ -157,7 +158,7 @@ impl eframe::App for GridLockApp {
             ui.add_space(3.0);
             match self.toasts.last() {
                 Some(t) => ui.label(egui::RichText::new(format!("{}  {}", t.icon, t.msg)).color(theme::TEXT2).small()),
-                None => ui.label(egui::RichText::new("Ready · native shell (backend in dry-run)").color(theme::TEXT3).small()),
+                None => ui.label(egui::RichText::new("Ready · native shell (preview — changes are real)").color(theme::TEXT3).small()),
             };
             ui.add_space(3.0);
         });

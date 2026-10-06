@@ -140,15 +140,6 @@ fn watchdog_status() -> serde_json::Value {
     watchdog::status_json()
 }
 
-/// The app launched successfully this boot — commit any pending reboot-revert
-/// change. Boot-id guarded inside `confirm_healthy`, so calling it on every
-/// startup never disarms the guard before the risky reboot has happened.
-#[tauri::command]
-fn watchdog_confirm() -> serde_json::Value {
-    let committed = matches!(watchdog::confirm_healthy(), watchdog::Confirm::Committed);
-    serde_json::json!({ "ok": true, "committed": committed })
-}
-
 /// User explicitly accepts the pending change — cancel the auto-rollback guard
 /// without reverting (the restore-manifest entry still allows a manual undo).
 #[tauri::command]
@@ -226,75 +217,12 @@ fn apply_registry(
 // decimal strings to keep the existing frontend contract.
 #[tauri::command(async)]
 fn read_registry(key: String, name: String) -> serde_json::Value {
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{
-        ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
-    };
-    use windows::Win32::System::Registry::{
-        RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_QWORD, REG_VALUE_TYPE,
-        RRF_RT_ANY,
-    };
-
-    if !regcore::is_allowed(&key) {
-        return serde_json::json!({ "ok": false, "error": regcore::Denied::NotAllowed.message() });
-    }
-    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
-        (HKEY_CURRENT_USER, s)
-    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
-        (HKEY_LOCAL_MACHINE, s)
-    } else {
-        return serde_json::json!({ "ok": false, "error": "Unsupported registry root" });
-    };
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let sub_w = wide(sub);
-    let name_w = wide(&name);
-    // Start with a buffer that fits every DWORD/QWORD and typical strings; on
-    // ERROR_MORE_DATA the API reports the size it needs, so grow once and retry
-    // (a long REG_SZ used to come back as "not set").
-    let mut ty = REG_VALUE_TYPE(0);
-    let mut buf = vec![0u8; 2048];
-    let mut status = ERROR_MORE_DATA;
-    let mut size = 0u32;
-    for _ in 0..3 {
-        size = buf.len() as u32;
-        status = unsafe {
-            RegGetValueW(
-                root,
-                PCWSTR(sub_w.as_ptr()),
-                PCWSTR(name_w.as_ptr()),
-                RRF_RT_ANY,
-                Some(&mut ty),
-                Some(buf.as_mut_ptr() as *mut _),
-                Some(&mut size),
-            )
-        };
-        if status != ERROR_MORE_DATA {
-            break;
-        }
-        buf.resize(size as usize + 2, 0);
-    }
-    if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
+    match regcore::read_value(&key, &name) {
+        Ok(Some(value)) => serde_json::json!({ "ok": true, "exists": true, "value": value }),
         // Missing key/value is a normal "tweak not set" answer, not an error.
-        return serde_json::json!({ "ok": true, "exists": false, "value": "" });
+        Ok(None) => serde_json::json!({ "ok": true, "exists": false, "value": "" }),
+        Err(e) => serde_json::json!({ "ok": false, "exists": false, "value": "", "error": e }),
     }
-    if status != ERROR_SUCCESS {
-        return serde_json::json!({ "ok": false, "exists": false, "value": "",
-            "error": format!("Registry read failed (error {})", status.0) });
-    }
-    let value = match ty {
-        REG_DWORD if size >= 4 => u32::from_le_bytes(buf[..4].try_into().unwrap()).to_string(),
-        REG_QWORD if size >= 8 => u64::from_le_bytes(buf[..8].try_into().unwrap()).to_string(),
-        _ => {
-            // REG_SZ / REG_EXPAND_SZ: UTF-16, size includes the NUL terminator.
-            let units: Vec<u16> = buf[..size as usize]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&u| u != 0)
-                .collect();
-            String::from_utf16_lossy(&units)
-        }
-    };
-    serde_json::json!({ "ok": true, "exists": true, "value": value })
 }
 
 #[tauri::command]
@@ -1297,7 +1225,6 @@ fn main() {
             eula::eula_accept,
             eula::eula_decline,
             watchdog_status,
-            watchdog_confirm,
             watchdog_disarm,
             capability::host_capabilities,
             presentmon::pm_available,

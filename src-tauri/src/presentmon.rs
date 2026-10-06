@@ -284,6 +284,11 @@ fn locate() -> Option<PathBuf> {
     None
 }
 
+// Serialises read-modify-write of the runs/reports files: two captures (or a
+// capture and a report delete) finishing together would otherwise each write
+// back their own stale copy and drop the other's entry.
+static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn runs_path() -> PathBuf {
     restore::data_dir().join("presentmon_runs.json")
 }
@@ -431,6 +436,7 @@ fn capture_blocking(
         process: process.unwrap_or_default(),
         stats: stats.clone(),
     };
+    let _g = STORE_LOCK.lock().unwrap();
     let mut runs = read_runs();
     runs.runs.push(run.clone());
     let _ = write_runs(&runs);
@@ -475,6 +481,7 @@ pub fn pm_report_finalize(
         verdict,
         summary,
     };
+    let _g = STORE_LOCK.lock().unwrap();
     let mut reports = read_reports();
     reports.reports.push(report.clone());
     let _ = write_reports(&reports);
@@ -492,6 +499,7 @@ pub fn pm_list_reports() -> serde_json::Value {
 /// Drop one saved report by id.
 #[tauri::command(async)]
 pub fn pm_report_delete(id: String) -> serde_json::Value {
+    let _g = STORE_LOCK.lock().unwrap();
     let mut reports = read_reports();
     let before = reports.reports.len();
     reports.reports.retain(|r| r.id != id);

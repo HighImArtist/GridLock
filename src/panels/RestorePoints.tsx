@@ -22,6 +22,11 @@ interface RestoreTarget {
 }
 interface ManifestEntry { id: string; label: string; captured_at: number; target: RestoreTarget; reboot_to_revert: boolean }
 
+// `watchdog_status`: a reboot-to-revert change (MSI / IRQ affinity) waiting for
+// its first boot. gridlock-svc rolls it back if `threshold` boots in a row
+// never reach the desktop.
+interface WatchdogStatus { ok: boolean; armed: boolean; boot_count?: number; threshold?: number; reason?: string; armed_at?: number }
+
 interface RestorePoint { id: string; label: string; latest: number; count: number; reboot: boolean; targets: string[] }
 
 function ago(secs: number): string {
@@ -69,11 +74,30 @@ function group(entries: ManifestEntry[]): RestorePoint[] {
 export function RestorePoints() {
   const [points, setPoints] = useState<RestorePoint[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // id being restored, or '*' for all
+  const [warning, setWarning] = useState<string | null>(null);
+  const [wd, setWd] = useState<WatchdogStatus | null>(null);
 
   async function refresh() {
-    const res = await invoke<{ ok: boolean; entries?: ManifestEntry[]; error?: string }>('list_manifest');
-    if (res?.ok) setPoints(group(res.entries ?? []));
+    const [res, w] = await Promise.all([
+      invoke<{ ok: boolean; entries?: ManifestEntry[]; error?: string; warning?: string | null }>('list_manifest'),
+      invoke<WatchdogStatus>('watchdog_status'),
+    ]);
+    if (res?.ok) { setPoints(group(res.entries ?? [])); setWarning(res.warning ?? null); }
     else { setPoints([]); showNotif(res?.error || 'Could not read restore manifest', '✕'); }
+    setWd(w ?? null);
+  }
+
+  function keepPendingChange() {
+    showConfirm(
+      'Keep the pending change?',
+      'This turns off the automatic boot rollback for it. If a later boot fails, Windows will NOT undo it for you — you would need Safe Mode or this page to revert it.',
+      () => void (async () => {
+        const r = await invoke<{ ok: boolean }>('watchdog_disarm');
+        if (r?.ok) { showNotif('Change kept — boot rollback turned off', '✓'); addAudit('WATCHDOG', 'Pending boot rollback cancelled by user', 'info'); }
+        else showNotif('Could not update the boot watchdog', '✕');
+        await refresh();
+      })(),
+    );
   }
 
   useEffect(() => { void refresh(); }, []);
@@ -123,6 +147,24 @@ export function RestorePoints() {
         <div className="page-title">Restore Points</div>
         <div className="page-sub">Before GridLock changes anything, it writes down what the setting was. Undo any single change here, or put everything back at once.</div>
       </div>
+
+      {wd?.armed && (
+        <div className="card mb8" role="status">
+          <div className="card-title">Waiting for a reboot to confirm</div>
+          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
+            <b>{wd.reason || 'A boot-level change'}</b> takes effect on the next restart. If Windows fails to reach the desktop
+            {' '}{wd.threshold ?? 3} times in a row, GridLock's boot watchdog rolls it back automatically
+            {wd.boot_count ? ` (${wd.boot_count} failed boot${wd.boot_count > 1 ? 's' : ''} so far)` : ''}. A normal sign-in confirms it.
+          </div>
+          <div className="btn-row">
+            <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={keepPendingChange}>Keep change now</button>
+          </div>
+        </div>
+      )}
+
+      {warning && (
+        <div className="card mb8" role="status" style={{ fontSize: 12, color: 'var(--orange)' }}>⚠ {warning}</div>
+      )}
 
       <div className="card mb8">
         <div className="card-title">Saved Restore Points</div>

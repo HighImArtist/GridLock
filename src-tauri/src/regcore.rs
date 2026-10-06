@@ -112,13 +112,7 @@ pub fn gate(key: &str, name: &str) -> Result<(), String> {
 /// (32-bit, negatives as two's-complement). Does NOT gate — call `check()` first
 /// or use `apply`.
 pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(), String> {
-    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
-        (HKEY_CURRENT_USER, s)
-    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
-        (HKEY_LOCAL_MACHINE, s)
-    } else {
-        return Err("Unsupported registry root".into());
-    };
+    let (root, sub) = split_root(key)?;
     let (ty, bytes): (REG_VALUE_TYPE, Vec<u8>) = if kind == "string" {
         let units: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
         (REG_SZ, units.iter().flat_map(|u| u.to_le_bytes()).collect())
@@ -130,7 +124,6 @@ pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(),
         let d = if n < 0 { n as i32 as u32 } else { n as u32 };
         (REG_DWORD, d.to_le_bytes().to_vec())
     };
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let sub_w = wide(sub);
     let name_w = wide(name);
     unsafe {
@@ -149,6 +142,93 @@ pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// Read a value as the tweak UIs compare it: DWORD/QWORD as decimal text,
+/// strings as text. Ok(None) = the value (or key) doesn't exist; Err = it
+/// couldn't be read. Allowlist-gated like writes; grows its buffer when the
+/// value is bigger than the first guess.
+pub fn read_value(key: &str, name: &str) -> Result<Option<String>, String> {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND};
+    use windows::Win32::System::Registry::{RegGetValueW, REG_QWORD, RRF_RT_ANY};
+    if !is_allowed(key) {
+        return Err(Denied::NotAllowed.message().into());
+    }
+    let (root, sub) = split_root(key)?;
+    let sub_w = wide(sub);
+    let name_w = wide(name);
+    let mut ty = REG_VALUE_TYPE(0);
+    let mut buf = vec![0u8; 2048];
+    for _ in 0..3 {
+        let mut size = buf.len() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                PCWSTR(sub_w.as_ptr()),
+                PCWSTR(name_w.as_ptr()),
+                RRF_RT_ANY,
+                Some(&mut ty),
+                Some(buf.as_mut_ptr() as *mut _),
+                Some(&mut size),
+            )
+        };
+        if status == ERROR_MORE_DATA {
+            buf.resize(size as usize + 2, 0);
+            continue;
+        }
+        if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
+            return Ok(None);
+        }
+        if status != ERROR_SUCCESS {
+            return Err(format!("Registry read failed (error {})", status.0));
+        }
+        let b = &buf[..size as usize];
+        return Ok(Some(match ty {
+            REG_DWORD if b.len() >= 4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]).to_string(),
+            REG_QWORD if b.len() >= 8 => u64::from_le_bytes(b[..8].try_into().unwrap()).to_string(),
+            // REG_SZ / REG_EXPAND_SZ: UTF-16, size includes the NUL terminator.
+            _ => {
+                let units: Vec<u16> = b
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .take_while(|&u| u != 0)
+                    .collect();
+                String::from_utf16_lossy(&units)
+            }
+        }));
+    }
+    Err("Registry read failed (value kept changing size)".into())
+}
+
+/// Delete a value (gated like a write). Absent already ⇒ success.
+#[allow(dead_code)] // native bin only
+pub fn delete_value(key: &str, name: &str) -> Result<(), String> {
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::RegDeleteKeyValueW;
+    check(key, name).map_err(|d| d.message().to_string())?;
+    let (root, sub) = split_root(key)?;
+    let sub_w = wide(sub);
+    let name_w = wide(name);
+    let st = unsafe { RegDeleteKeyValueW(root, PCWSTR(sub_w.as_ptr()), PCWSTR(name_w.as_ptr())) };
+    if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
+        Ok(())
+    } else {
+        Err(format!("Registry delete failed (error {})", st.0))
+    }
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn split_root(key: &str) -> Result<(HKEY, &str), String> {
+    if let Some(s) = key.strip_prefix("HKCU:\\") {
+        Ok((HKEY_CURRENT_USER, s))
+    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
+        Ok((HKEY_LOCAL_MACHINE, s))
+    } else {
+        Err("Unsupported registry root".into())
+    }
 }
 
 /// gate + write_value — the native app's single entry point for a registry tweak.
