@@ -217,23 +217,46 @@ pub fn get_processes() -> serde_json::Value {
         b["ram"]
             .as_f64()
             .unwrap_or(0.0)
-            .partial_cmp(&a["ram"].as_f64().unwrap_or(0.0))
-            .unwrap()
+            .total_cmp(&a["ram"].as_f64().unwrap_or(0.0))
     });
     grouped.truncate(50);
     serde_json::json!(grouped)
 }
 
+// Processes whose termination bugchecks Windows, logs the user out or takes
+// down GridLock's own safety net. GridLock may be elevated, so the kill button
+// must not be a one-click blue screen.
+const UNKILLABLE: &[&str] = &[
+    "system", "registry", "memory compression", "secure system",
+    "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe",
+    "lsass.exe", "lsaiso.exe", "gridlock-svc.exe",
+];
+
+// Async + spawn_blocking: the process-table refresh can take a while and sync
+// commands run on the UI thread.
 #[tauri::command]
-pub fn kill_process(pid: u32) -> serde_json::Value {
-    let mut sys = SYS.lock().unwrap();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    if let Some(proc) = sys.process(sysinfo::Pid::from_u32(pid)) {
-        let ok = proc.kill();
-        serde_json::json!({ "ok": ok })
-    } else {
-        serde_json::json!({ "ok": false, "error": "Process not found" })
+pub async fn kill_process(pid: u32) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(move || kill_process_sync(pid))
+        .await
+        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+fn kill_process_sync(pid: u32) -> serde_json::Value {
+    if pid <= 4 || pid == std::process::id() {
+        return serde_json::json!({ "ok": false, "error": "That process can't be ended from GridLock." });
     }
+    let mut sys = SYS.lock().unwrap();
+    let target = sysinfo::Pid::from_u32(pid);
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[target]), true);
+    let Some(proc) = sys.process(target) else {
+        return serde_json::json!({ "ok": false, "error": "Process not found" });
+    };
+    let name = proc.name().to_string_lossy().to_ascii_lowercase();
+    if UNKILLABLE.contains(&name.as_str()) {
+        return serde_json::json!({ "ok": false,
+            "error": format!("{name} is a critical Windows process — ending it would crash or sign out the system.") });
+    }
+    serde_json::json!({ "ok": proc.kill() })
 }
 
 // Push pipeline: stream system metrics to the UI on a background thread so the

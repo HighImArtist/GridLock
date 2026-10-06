@@ -37,8 +37,10 @@ use windows::Win32::System::Registry::{
 
 // ── Persistence location ─────────────────────────────────────
 static MANIFEST_PATH: Lazy<PathBuf> = Lazy::new(|| {
-    // An explicit override lets the gridlock-svc point at the exact same file and
-    // lets tests use a throwaway path; otherwise the canonical machine-wide store.
+    // Tests use a throwaway path. TEST BUILDS ONLY: the release app runs elevated
+    // with the user's environment (settable via HKCU\Environment), and restoring
+    // from a manifest the user chose would be an arbitrary elevated write.
+    #[cfg(test)]
     if let Ok(p) = std::env::var("GRIDLOCK_MANIFEST_PATH") {
         if !p.is_empty() {
             let pb = PathBuf::from(p);
@@ -48,8 +50,8 @@ static MANIFEST_PATH: Lazy<PathBuf> = Lazy::new(|| {
             return pb;
         }
     }
-    let base = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_string());
-    let dir = PathBuf::from(base).join("GridLock");
+    // Not %ProgramData% — see watchdog::program_data.
+    let dir = crate::watchdog::program_data().join("GridLock");
     // Best-effort; a write failure later surfaces honestly to the caller.
     let _ = std::fs::create_dir_all(&dir);
     dir.join("restore_manifest.json")
@@ -475,6 +477,14 @@ fn encode(v: &RegValue) -> (REG_VALUE_TYPE, Vec<u8>) {
 /// None (the value did not exist before the tweak). Mirrors apply_registry's
 /// create-or-open + set so it shares the exact native write semantics.
 pub(crate) fn reg_apply(key: &str, name: &str, val: Option<&RegValue>) -> Result<(), String> {
+    // Same boundary as apply_registry: the manifest is on disk, so a restore must
+    // never be a way to write a key the app itself would refuse.
+    if !crate::regcore::is_allowed(key) {
+        return Err(format!("refused: {key} is outside GridLock's registry allowlist"));
+    }
+    if crate::watchdog::is_protected_reg_write(key, name) {
+        return Err(format!("refused: {key}\\{name} is a protected key"));
+    }
     let (root, sub) = split_root(key).ok_or("Unsupported registry root")?;
     let sub_w = wide(sub);
     let name_w = wide(name);

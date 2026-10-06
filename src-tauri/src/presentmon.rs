@@ -256,6 +256,9 @@ fn parse_csv(content: &str) -> (Vec<f64>, Vec<f64>) {
 // Bundled next to the GridLock exe (Tauri `resources`), or overridable, or on
 // PATH as a last resort. Absolute path only — never trust a bare name.
 fn locate() -> Option<PathBuf> {
+    // Dev builds only: the release app may be elevated, and an env-chosen exe
+    // (settable by any same-user process) would run as admin on Capture.
+    #[cfg(debug_assertions)]
     if let Ok(p) = std::env::var("GRIDLOCK_PRESENTMON") {
         let pb = PathBuf::from(p);
         if pb.is_file() {

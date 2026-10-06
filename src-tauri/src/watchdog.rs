@@ -121,10 +121,25 @@ pub enum Confirm {
 }
 
 // ── Persistence location ─────────────────────────────────────
+/// `<Windows drive>:\ProgramData`, derived from the system Windows directory —
+/// NOT from `%ProgramData%`. The app runs with the user's environment (which a
+/// standard user can redirect via HKCU\Environment) and the service trusts what
+/// it finds here, so the location must not be user-steerable.
+pub fn program_data() -> PathBuf {
+    use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+    let mut buf = [0u16; 260];
+    let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    let win = if n > 0 && n < buf.len() { String::from_utf16_lossy(&buf[..n]) } else { String::new() };
+    let drive = match win.as_bytes() {
+        [d, b':', ..] if d.is_ascii_alphabetic() => format!("{}:", *d as char),
+        _ => "C:".to_string(),
+    };
+    PathBuf::from(format!("{drive}\\ProgramData"))
+}
+
 fn data_dir() -> PathBuf {
     // Self-contained (does not call restore::data_dir) so the service stays lean.
-    let base = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_string());
-    let dir = PathBuf::from(base).join("GridLock");
+    let dir = program_data().join("GridLock");
     let _ = std::fs::create_dir_all(&dir);
     // SECURITY (S6): this directory holds the pending-revert marker the LocalSystem
     // watchdog REPLAYS as registry writes at boot. Left at ProgramData's default
@@ -141,10 +156,16 @@ pub fn harden_data_dir() {
     let _ = data_dir();
 }
 
-// Strip inherited ACEs and grant Full only to SYSTEM (S-1-5-18) and the local
-// Administrators group (S-1-5-32-544) — well-known SIDs to dodge localized names.
-// (OI)(CI) so new state files inherit the lockdown. Runs once; best-effort via the
-// absolute-path icacls (the app is elevated, the service is SYSTEM — both succeed).
+// Take ownership for Administrators, then strip inherited ACEs and grant Full only
+// to SYSTEM (S-1-5-18) and the local Administrators group (S-1-5-32-544) —
+// well-known SIDs to dodge localized names. Ownership matters: ProgramData lets
+// any user create a subfolder, and an owner keeps WRITE_DAC — a user who
+// pre-created GridLock\ could simply re-grant themselves access after the DACL
+// reset. `/setowner` is applied to the directory only (not /T), so a file a user
+// planted earlier keeps its untrusted owner and `marker_owner_trusted` refuses
+// it. (OI)(CI) so new state files inherit the lockdown. Runs once per process;
+// best-effort via the absolute-path icacls (needs admin/SYSTEM — a non-elevated
+// app's attempt fails harmlessly and the next elevated run or the service fixes it).
 fn harden_data_dir_acls(dir: &Path) {
     use std::os::windows::process::CommandExt;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -154,7 +175,12 @@ fn harden_data_dir_acls(dir: &Path) {
     }
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
     let icacls = format!("{root}\\System32\\icacls.exe");
-    let _ = std::process::Command::new(icacls)
+    let _ = std::process::Command::new(&icacls)
+        .arg(dir)
+        .args(["/setowner", "*S-1-5-32-544", "/C", "/Q"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status();
+    let _ = std::process::Command::new(&icacls)
         .arg(dir)
         .args([
             "/inheritance:r",
@@ -167,6 +193,46 @@ fn harden_data_dir_acls(dir: &Path) {
         ])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .status();
+}
+
+/// True when `path` is owned by LocalSystem or BUILTIN\Administrators — i.e. it
+/// was written by the elevated app (an elevated admin token's default owner is
+/// the Administrators group) or by the service. A marker owned by anyone else was
+/// planted while the directory was still writable and must never be replayed.
+fn marker_owner_trusted(path: &Path) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+    use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+    use windows::Win32::Security::{
+        IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid,
+        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    };
+    let w = wide(&path.to_string_lossy());
+    let mut owner = PSID::default();
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            PCWSTR(w.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            &mut sd,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return false;
+    }
+    let trusted = unsafe {
+        IsWellKnownSid(owner, WinLocalSystemSid).as_bool()
+            || IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool()
+    };
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
+    }
+    trusted
 }
 
 /// The marker file. The app and the service both derive this one hard path; there
@@ -233,6 +299,10 @@ fn arm_at(
     p.boot_count = 0;
     p.armed_at = now_secs();
     p.armed_boot_id = boot;
+    // First-write-wins per value: the marker must hold each value's state from
+    // BEFORE the first lever change. A re-apply's ops were captured from the
+    // already-changed value, so replaying them would "restore" the bad state.
+    ops.retain(|op| !p.ops.iter().any(|old| same_target(old, op)));
     p.ops.append(&mut ops);
     p.manifest_ids.append(&mut ids);
     write_at(path, &p)
@@ -277,6 +347,18 @@ fn boot_tick_at(path: &Path, current_boot: u64) -> Tick {
     }
 }
 
+fn op_target(op: &RegOp) -> (String, String) {
+    match op {
+        RegOp::Set { key, name, .. } | RegOp::Delete { key, name } => {
+            (normalize_reg_key(key), name.trim().to_ascii_lowercase())
+        }
+    }
+}
+
+fn same_target(a: &RegOp, b: &RegOp) -> bool {
+    op_target(a) == op_target(b)
+}
+
 /// Replay every undo op best-effort. Returns (ops applied, per-op errors).
 fn replay(ops: &[RegOp]) -> (u32, Vec<String>) {
     let mut ok = 0u32;
@@ -305,9 +387,17 @@ pub fn confirm_healthy() -> Confirm {
     confirm_at(&marker_path(), boot_id())
 }
 
-/// One boot's evaluation — called by gridlock-svc at startup.
+/// One boot's evaluation — called by gridlock-svc at startup. A marker whose
+/// owner isn't SYSTEM/Administrators is discarded unread (see
+/// `marker_owner_trusted`): replaying it would run attacker-chosen registry
+/// writes as SYSTEM.
 pub fn boot_tick() -> Tick {
-    boot_tick_at(&marker_path(), boot_id())
+    let path = marker_path();
+    if path.exists() && !marker_owner_trusted(&path) {
+        clear_at(&path);
+        return Tick::Idle;
+    }
+    boot_tick_at(&path, boot_id())
 }
 
 /// Cancel a pending revert without rolling back (user explicitly accepted the
@@ -453,10 +543,25 @@ pub fn is_protected_reg_write(key: &str, name: &str) -> bool {
 /// Apply one undo op natively. Create-or-open the key (so a value that needs
 /// re-creating works) then set or delete. Deleting an already-absent value is a
 /// success — the end state matches the intent.
+/// The only registry subtree a marker may touch: a device's Interrupt Management
+/// values under `Enum\` (the reboot-to-revert levers). Replay runs as SYSTEM, so
+/// anything broader — even outside the deny-list (COM InprocServer32,
+/// BootExecute, KnownDLLs…) — would turn a forged marker into code execution.
+fn is_replayable_key(key: &str) -> bool {
+    let k = normalize_reg_key(key);
+    let device_irq = k.starts_with("hklm:\\system\\currentcontrolset\\enum\\")
+        && k.contains("\\device parameters\\interrupt management\\");
+    // Tests exercise replay against a scratch HKCU key (no admin needed).
+    device_irq || (cfg!(test) && k.starts_with("hkcu:\\software\\gridlock\\__wd"))
+}
+
 pub fn apply_regop(op: &RegOp) -> Result<(), String> {
     let (key, name) = match op {
         RegOp::Set { key, name, .. } | RegOp::Delete { key, name } => (key, name),
     };
+    if !is_replayable_key(key) {
+        return Err(format!("refused registry key outside the watchdog's scope: {key}\\{name}"));
+    }
     // S3: even a marker replayed as SYSTEM may never touch a security boundary —
     // belt-and-suspenders behind the data-dir ACL should a marker ever be forged.
     if is_protected_reg_write(key, name) {
@@ -660,6 +765,29 @@ mod tests {
             "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile", "SystemResponsiveness"));
         assert!(!is_protected_reg_write(
             "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications\\Runtime", "Disabled"));
+    }
+
+    // Replay is confined to device Interrupt Management values.
+    #[test]
+    fn apply_regop_refuses_keys_outside_scope() {
+        let op = |key: &str| RegOp::Delete { key: key.into(), name: "x".into() };
+        assert!(apply_regop(&op("HKLM:\\SOFTWARE\\Classes\\CLSID\\{0}\\InprocServer32")).is_err());
+        assert!(apply_regop(&op("HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager")).is_err());
+        assert!(apply_regop(&op("HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\PCI\\X\\Device Parameters")).is_err());
+        assert!(is_replayable_key(
+            "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\PCI\\VEN_10DE\\4&1\\Device Parameters\\Interrupt Management\\Affinity Policy"));
+    }
+
+    // Re-arming the same value keeps the FIRST captured original.
+    #[test]
+    fn rearm_same_value_keeps_first_original() {
+        let p = tmp("firstwins");
+        arm_at(&p, vec![dword_op("HKCU:\\Software\\GridLock\\__wd__", "A", 1)], vec![], "1", 1000).unwrap();
+        arm_at(&p, vec![dword_op("hkcu:/software/gridlock//__wd__", "a", 2)], vec![], "2", 2000).unwrap();
+        let m = read_at(&p).unwrap();
+        assert_eq!(m.ops.len(), 1);
+        assert_eq!(m.ops[0], dword_op("HKCU:\\Software\\GridLock\\__wd__", "A", 1));
+        let _ = std::fs::remove_file(&p);
     }
 
     // The SYSTEM replay path itself must refuse a forged protected op.

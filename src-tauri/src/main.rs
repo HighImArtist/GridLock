@@ -63,10 +63,17 @@ fn relaunch_as_admin() -> serde_json::Value {
         Ok(p) => p.display().to_string(),
         Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
     };
-    let safe_exe = exe.replace('\'', "''");
     let pid = std::process::id();
+    // Two quoting levels: the exe path is a literal inside the inner -Command
+    // script, which is itself a literal in the outer -ArgumentList. ps_quote
+    // escapes every PowerShell quote variant at each level.
+    let inner = format!(
+        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath {}",
+        util::ps_quote(&exe)
+    );
     let cmd = format!(
-        "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command','Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath ''{safe_exe}'''"
+        "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command',{}",
+        util::ps_quote(&inner)
     );
     let (_, err, ok) = ps(&cmd);
     if ok {
@@ -1068,6 +1075,19 @@ fn harden_dll_search() {}
 fn main() {
     // First thing: harden the DLL search path before any runtime LoadLibrary runs.
     harden_dll_search();
+    // WebView2 honours WEBVIEW2_* environment variables — extra browser args
+    // (e.g. --remote-debugging-port), an alternate browser executable folder, a
+    // user-data folder. Any same-user process can set them (HKCU\Environment), and
+    // once GridLock relaunches elevated that would hand its privileged IPC to
+    // whoever drives the webview. Drop them all before any webview is created.
+    let webview_vars: Vec<std::ffi::OsString> = std::env::vars_os()
+        .map(|(k, _)| k)
+        .filter(|k| k.to_string_lossy().to_ascii_uppercase().starts_with("WEBVIEW2_"))
+        .collect();
+    for k in webview_vars {
+        // SAFETY: single-threaded at this point — no other thread reads the env yet.
+        unsafe { std::env::remove_var(k) };
+    }
     // SECURITY (S6): lock C:\ProgramData\GridLock to SYSTEM+Admins before any state
     // file lands there. The LocalSystem watchdog replays a marker from this dir as
     // registry writes at boot, so it must never be standard-user-writable.

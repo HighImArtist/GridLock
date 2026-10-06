@@ -75,8 +75,7 @@ fn wide(s: &str) -> Vec<u16> {
 /// this is the only diagnostic surface for a session-0 boot service.
 fn log_line(msg: &str) {
     use std::io::Write;
-    let base = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_string());
-    let dir = std::path::PathBuf::from(base).join("GridLock");
+    let dir = watchdog::program_data().join("GridLock");
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("watchdog.log")) {
         let t = std::time::SystemTime::now()
