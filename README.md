@@ -27,16 +27,21 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 The script will:
 - Check/install the toolchain (git, Node.js LTS, Rust, pinned via `rust-toolchain.toml`) using winget.
-- Pull `main` and build the release MSI (`npm run tauri build` — Vite + Cargo `--locked`).
+- Refuse to build if your checkout has uncommitted changes or has diverged from `origin`,
+  then fast-forward `main` (or clone it into `%USERPROFILE%\GridLock`).
+- `npm ci`, then run [`build-msi.ps1`](build-msi.ps1) `-NoSign`: builds the `gridlock-svc`
+  boot-watchdog sidecar from source, then the app (Vite + Cargo `--locked`) and the MSI.
 - Print the **SHA-256** of your local build.
-- Install GridLock to `C:\Program Files\GridLock` (one UAC prompt).
+- Install GridLock to `C:\Program Files\GridLock` (one UAC prompt; an msiexec
+  "reboot required" result is reported, not treated as a failure).
 
 Notes:
 - First build takes several minutes (full Rust release compile).
 - MSVC Build Tools ("Desktop development with C++") are required by Rust on Windows —
   the script warns if they're missing.
-- Run GridLock **as Administrator** to use the WFP kill switch, Policy Guard (WDAC),
-  and the boot watchdog service.
+- GridLock starts **without** admin (per-user tweaks work as-is). For the WFP kill
+  switch, Policy Guard (WDAC), HKLM tweaks and the boot watchdog service, use its
+  one-click **Restart as Administrator**.
 - The VirusTotal scanner is **bring-your-own-key**: enter your key in
   **Security Center → VirusTotal** (stored in Windows Credential Manager, never in the
   binary). Without a key, file/URL scans show "unavailable" — everything else works.
@@ -51,8 +56,9 @@ Notes:
 | **System Monitor** | Real-time process tree, sparkline performance graphs |
 | **Security Center** | Defender/firewall status, hardening score, VirusTotal (BYOK) |
 | **EXE Interceptor** | Download-reputation notifier (Authenticode + VirusTotal) — *advisory* |
-| **VPN Manager** | WireGuard tunnel with a WFP kill switch + DNS-leak protection |
+| **VPN Manager** | WireGuard tunnel with a WFP kill switch (blocks all non-tunnel traffic, DNS included) |
 | **NVIDIA Optimizer** | Latency/image-quality DRS levers, GPU selector, driver info |
+| **AMD Optimizer** | Ryzen core-parking (power plan) + Radeon ULPS toggle, capability-gated |
 | **Overclock Suite** | Hardware-scanned, clamped GPU/CPU profiles + throttle status |
 | **System Tweaks / Registry Editor** | Performance, privacy, network, gaming tweaks (allowlisted) |
 | **FPS Boost** | One-click game-focused tweak bundles |
@@ -60,7 +66,7 @@ Notes:
 | **DeBloater** | Curated Appx removal + winget installer |
 | **Restore Points** | Inline undo for every applied tweak; restore-all |
 | **Troubleshooter** | Native Windows repair (sfc/dism/chkdsk/netsh…) + anti-cheat check |
-| **Display & Monitors** | Resolution, refresh, scaling |
+| **Display & Monitors** | Resolution/refresh mode, primary display, topology, HDR, gamma |
 | **Theme Builder** | Live accent recolor + desktop-customization guide |
 
 ---
@@ -81,8 +87,9 @@ construction*. The load-bearing guarantees:
 - **Fail-closed gating.** Anti-cheat and host-capability probes that error are treated
   as "blocked/unknown", never "safe" — risky levers stay off when in doubt.
 - **WFP kill switch (fail-safe).** Windows Filtering Platform dynamic-session filters
-  hard-block non-VPN traffic; BFE auto-removes them on app exit/crash, so the network
-  can never get stranded.
+  hard-block all traffic outside the WireGuard tunnel (only loopback, the VPN endpoint
+  and DHCP are permitted), so plain-text DNS can't leak around the tunnel either; BFE
+  auto-removes the filters on app exit/crash, so the network can never get stranded.
 - **No embedded secrets.** The VirusTotal key is per-user in Windows Credential
   Manager; nothing is baked into the binary.
 - **DLL-hijack hardening.** `SetDefaultDllDirectories` at startup, System32-only
@@ -91,14 +98,14 @@ construction*. The load-bearing guarantees:
   wildcards; an explicit Tauri capability set (no shell/fs/http over-grant).
 - **Validated input.** Every command parameter is allowlisted, character-filtered, or
   numerically clamped — no free-form path or string reaches a shell.
-- **Consent gate.** A version-stamped EULA must be accepted before the UI unlocks.
+- **Consent gate (currently disabled).** A version-stamped EULA gate exists
+  (`eula.rs` + `EulaGate.tsx`) but is deliberately switched off for now; the UI
+  does not require acceptance.
 
 > **EXE Interceptor scope:** it is an *advisory* download-reputation watcher
 > (`notify` + `WinVerifyTrust` + VirusTotal). It surfaces verdicts on new
 > downloads — it does **not** block process execution. True execution prevention is
 > the planned WDAC (App Control) path.
-
-Audit detail lives in [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md).
 
 ---
 
@@ -111,16 +118,19 @@ Audit detail lives in [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md).
 ```powershell
 git clone https://github.com/Con-ctrl-OS/GridLock.git
 cd GridLock
-npm install
-npm run tauri build      # MSI → src-tauri/target/release/bundle/msi/
-npm run dev              # dev mode (hot reload)
+powershell -ExecutionPolicy Bypass -File .\build-msi.ps1          # MSI → src-tauri/target/release/bundle/msi/
+powershell -ExecutionPolicy Bypass -File .\build-msi.ps1 -NoSign  # same, unsigned
+npm run tauri dev        # dev mode (Vite hot reload on http://localhost:1420)
 ```
 
-The boot-watchdog service binary is built separately (kept out of the default app build):
-
-```powershell
-cargo build --release --features svc --bin gridlock-svc --manifest-path src-tauri/Cargo.toml
-```
+`build-msi.ps1` runs `npm ci` if needed, builds the `gridlock-svc` boot-watchdog sidecar
+from source (Cargo `--locked`) and stages it as `src-tauri/binaries/gridlock-svc-<host-triple>.exe`
+(that folder is gitignored — a plain `npm run tauri build`/`tauri dev` on a fresh clone fails
+until the sidecar exists, so run `build-msi.ps1` once first), builds the app with
+`tauri build` (Cargo `--locked`), and bundles the MSI. Unless `-NoSign` is given it signs
+`GridLock.exe` and `gridlock-svc.exe` before bundling and the MSI afterwards via
+[`sign.ps1`](sign.ps1) (`GRIDLOCK_CERT_THUMBPRINT`, or a local self-signed cert — see the
+warning in that script).
 
 ---
 

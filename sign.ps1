@@ -1,21 +1,34 @@
 #requires -Version 5.1
 <#
-  sign.ps1 - sign the GridLock MSI with a code-signing certificate.
+  sign.ps1 - Authenticode-sign GridLock artifacts (MSI, GridLock.exe,
+  gridlock-svc.exe) with a code-signing certificate. build-msi.ps1 calls it for
+  both exes BEFORE bundling and for the MSI after.
+
+    .\sign.ps1                         # newest MSI in target\release\bundle\msi
+    .\sign.ps1 -Path a.exe, b.exe      # explicit files (alias: -MsiPath)
 
   Real cert later : set $env:GRIDLOCK_CERT_THUMBPRINT to your OV/EV cert's
                     SHA-1 thumbprint (the one-line swap) and re-run. Done.
   Self-signed now : with no thumbprint set, this creates (once) a local
-                    self-signed code-signing cert, trusts it on THIS machine
+                    self-signed code-signing cert, trusts it for THIS user
                     only, and signs with it. Valid for local installs;
                     SmartScreen still warns off-machine (expected, deferred).
 
-  Local-only by design - never uploads or publishes. Run AFTER `npm run tauri
-  build`; tauri.conf.json keeps certificateThumbprint=null so the unsigned MSI
-  is signed here as a post-build step (keeps thumbprints out of source).
+  SECURITY WARNING (self-signed mode): the cert is added to the CurrentUser
+  *Trusted Root* and *Trusted Publishers* stores, and its private key sits in
+  CurrentUser\My. Any process running as this user can use that key to sign
+  code that this user's Windows will then treat as trusted. Only use self-signed
+  mode on a dev machine you control; remove the cert (certmgr.msc -> search
+  "GridLock Self-Signed") when done. Prefer a real OV/EV cert via
+  GRIDLOCK_CERT_THUMBPRINT. Windows shows a confirmation dialog for the Root add.
+
+  Local-only by design - never uploads or publishes. tauri.conf.json keeps
+  certificateThumbprint=null so signing happens here (keeps thumbprints out of
+  source).
 #>
 [CmdletBinding()]
 param(
-  [string] $MsiPath,
+  [Alias('MsiPath')] [string[]] $Path,
   [string] $Thumbprint   = $env:GRIDLOCK_CERT_THUMBPRINT,
   [string] $TimestampUrl = 'http://timestamp.digicert.com',
   [string] $Subject      = 'GridLock Self-Signed (local trust only)'
@@ -56,6 +69,9 @@ function Get-OrCreateSelfSigned {
   if ($existing) { return $existing }
 
   Write-Host "Creating self-signed code-signing certificate: CN=$Subject"
+  Write-Warning ("Self-signed mode: adding CN=$Subject to CurrentUser Trusted Root + " +
+    "Trusted Publishers. Anything signed with its key will be trusted for this user. " +
+    "Dev machines only; set GRIDLOCK_CERT_THUMBPRINT to use a real certificate.")
   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$Subject" `
             -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
             -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(5)
@@ -69,7 +85,7 @@ function Get-OrCreateSelfSigned {
 }
 
 $signtool = Find-SignTool
-$msi      = Resolve-Msi -Path $MsiPath
+$targets  = if ($Path) { $Path | ForEach-Object { (Resolve-Path $_).Path } } else { @(Resolve-Msi) }
 
 if (-not $Thumbprint) {
   $cert = Get-OrCreateSelfSigned -Subject $Subject
@@ -79,12 +95,14 @@ if (-not $Thumbprint) {
   Write-Host "Using provided thumbprint: $Thumbprint"
 }
 
-$signArgs = @('sign','/fd','sha256','/sha1',$Thumbprint,'/td','sha256','/tr',$TimestampUrl,$msi)
-Write-Host "signtool $($signArgs -join ' ')"
-& $signtool @signArgs
-if ($LASTEXITCODE -ne 0) { throw "signtool sign failed ($LASTEXITCODE)." }
+foreach ($file in $targets) {
+  $signArgs = @('sign','/fd','sha256','/sha1',$Thumbprint,'/td','sha256','/tr',$TimestampUrl,$file)
+  Write-Host "signtool $($signArgs -join ' ')"
+  & $signtool @signArgs
+  if ($LASTEXITCODE -ne 0) { throw "signtool sign failed ($LASTEXITCODE): $file" }
 
-& $signtool verify /pa /v $msi
-if ($LASTEXITCODE -ne 0) { throw "signtool verify failed ($LASTEXITCODE)." }
+  & $signtool verify /pa /v $file
+  if ($LASTEXITCODE -ne 0) { throw "signtool verify failed ($LASTEXITCODE): $file" }
 
-Write-Host "Signed and verified: $msi"
+  Write-Host "Signed and verified: $file"
+}

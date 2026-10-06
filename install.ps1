@@ -74,26 +74,65 @@ if (-not (Get-Command 'link.exe' -ErrorAction SilentlyContinue)) {
 } else { Write-OK "MSVC linker found" }
 
 # ── Locate or clone the repo ─────────────────────────────────────────────────
+# Native commands (git/npm/msiexec) don't throw on failure in PS 5.1 even under
+# 'Stop', so every one is followed by an explicit $LASTEXITCODE check.
+function Assert-Exit([string]$what) {
+    if ($LASTEXITCODE -ne 0) { Write-Fail "$what failed (exit $LASTEXITCODE) — see output above"; exit 1 }
+}
+
+# Refuse to build a tree that isn't exactly a clean, up-to-date main: local edits
+# or a diverged branch would produce an MSI that doesn't match any commit.
+function Assert-CleanTree([string]$dir) {
+    $dirty = git -C $dir status --porcelain --untracked-files=no
+    Assert-Exit 'git status'
+    if ($dirty) {
+        Write-Fail "Uncommitted changes in $dir — refusing to build an MSI that matches no commit."
+        Write-Host  "      Commit/stash them (git stash) or build manually with .\build-msi.ps1." -ForegroundColor DarkGray
+        exit 1
+    }
+}
+
+function Update-Checkout([string]$dir) {
+    Assert-CleanTree $dir
+    git -C $dir pull --ff-only
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "git pull --ff-only failed in $dir — the branch has diverged from origin, or the network/credentials failed."
+        Write-Host  "      Resolve it manually (git status / git log origin/main..HEAD), then re-run." -ForegroundColor DarkGray
+        exit 1
+    }
+    $ahead = git -C $dir rev-list --count '@{u}..HEAD'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Current branch in $dir has no upstream — check out main (git checkout main), then re-run."
+        exit 1
+    }
+    if ([int]$ahead -gt 0) {
+        Write-Fail "Local branch is $ahead commit(s) ahead of its upstream — refusing to build unpublished commits."
+        exit 1
+    }
+}
+
 Write-Step 2 "Locating the GridLock source…"
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 if (Test-Path (Join-Path $scriptDir 'src-tauri\tauri.conf.json')) {
     $repoDir = $scriptDir
     Write-OK "Running inside a checkout: $repoDir"
     Write-Host "      Pulling latest main…" -ForegroundColor DarkGray
-    git -C $repoDir pull --ff-only
+    Update-Checkout $repoDir
 } else {
     $repoDir = Join-Path $env:USERPROFILE 'GridLock'
     if (Test-Path (Join-Path $repoDir 'src-tauri\tauri.conf.json')) {
         Write-OK "Existing checkout: $repoDir — pulling latest main…"
-        git -C $repoDir pull --ff-only
+        Update-Checkout $repoDir
     } else {
         Write-Warn "Cloning $REPO_URL (private — your git credentials must have access)…"
         git clone $REPO_URL $repoDir
+        Assert-Exit 'git clone'
         Write-OK "Cloned to $repoDir"
     }
 }
 Set-Location $repoDir
 $commit = git rev-parse --short HEAD
+Assert-Exit 'git rev-parse'
 Write-OK "Building commit $commit"
 
 # ── VirusTotal scanner (bring-your-own-key at RUNTIME) ───────────────────────
@@ -102,14 +141,16 @@ Write-OK "Building commit $commit"
 # disk or in the binary). Until then the file/URL scanner reports "unavailable".
 
 # ── Build ────────────────────────────────────────────────────────────────────
-Write-Step 3 "Installing npm dependencies…"
-npm install
-if ($LASTEXITCODE -ne 0) { Write-Fail "npm install failed"; exit 1 }
+Write-Step 3 "Installing npm dependencies (npm ci — exact package-lock versions)…"
+npm.cmd ci
+Assert-Exit 'npm ci'
 Write-OK "npm dependencies ready"
 
-Write-Step 4 "Building GridLock (Vite + Rust release — first build takes several minutes)…"
-npm run tauri build
-if ($LASTEXITCODE -ne 0) { Write-Fail "Build failed — see output above"; exit 1 }
+Write-Step 4 "Building GridLock via build-msi.ps1 (svc sidecar + Vite + Rust release, --locked — first build takes several minutes)…"
+# build-msi.ps1 builds the gridlock-svc sidecar from source first (a fresh clone
+# has none), then the app + MSI. -NoSign: a local collaborator build is unsigned.
+& (Join-Path $repoDir 'build-msi.ps1') -NoSign
+if (-not $?) { Write-Fail "Build failed — see output above"; exit 1 }
 
 $msi = Get-ChildItem 'src-tauri\target\release\bundle\msi\*.msi' |
        Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -122,14 +163,21 @@ Write-OK "SHA256 (your local build): $sha"
 Write-Step 5 "Installing GridLock (UAC prompt)…"
 Get-Process GridLock -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qb /norestart" -Verb RunAs -Wait -PassThru
-if ($p.ExitCode -ne 0) { Write-Fail "msiexec exited with code $($p.ExitCode)"; exit 1 }
-Write-OK "GridLock installed to C:\Program Files\GridLock"
+$rebootNeeded = $false
+switch ($p.ExitCode) {
+    0       { }
+    3010    { $rebootNeeded = $true }   # ERROR_SUCCESS_REBOOT_REQUIRED
+    1641    { $rebootNeeded = $true }   # ERROR_SUCCESS_REBOOT_INITIATED
+    default { Write-Fail "msiexec exited with code $($p.ExitCode)"; exit 1 }
+}
+Write-OK "GridLock installed to $env:ProgramFiles\GridLock"
+if ($rebootNeeded) { Write-Warn "Windows reports a reboot is required to finish the install (msiexec $($p.ExitCode))." }
 
 # ── Done ─────────────────────────────────────────────────────────────────────
 Write-Host ""
 Write-Host "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Cyan
 Write-OK "GridLock built from commit $commit and installed."
-Write-Host "  Run it from the Start Menu. For the WFP kill switch and" -ForegroundColor White
-Write-Host "  Policy Guard, launch GridLock as Administrator." -ForegroundColor White
+Write-Host "  Run it from the Start Menu. For the WFP kill switch, Policy Guard" -ForegroundColor White
+Write-Host "  and HKLM tweaks, use GridLock's 'Restart as Administrator'." -ForegroundColor White
 Write-Host "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Cyan
 Write-Host ""
