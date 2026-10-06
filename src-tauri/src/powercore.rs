@@ -83,12 +83,20 @@ fn duplicate_scheme(src: &str) -> Result<String, String> {
     }
 }
 
-// ── Value indices (always against the CURRENT active scheme, like
-//    powercfg's "scheme_current") ───────────────────────────────────────
+// ── Value indices ─────────────────────────────────────────────
+// `read_index` acts on the CURRENT active scheme (like powercfg's
+// "scheme_current"); `read_index_in`/`write_index_in` name the scheme explicitly. Restore uses
+// the explicit form: an original captured on High Performance must go back to
+// High Performance even if Balanced is active by the time it's restored.
 #[cfg(target_os = "windows")]
 pub fn read_index(sub: &str, setting: &str, ac: bool) -> Option<u32> {
+    read_index_in(&get_active_scheme()?, sub, setting, ac)
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_index_in(scheme: &str, sub: &str, setting: &str, ac: bool) -> Option<u32> {
     use windows::Win32::System::Power::{PowerReadACValueIndex, PowerReadDCValueIndex};
-    let scheme = active_guid()?;
+    let scheme = parse_guid(scheme)?;
     let sg = parse_guid(sub)?;
     let pg = parse_guid(setting)?;
     unsafe {
@@ -108,11 +116,11 @@ pub fn read_index(sub: &str, setting: &str, ac: bool) -> Option<u32> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn write_index(sub: &str, setting: &str, ac: bool, value: u32) -> Result<(), String> {
+pub fn write_index_in(scheme_s: &str, sub: &str, setting: &str, ac: bool, value: u32) -> Result<(), String> {
     use windows::Win32::System::Power::{
         PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteDCValueIndex,
     };
-    let scheme = active_guid().ok_or("no active power scheme")?;
+    let scheme = parse_guid(scheme_s).ok_or("invalid scheme GUID")?;
     let sg = parse_guid(sub).ok_or("invalid subgroup GUID")?;
     let pg = parse_guid(setting).ok_or("invalid setting GUID")?;
     unsafe {
@@ -128,8 +136,11 @@ pub fn write_index(sub: &str, setting: &str, ac: bool, value: u32) -> Result<(),
                 rc
             ));
         }
-        // A write only takes effect once the (still-active) scheme is re-applied.
-        let _ = PowerSetActiveScheme(None, Some(&scheme));
+        // A write to the active scheme only takes effect once it's re-applied;
+        // an inactive scheme picks the value up when it's next activated.
+        if active_guid() == Some(scheme) {
+            let _ = PowerSetActiveScheme(None, Some(&scheme));
+        }
     }
     Ok(())
 }

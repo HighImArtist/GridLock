@@ -11,7 +11,15 @@
 use crate::util::{nvidia_smi, nvidia_smi_exe, ps};
 use serde_json::Value;
 
+/// Clamp a power-limit request into [floor, max]. A laptop GPU can report a max
+/// below our default 50 W floor (min "[N/A]"); `u32::clamp` panics when
+/// floor > max, and with panic=abort that kills the app — so the floor yields.
+pub(crate) fn clamp_power(v: u32, floor: u32, max: u32) -> u32 {
+    v.clamp(floor.min(max), max)
+}
+
 fn clamp_safe(v: i32, cap: i32) -> i32 {
+    let cap = cap.max(0);
     v.clamp(-(cap / 2), cap)
 }
 
@@ -31,7 +39,7 @@ pub async fn precision_apply(core_offset: i32, mem_offset: i32, power_limit: u32
 
         let core = clamp_safe(core_offset, core_cap);
         let mem = clamp_safe(mem_offset, mem_cap);
-        let pwr = power_limit.clamp(pwr_floor, pwr_hw_max);
+        let pwr = clamp_power(power_limit, pwr_floor, pwr_hw_max);
 
         let nvsmi = nvidia_smi_exe();
         let mut applied: Vec<String> = Vec::new();
@@ -129,13 +137,23 @@ pub async fn cpu_tune_apply(boost_mode: u32, max_state: u32) -> Value {
         // Reversible: capture each setting's original AC+DC index before writing,
         // grouped under one restore point ("cpu_tune"). First-write-wins keeps the
         // true original if applied repeatedly.
+        let Some(scheme) = crate::power::get_active_scheme() else {
+            return serde_json::json!({ "ok": false, "error": "No active power scheme" });
+        };
         for (sub, setting) in [(SUB_PROCESSOR, PERFBOOSTMODE), (SUB_PROCESSOR, PROCTHROTTLEMAX)] {
-            let ac = crate::power::read_index(sub, setting, true).unwrap_or(0);
-            let dc = crate::power::read_index(sub, setting, false).unwrap_or(0);
+            // Refuse rather than record a guessed original we couldn't read.
+            let (Some(ac), Some(dc)) = (
+                crate::power::read_index_in(&scheme, sub, setting, true),
+                crate::power::read_index_in(&scheme, sub, setting, false),
+            ) else {
+                return serde_json::json!({ "ok": false,
+                    "error": "Couldn't read the current CPU power settings to back them up — nothing changed." });
+            };
             let _ = crate::restore::capture(
                 "cpu_tune",
                 "CPU Performance Tuning",
                 crate::restore::RestoreTarget::PowerValueIndex {
+                    scheme_guid: Some(scheme.clone()),
                     sub_guid: sub.into(),
                     setting_guid: setting.into(),
                     original_ac: ac,
@@ -147,9 +165,9 @@ pub async fn cpu_tune_apply(boost_mode: u32, max_state: u32) -> Value {
 
         // Boost mode applies to AC + DC; processor throttle max to AC (as before).
         let mut errors: Vec<String> = Vec::new();
-        if let Err(e) = crate::power::write_index(SUB_PROCESSOR, PERFBOOSTMODE, true, boost_mode) { errors.push(e); }
-        if let Err(e) = crate::power::write_index(SUB_PROCESSOR, PERFBOOSTMODE, false, boost_mode) { errors.push(e); }
-        if let Err(e) = crate::power::write_index(SUB_PROCESSOR, PROCTHROTTLEMAX, true, max_state) { errors.push(e); }
+        if let Err(e) = crate::power::write_index_in(&scheme, SUB_PROCESSOR, PERFBOOSTMODE, true, boost_mode) { errors.push(e); }
+        if let Err(e) = crate::power::write_index_in(&scheme, SUB_PROCESSOR, PERFBOOSTMODE, false, boost_mode) { errors.push(e); }
+        if let Err(e) = crate::power::write_index_in(&scheme, SUB_PROCESSOR, PROCTHROTTLEMAX, true, max_state) { errors.push(e); }
 
         let ok = errors.is_empty();
         serde_json::json!({

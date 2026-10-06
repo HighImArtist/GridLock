@@ -225,9 +225,19 @@ fn msimode_apply_sync(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value 
     // before any write — reused for BOTH the restore manifest (Restore Points UI)
     // and the boot-watchdog undo log armed below.
     let dev_label = if dev.desc.is_empty() { dev.instance.clone() } else { dev.desc.clone() };
-    let msi_orig = dword(restore::reg_read_raw(&msi_key, "MSISupported"));
-    let pol_orig = dword(restore::reg_read_raw(&aff_key, "DevicePolicy"));
-    let aso_orig = bytes(restore::reg_read_raw(&aff_key, "AssignmentSetOverride"));
+    // An unreadable original must never be recorded as "absent": the undo would
+    // then delete a value that existed. Refuse before touching anything.
+    let read = |k: &str, n: &str| restore::reg_read_original(k, n);
+    let (msi_orig, pol_orig, aso_orig) = match (
+        read(&msi_key, "MSISupported"),
+        read(&aff_key, "DevicePolicy"),
+        read(&aff_key, "AssignmentSetOverride"),
+    ) {
+        (Ok(m), Ok(p), Ok(a)) => (dword(m), dword(p), bytes(a)),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+            return json!({ "ok": false, "error": format!("Couldn't back up the current interrupt settings, so nothing was changed: {e}") })
+        }
+    };
     let _ = restore::capture(
         &format!("msi_{}", dev.instance),
         &format!("MSI/IRQ affinity — {dev_label}"),

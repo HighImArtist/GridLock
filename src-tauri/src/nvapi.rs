@@ -160,8 +160,13 @@ fn blank_setting() -> Box<NvdrsSetting> {
     s
 }
 
+/// NvAPI status for "this setting isn't in the profile" — i.e. driver default.
+const NVAPI_SETTING_NOT_FOUND: i32 = -160;
+
 /// Read the base-profile current value of every `id`, in one session.
 /// `None` for a setting that isn't present (i.e. left at the driver default).
+/// Any other failure is an error: callers capture these as restore originals,
+/// and "default" for an unreadable setting would make restore wipe it.
 pub fn drs_read_all(ids: &[u32]) -> Result<Vec<Option<u32>>, String> {
     let _g = NVLOCK.lock().unwrap();
     if !*INIT {
@@ -174,8 +179,14 @@ pub fn drs_read_all(ids: &[u32]) -> Result<Vec<Option<u32>>, String> {
         for &id in ids {
             let mut s = blank_setting();
             let st = get(session, profile, id, s.as_mut() as *mut _);
-            // Non-zero == NVAPI_SETTING_NOT_FOUND etc → setting is at default.
-            out.push(if st == 0 { Some(s.current_value.u32_value) } else { None });
+            match st {
+                0 => out.push(Some(s.current_value.u32_value)),
+                NVAPI_SETTING_NOT_FOUND => out.push(None),
+                other => {
+                    destroy(session);
+                    return Err(format!("DRS_GetSetting({id:#010x}) failed: status {other}"));
+                }
+            }
         }
         destroy(session);
         Ok(out)
@@ -224,9 +235,8 @@ fn drs_restore_id(setting_id: u32) -> String {
 /// `None` original ⇒ the setting was at the driver default ⇒ its restore is
 /// `drs_restore_default`.
 fn drs_set_tracked(id: &str, label: &str, setting_id: u32, value: u32) -> Result<(), String> {
-    let original = drs_read_all(&[setting_id])
-        .ok()
-        .and_then(|mut v| v.pop().flatten());
+    // Refuse rather than record an unreadable setting as "driver default".
+    let original = drs_read_all(&[setting_id])?.pop().flatten();
     let _ = crate::restore::capture(
         id,
         label,

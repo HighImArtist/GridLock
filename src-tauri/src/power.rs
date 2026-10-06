@@ -14,10 +14,12 @@ use serde_json::Value;
 // The powrprof primitives (scheme switch + AC/DC value indices) now live in the
 // tauri-free `powercore` core, shared with the native (egui) bin. Re-export them
 // so existing call sites keep their paths — `power::set_active_scheme`,
-// `power::read_index`, `power::write_index` (restore.rs revert arms, precision.rs
+// `power::read_index`, `power::write_index_in` (restore.rs revert arms, precision.rs
 // cpu_tune). `apply_oc_profile` below layers restore-manifest capture on top of
 // the core's pure `apply_profile` switch.
-pub use crate::powercore::{get_active_scheme, read_index, set_active_scheme, write_index};
+pub use crate::powercore::{
+    get_active_scheme, read_index, read_index_in, set_active_scheme, write_index_in,
+};
 
 // ── Timeout settings kept awake under the Performance profile ─────────
 const SUB_VIDEO: &str = "7516b95f-f776-4464-8c53-06167f40cc99";
@@ -84,12 +86,20 @@ fn apply_oc_profile_sync(profile: String) -> Value {
                         (SUB_DISK, DISKIDLE, 0),         // never
                         (SUB_SLEEP, STANDBYIDLE, 0),     // never
                     ] {
-                        let ac = read_index(sub, setting, true).unwrap_or(0);
-                        let dc = read_index(sub, setting, false).unwrap_or(0);
+                        // An unreadable original is never recorded as 0 — that
+                        // "restore" would set the timeout to "never". Skip it.
+                        let Some(scheme) = get_active_scheme() else { continue };
+                        let (Some(ac), Some(dc)) = (
+                            read_index_in(&scheme, sub, setting, true),
+                            read_index_in(&scheme, sub, setting, false),
+                        ) else {
+                            continue;
+                        };
                         let _ = crate::restore::capture(
                             ID,
                             LABEL,
                             crate::restore::RestoreTarget::PowerValueIndex {
+                                scheme_guid: Some(scheme.clone()),
                                 sub_guid: sub.into(),
                                 setting_guid: setting.into(),
                                 original_ac: ac,
@@ -97,7 +107,7 @@ fn apply_oc_profile_sync(profile: String) -> Value {
                             },
                             false,
                         );
-                        let _ = write_index(sub, setting, true, secs);
+                        let _ = write_index_in(&scheme, sub, setting, true, secs);
                     }
                 }
                 serde_json::json!({ "ok": true, "msg": format!("{name} power profile applied") })
@@ -143,12 +153,21 @@ pub fn set_core_parking(disable: bool) -> Value {
     }
     #[cfg(target_os = "windows")]
     {
-        let ac = read_index(SUB_PROCESSOR, CPMINCORES, true).unwrap_or(0);
-        let dc = read_index(SUB_PROCESSOR, CPMINCORES, false).unwrap_or(0);
+        let Some(scheme) = get_active_scheme() else {
+            return serde_json::json!({ "ok": false, "error": "No active power scheme" });
+        };
+        // Refuse rather than record a guessed original we couldn't read.
+        let (Some(ac), Some(dc)) = (
+            read_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, true),
+            read_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, false),
+        ) else {
+            return serde_json::json!({ "ok": false, "error": "Couldn't read the current core-parking setting to back it up — nothing changed." });
+        };
         let _ = crate::restore::capture(
             "amd_core_parking",
             "CPU core parking floor",
             crate::restore::RestoreTarget::PowerValueIndex {
+                scheme_guid: Some(scheme.clone()),
                 sub_guid: SUB_PROCESSOR.into(),
                 setting_guid: CPMINCORES.into(),
                 original_ac: ac,
@@ -157,10 +176,10 @@ pub fn set_core_parking(disable: bool) -> Value {
             false,
         );
         let v: u32 = if disable { 100 } else { 0 };
-        if let Err(e) = write_index(SUB_PROCESSOR, CPMINCORES, true, v) {
+        if let Err(e) = write_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, true, v) {
             return serde_json::json!({ "ok": false, "error": e });
         }
-        let _ = write_index(SUB_PROCESSOR, CPMINCORES, false, v); // DC best-effort (desktops have no battery rail)
+        let _ = write_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, false, v); // DC best-effort (desktops have no battery rail)
         serde_json::json!({ "ok": true, "min_unparked_pct": v })
     }
 }

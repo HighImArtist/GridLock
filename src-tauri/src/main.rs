@@ -184,7 +184,15 @@ fn apply_registry(
     // exist is recorded as None ⇒ its restore deletes the value. Only when the
     // caller supplies a tweak `id` — free-form registry-editor writes opt out.
     if let Some(tweak_id) = id.as_deref() {
-        let original = restore::reg_read_raw(&key, &name);
+        // An unreadable original must not be recorded as "absent" (restore would
+        // then delete a value that existed) — refuse instead.
+        let original = match restore::reg_read_original(&key, &name) {
+            Ok(v) => v,
+            Err(e) => {
+                return serde_json::json!({ "ok": false,
+                    "error": format!("Couldn't back up the current value, so nothing was changed: {e}") })
+            }
+        };
         let entry_label = label.clone().unwrap_or_else(|| name.clone());
         if let Err(e) = restore::capture(
             tweak_id,
@@ -1013,9 +1021,10 @@ fn apply_oc_limits_sync(core_offset: i32, mem_offset: i32, power_limit: u32) -> 
     let pwr_floor = if pwr_hw_min > 0 { pwr_hw_min } else { 50 };
 
     // Clamp: core/mem offsets stay within [−(cap/2), +cap]; power within HW range.
+    let (core_cap, mem_cap) = (core_cap.max(0), mem_cap.max(0));
     let core = core_offset.clamp(-(core_cap / 2), core_cap);
     let mem = mem_offset.clamp(-(mem_cap / 2), mem_cap);
-    let pwr = power_limit.clamp(pwr_floor, pwr_hw_max);
+    let pwr = precision::clamp_power(power_limit, pwr_floor, pwr_hw_max);
 
     let nvsmi = nvidia_smi_exe();
     let mut applied: Vec<String> = Vec::new();

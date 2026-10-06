@@ -31,7 +31,7 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
-    REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+    REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
     RRF_NOEXPAND, RRF_RT_ANY,
 };
 
@@ -96,6 +96,10 @@ pub enum RestoreTarget {
         original: Option<RegValue>,
     },
     PowerValueIndex {
+        /// The scheme the original was read from. None only in manifests from
+        /// older builds (restored against whichever scheme is active).
+        #[serde(default)]
+        scheme_guid: Option<String>,
         sub_guid: String,
         setting_guid: String,
         original_ac: u32,
@@ -145,9 +149,12 @@ fn target_identity(t: &RestoreTarget) -> String {
         RestoreTarget::Registry { key, name, .. } => {
             format!("reg|{}|{}", key.to_ascii_lowercase(), name.to_ascii_lowercase())
         }
-        RestoreTarget::PowerValueIndex { sub_guid, setting_guid, .. } => {
-            format!("pwr|{}|{}", sub_guid.to_ascii_lowercase(), setting_guid.to_ascii_lowercase())
-        }
+        RestoreTarget::PowerValueIndex { scheme_guid, sub_guid, setting_guid, .. } => format!(
+            "pwr|{}|{}|{}",
+            scheme_guid.as_deref().unwrap_or("active").to_ascii_lowercase(),
+            sub_guid.to_ascii_lowercase(),
+            setting_guid.to_ascii_lowercase()
+        ),
         RestoreTarget::PowerActiveScheme { .. } => "pwr|active-scheme".to_string(),
         RestoreTarget::InterruptPolicy { instance_path, .. } => {
             format!("irq|{}", instance_path.to_ascii_lowercase())
@@ -162,9 +169,24 @@ fn now_secs() -> u64 {
 }
 
 // ── Disk I/O ─────────────────────────────────────────────────
+// Set when an unreadable manifest was moved aside, so the UI can say so.
+static SET_ASIDE: Mutex<Option<String>> = Mutex::new(None);
+
 fn read_disk() -> Manifest {
     match std::fs::read(&*MANIFEST_PATH) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(m) => m,
+            Err(e) => {
+                // Never let the next capture overwrite it: every stored original
+                // would be lost silently. Keep the file for manual recovery and
+                // start a fresh manifest.
+                let aside = MANIFEST_PATH.with_extension(format!("corrupt-{}.json", now_secs()));
+                let _ = std::fs::rename(&*MANIFEST_PATH, &aside);
+                eprintln!("[restore] manifest unreadable ({e}); moved to {}", aside.display());
+                *SET_ASIDE.lock().unwrap() = Some(aside.display().to_string());
+                Manifest::default()
+            }
+        },
         Err(_) => Manifest::default(),
     }
 }
@@ -204,9 +226,13 @@ fn revert_entry(e: &ManifestEntry) -> Result<(), String> {
         RestoreTarget::PowerActiveScheme { original_guid } => {
             crate::power::set_active_scheme(original_guid)
         }
-        RestoreTarget::PowerValueIndex { sub_guid, setting_guid, original_ac, original_dc } => {
-            crate::power::write_index(sub_guid, setting_guid, true, *original_ac)?;
-            crate::power::write_index(sub_guid, setting_guid, false, *original_dc)?;
+        RestoreTarget::PowerValueIndex { scheme_guid, sub_guid, setting_guid, original_ac, original_dc } => {
+            let scheme = match scheme_guid {
+                Some(s) => s.clone(),
+                None => crate::power::get_active_scheme().ok_or("no active power scheme")?,
+            };
+            crate::power::write_index_in(&scheme, sub_guid, setting_guid, true, *original_ac)?;
+            crate::power::write_index_in(&scheme, sub_guid, setting_guid, false, *original_dc)?;
             Ok(())
         }
         RestoreTarget::Registry { key, name, original } => {
@@ -311,7 +337,10 @@ fn restore_all_sync() -> serde_json::Value {
 #[tauri::command]
 pub fn list_manifest() -> serde_json::Value {
     let m = read_disk();
-    serde_json::json!({ "ok": true, "entries": m.entries })
+    let warning = SET_ASIDE.lock().unwrap().clone().map(|p| {
+        format!("The restore manifest was unreadable and has been kept at {p}; restore points captured before that aren't listed.")
+    });
+    serde_json::json!({ "ok": true, "entries": m.entries, "warning": warning })
 }
 
 // ── Native registry primitives (read original / write back / delete) ──
@@ -336,13 +365,23 @@ fn split_root(key: &str) -> Option<(HKEY, &str)> {
 /// RRF_NOEXPAND keeps REG_EXPAND_SZ unexpanded so restore writes the literal
 /// original back.
 pub fn reg_read_raw(key: &str, name: &str) -> Option<RegValue> {
-    let (root, sub) = split_root(key)?;
+    reg_read_original(key, name).ok().flatten()
+}
+
+/// `reg_read_raw` for capture-before-write, where the difference matters:
+/// Ok(None) = the value definitively doesn't exist (restore will delete it),
+/// Err = it couldn't be read (access denied, hive unavailable…). Recording an
+/// Err as "absent" would make a later restore DELETE a value that existed, so
+/// capture callers refuse to change anything on Err.
+pub fn reg_read_original(key: &str, name: &str) -> Result<Option<RegValue>, String> {
+    use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND};
+    let (root, sub) = split_root(key).ok_or("Unsupported registry root")?;
     let sub_w = wide(sub);
     let name_w = wide(name);
-    unsafe {
-        let mut ty = REG_VALUE_TYPE(0);
-        let mut size: u32 = 0;
-        let probe = RegGetValueW(
+    let mut ty = REG_VALUE_TYPE(0);
+    let mut size: u32 = 0;
+    let probe = unsafe {
+        RegGetValueW(
             root,
             PCWSTR(sub_w.as_ptr()),
             PCWSTR(name_w.as_ptr()),
@@ -350,30 +389,46 @@ pub fn reg_read_raw(key: &str, name: &str) -> Option<RegValue> {
             Some(&mut ty),
             None,
             Some(&mut size),
-        );
-        if probe != ERROR_SUCCESS {
-            return None;
+        )
+    };
+    if probe == ERROR_FILE_NOT_FOUND || probe == ERROR_PATH_NOT_FOUND {
+        return Ok(None);
+    }
+    if probe != ERROR_SUCCESS {
+        return Err(format!("couldn't read {key}\\{name} (error {})", probe.0));
+    }
+    // The value can grow between the size probe and the read — retry on
+    // ERROR_MORE_DATA with the size the API reports.
+    let mut buf = vec![0u8; size as usize];
+    for _ in 0..3 {
+        let mut size2 = buf.len() as u32;
+        let read = unsafe {
+            RegGetValueW(
+                root,
+                PCWSTR(sub_w.as_ptr()),
+                PCWSTR(name_w.as_ptr()),
+                RRF_RT_ANY | RRF_NOEXPAND,
+                Some(&mut ty),
+                Some(buf.as_mut_ptr() as *mut c_void),
+                Some(&mut size2),
+            )
+        };
+        if read == ERROR_MORE_DATA {
+            buf.resize(size2 as usize, 0);
+            continue;
         }
-        let mut buf = vec![0u8; size as usize];
-        let mut size2 = size;
-        let read = RegGetValueW(
-            root,
-            PCWSTR(sub_w.as_ptr()),
-            PCWSTR(name_w.as_ptr()),
-            RRF_RT_ANY | RRF_NOEXPAND,
-            Some(&mut ty),
-            Some(buf.as_mut_ptr() as *mut c_void),
-            Some(&mut size2),
-        );
+        if read == ERROR_FILE_NOT_FOUND {
+            return Ok(None); // deleted between probe and read
+        }
         if read != ERROR_SUCCESS {
-            return None;
+            return Err(format!("couldn't read {key}\\{name} (error {})", read.0));
         }
         buf.truncate(size2 as usize);
-        Some(match ty {
+        return Ok(Some(match ty {
             REG_DWORD if buf.len() >= 4 => {
-                RegValue::Dword(u32::from_le_bytes(buf[..4].try_into().ok()?))
+                RegValue::Dword(u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]))
             }
-            REG_SZ | REG_EXPAND_SZ => {
+            REG_SZ => {
                 let units: Vec<u16> = buf
                     .chunks_exact(2)
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
@@ -381,9 +436,13 @@ pub fn reg_read_raw(key: &str, name: &str) -> Option<RegValue> {
                     .collect();
                 RegValue::Sz(String::from_utf16_lossy(&units))
             }
+            // REG_EXPAND_SZ, binary, multi-sz, qword…: raw bytes + exact type, so
+            // restore writes back the same type (an expand-sz like Path must stay
+            // expand-sz or %VARS% stop expanding).
             other => RegValue::Raw { ty: other.0, bytes: buf },
-        })
+        }));
     }
+    Err(format!("couldn't read {key}\\{name} (value kept changing size)"))
 }
 
 /// Tri-state existence: lets a security caller fail *closed* instead of reading
@@ -625,5 +684,30 @@ mod tests {
         let units: Vec<u16> =
             bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(*units.last().unwrap(), 0, "REG_SZ must be NUL-terminated");
+    }
+
+    // REG_EXPAND_SZ must come back as REG_EXPAND_SZ (byte-exact), not REG_SZ.
+    #[test]
+    fn expand_sz_original_keeps_its_type() {
+        let key = "HKCU:\\Software\\GridLock\\__resttest_expand__";
+        let text: Vec<u8> = "%USERPROFILE%\\x\0"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        reg_apply(key, "P", Some(&RegValue::Raw { ty: 2 /* REG_EXPAND_SZ */, bytes: text.clone() })).unwrap();
+        match reg_read_original(key, "P") {
+            Ok(Some(RegValue::Raw { ty: 2, bytes })) => assert_eq!(bytes, text),
+            other => panic!("expected raw REG_EXPAND_SZ, got {other:?}"),
+        }
+        let _ = reg_apply(key, "P", None);
+        assert!(matches!(reg_read_original(key, "P"), Ok(None)), "absent ⇒ Ok(None)");
+    }
+
+    // A restore can never write outside the registry allowlist or into a
+    // protected key, whatever the manifest says.
+    #[test]
+    fn reg_apply_refuses_keys_apply_registry_would() {
+        assert!(reg_apply("HKLM:\\SOFTWARE\\Classes\\exefile\\shell\\open\\command", "", None).is_err());
+        assert!(reg_apply("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "x", None).is_err());
     }
 }
