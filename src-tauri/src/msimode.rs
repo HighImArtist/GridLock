@@ -177,7 +177,7 @@ fn refresh() -> Vec<Device> {
 }
 
 // ── Commands ─────────────────────────────────────────────────
-#[tauri::command]
+#[tauri::command(async)]
 pub fn msimode_list() -> Value {
     // Shared AC status (blocked folds in a failed probe ⇒ fail closed in the UI,
     // matching the gate in msimode_apply) + this lever's device snapshot.
@@ -190,7 +190,11 @@ pub fn msimode_list() -> Value {
 /// Enable/disable MSI and optionally pin interrupt affinity to `cores` (CPU
 /// indices). AC-gated, admin-only, captures the original first, reboot to take effect.
 #[tauri::command]
-pub fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
+pub async fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
+    crate::util::blocking(move || msimode_apply_sync(index, enable_msi, cores)).await
+}
+
+fn msimode_apply_sync(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
     if let Some(blocked) = crate::anticheat::gate("MSI mode / interrupt affinity") { return blocked; }
     if !crate::process_is_elevated() {
         return json!({ "ok": false, "needs_admin": true, "error": "Interrupt tuning is system-wide — restart GridLock as administrator." });

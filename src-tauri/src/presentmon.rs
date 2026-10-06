@@ -339,7 +339,7 @@ fn now_millis() -> u128 {
 // ── Commands ─────────────────────────────────────────────────
 /// Whether a usable PresentMon exe is present, so the UI can disable the proof
 /// flow gracefully instead of failing a capture.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pm_available() -> serde_json::Value {
     match locate() {
         Some(p) => serde_json::json!({ "ok": true, "available": true, "path": p.to_string_lossy() }),
@@ -442,35 +442,10 @@ fn capture_blocking(_: u32, _: Option<String>, _: Option<String>) -> serde_json:
     serde_json::json!({ "ok": false, "error": "PresentMon capture is Windows-only" })
 }
 
-#[tauri::command]
-pub fn pm_list_runs() -> serde_json::Value {
-    serde_json::json!({ "ok": true, "runs": read_runs().runs })
-}
-
-/// Δ between a baseline and an after run — the number that lets a lever claim
-/// "proven". Positive `avg_fps_delta` / `p1_low_delta` = a real win.
-#[tauri::command]
-pub fn pm_compare(baseline_id: String, after_id: String) -> serde_json::Value {
-    let runs = read_runs();
-    let find = |id: &str| runs.runs.iter().find(|r| r.id == id).cloned();
-    let (b, a) = match (find(&baseline_id), find(&after_id)) {
-        (Some(b), Some(a)) => (b, a),
-        _ => return serde_json::json!({ "ok": false, "error": "Run not found" }),
-    };
-    serde_json::json!({
-        "ok": true,
-        "avg_fps_delta": a.stats.avg_fps - b.stats.avg_fps,
-        "p1_low_delta": a.stats.p1_low_fps - b.stats.p1_low_fps,
-        "p01_low_delta": a.stats.p01_low_fps - b.stats.p01_low_fps,
-        "baseline": b,
-        "after": a,
-    })
-}
-
 /// Pair a baseline run with an after run, tie them to ONE lever, compute the
 /// delta + honest verdict, and persist the result as a saved report card —
 /// the headline "before/after proof per lever" artifact.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pm_report_finalize(
     lever: String,
     label: String,
@@ -507,7 +482,7 @@ pub fn pm_report_finalize(
 }
 
 /// All saved per-lever reports, newest first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pm_list_reports() -> serde_json::Value {
     let mut reports = read_reports().reports;
     reports.sort_by_key(|r| std::cmp::Reverse(r.created_at)); // newest first
@@ -515,7 +490,7 @@ pub fn pm_list_reports() -> serde_json::Value {
 }
 
 /// Drop one saved report by id.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pm_report_delete(id: String) -> serde_json::Value {
     let mut reports = read_reports();
     let before = reports.reports.len();

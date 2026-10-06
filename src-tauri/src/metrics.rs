@@ -35,12 +35,6 @@ pub fn spawn_cpu_sampler() {
     });
 }
 
-#[tauri::command]
-pub fn get_cpu_usage() -> u32 {
-    CPU_USAGE.load(Ordering::Relaxed)
-}
-
-#[tauri::command]
 pub fn get_ram_usage() -> u32 {
     let mut sys = SYS.lock().unwrap();
     sys.refresh_memory();
@@ -51,7 +45,6 @@ pub fn get_ram_usage() -> u32 {
     ((sys.used_memory() as f64 / total) * 100.0).round() as u32
 }
 
-#[tauri::command]
 pub fn get_disk_usage() -> u32 {
     let disks = Disks::new_with_refreshed_list();
     if let Some(d) = disks.list().first() {
@@ -63,16 +56,6 @@ pub fn get_disk_usage() -> u32 {
         return ((used / total) * 100.0).round() as u32;
     }
     0
-}
-
-#[tauri::command]
-pub fn get_gpu_temp() -> u32 {
-    gpu::sample().temp_c
-}
-
-#[tauri::command]
-pub fn get_gpu_usage() -> u32 {
-    gpu::sample().usage_pct
 }
 
 #[tauri::command]
@@ -131,7 +114,7 @@ fn hardware_info_uncached() -> serde_json::Value {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_processes() -> serde_json::Value {
     let mut sys = SYS.lock().unwrap();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);

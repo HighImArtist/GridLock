@@ -239,7 +239,11 @@ fn revert_entry(e: &ManifestEntry) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn restore_one(id: String) -> serde_json::Value {
+pub async fn restore_one(id: String) -> serde_json::Value {
+    crate::util::blocking(move || restore_one_sync(id)).await
+}
+
+pub(crate) fn restore_one_sync(id: String) -> serde_json::Value {
     let _g = match LOCK.lock() {
         Ok(g) => g,
         Err(_) => return serde_json::json!({ "ok": false, "error": "manifest lock poisoned" }),
@@ -269,7 +273,11 @@ pub fn restore_one(id: String) -> serde_json::Value {
 }
 
 #[tauri::command]
-pub fn restore_all() -> serde_json::Value {
+pub async fn restore_all() -> serde_json::Value {
+    crate::util::blocking(move || restore_all_sync()).await
+}
+
+fn restore_all_sync() -> serde_json::Value {
     let _g = match LOCK.lock() {
         Ok(g) => g,
         Err(_) => return serde_json::json!({ "ok": false, "error": "manifest lock poisoned" }),
@@ -557,7 +565,7 @@ mod tests {
         .unwrap();
         reg_apply(key, name, Some(&RegValue::Dword(7))).unwrap(); // simulate apply
         assert!(matches!(reg_read_raw(key, name), Some(RegValue::Dword(7))));
-        let r = restore_one("tw-a".into());
+        let r = restore_one_sync("tw-a".into());
         assert_eq!(r["ok"], serde_json::json!(true), "restore_one ok: {r}");
         assert!(reg_read_raw(key, name).is_none(), "absent original restores to deleted");
 
@@ -585,7 +593,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let r = restore_one("tw-b".into());
+        let r = restore_one_sync("tw-b".into());
         assert_eq!(r["ok"], serde_json::json!(true), "restore_one ok: {r}");
         assert!(
             matches!(reg_read_raw(key, name), Some(RegValue::Dword(3))),

@@ -142,8 +142,17 @@ export function VpnManager() {
   const markCycled = () => { setCanReconnect(true); try { localStorage.setItem(CYCLED_KEY, '1'); } catch { /* best-effort */ } };
 
   const doConnect = useCallback(async (server: string): Promise<boolean> => {
-    const res = await invoke<{ ok: boolean; error?: string }>('vpn_connect', { server });
-    if (res?.ok) { connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}`, 'ok'); void refreshKs(); return true; }
+    const res = await invoke<{ ok: boolean; error?: string; killswitch_error?: string | null }>('vpn_connect', { server });
+    if (res?.ok) {
+      connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}`, 'ok'); void refreshKs();
+      // The tunnel is up but the kill switch couldn't add its permit — the
+      // previous filters stay armed, so traffic may be blocked until re-armed.
+      if (res.killswitch_error) {
+        showNotif(`Kill switch couldn't update for the new tunnel: ${res.killswitch_error}`, '⚠');
+        addAudit('KILL SWITCH', `Re-arm failed: ${res.killswitch_error}`, 'warn');
+      }
+      return true;
+    }
     showNotif(res?.error || 'Connect failed (is WireGuard installed?)', '✕');
     addAudit('VPN', `Connect ${server}: ${res?.error ?? 'failed'}`, 'warn');
     return false;

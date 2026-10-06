@@ -43,7 +43,11 @@ pub fn cpu_name() -> String {
 
 // ── apply_oc_profile (native, reversible) ─────────────────────────────
 #[tauri::command]
-pub fn apply_oc_profile(profile: String) -> Value {
+pub async fn apply_oc_profile(profile: String) -> Value {
+    crate::util::blocking(move || apply_oc_profile_sync(profile)).await
+}
+
+fn apply_oc_profile_sync(profile: String) -> Value {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = profile;
@@ -112,7 +116,7 @@ const SUB_PROCESSOR: &str = "54533251-82be-4824-96c1-47b60b740d00";
 const CPMINCORES: &str = "0cc5b647-c1df-4637-891a-dec35c318583";
 
 /// Read-only core-parking status for the AMD panel (AC index of the active scheme).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn core_parking_status() -> Value {
     #[cfg(not(target_os = "windows"))]
     {
@@ -130,7 +134,7 @@ pub fn core_parking_status() -> Value {
 /// Disable core parking (min unparked = 100%) or hand it back to Windows (0%).
 /// Reversible (S5): the true original AC+DC indices are captured to the restore
 /// manifest first (first-write-wins), so Restore Points can revert exactly.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_core_parking(disable: bool) -> Value {
     #[cfg(not(target_os = "windows"))]
     {
@@ -234,7 +238,7 @@ fn gpu_throttle() -> Value {
 }
 
 /// CPU + GPU throttle snapshot. Read-only; nothing here changes hardware state.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn power_throttle_status() -> Value {
     serde_json::json!({ "ok": true, "cpu": cpu_throttle(), "gpu": gpu_throttle() })
 }

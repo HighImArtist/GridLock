@@ -208,3 +208,40 @@ fn detect_gpu_uncached() -> (String, u32) {
         vram,
     )
 }
+
+/// Run slow, blocking command work (process spawns, UAC waits, SetupAPI, NVAPI)
+/// on Tokio's blocking pool. Sync `#[tauri::command]`s run on the UI thread, so
+/// anything that can take seconds goes through this from an `async fn` command.
+pub async fn blocking<F>(f: F) -> serde_json::Value
+where
+    F: FnOnce() -> serde_json::Value + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+/// String SID ("S-1-5-21-…") of the user this process runs as, from the token —
+/// unlike %USERNAME%, not something another process can redefine.
+#[cfg(target_os = "windows")]
+pub fn current_user_sid() -> Option<String> {
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut buf = vec![0u8; 256];
+        let mut len = 0u32;
+        let ok = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut _), buf.len() as u32, &mut len);
+        let _ = CloseHandle(token);
+        ok.ok()?;
+        let user = std::ptr::read_unaligned(buf.as_ptr() as *const TOKEN_USER);
+        let mut s = windows::core::PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut s).ok()?;
+        let out = s.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(s.0 as *mut _)));
+        out
+    }
+}

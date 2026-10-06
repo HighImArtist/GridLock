@@ -330,7 +330,7 @@ fn intercept_analyze(app: tauri::AppHandle, path: std::path::PathBuf) {
     // `file` drops here — the deny-write lock holds until the verdict is logged.
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     use notify::Watcher;
     let mut guard = INTERCEPTOR.lock().unwrap();
@@ -401,7 +401,7 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     serde_json::json!({ "ok": true, "running": true, "watching": watched })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     let had = INTERCEPTOR.lock().unwrap().take().is_some();
     if had {

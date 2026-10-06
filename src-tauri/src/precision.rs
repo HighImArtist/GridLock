@@ -191,7 +191,7 @@ pub async fn create_restore_point() -> Value {
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_system_restore() -> Value {
     match std::process::Command::new("C:\\Windows\\System32\\rstrui.exe").spawn() {
         Ok(_) => serde_json::json!({ "ok": true, "msg": "System Restore opened — pick the point to roll back to." }),

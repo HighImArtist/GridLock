@@ -486,7 +486,6 @@ pub fn status_value() -> Value {
 // ── Command ──────────────────────────────────────────────────
 /// FE-facing detection. Thin wrapper over `status_value` that tags `ok:true` for
 /// the Troubleshooter compatibility report and the OPTIMIZE lever gating.
-#[tauri::command]
 pub fn anticheat_detect() -> Value {
     let mut v = status_value();
     v["ok"] = serde_json::json!(true);

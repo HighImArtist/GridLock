@@ -84,13 +84,13 @@ fn cred_delete(target: &str) -> bool {
 }
 
 /// Whether a VirusTotal key is currently stored (never returns the key itself).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vt_key_status() -> serde_json::Value {
     serde_json::json!({ "has_key": vt_api_key().is_some() })
 }
 
 /// Store the user's VirusTotal API key in Windows Credential Manager.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_vt_key(key: String) -> serde_json::Value {
     let k = key.trim();
     // VT keys are 64-char lowercase hex; accept a tolerant alphanumeric range so a
@@ -113,7 +113,7 @@ pub fn set_vt_key(key: String) -> serde_json::Value {
 }
 
 /// Remove the stored VirusTotal API key.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_vt_key() -> serde_json::Value {
     #[cfg(target_os = "windows")]
     {
