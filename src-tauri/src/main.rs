@@ -20,6 +20,7 @@ mod power;
 mod powercore;
 mod precision;
 mod presentmon;
+mod regcore;
 mod restore;
 mod scanner;
 mod troubleshoot;
@@ -37,37 +38,10 @@ use util::{nvidia_smi, nvidia_smi_exe, ps};
 
 // ── Elevation ────────────────────────────────────────────────
 // True when the current process token is elevated (running as admin). HKCU
-// tweaks never need this; HKLM tweaks / WFP / WDAC do.
-#[cfg(target_os = "windows")]
+// tweaks never need this; HKLM tweaks / WFP / WDAC do. One implementation,
+// shared with the registry gate in `regcore`.
 fn process_is_elevated() -> bool {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{
-        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
-    };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    unsafe {
-        let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-            return false;
-        }
-        let mut elevation = TOKEN_ELEVATION::default();
-        let mut ret_len = 0u32;
-        let ok = GetTokenInformation(
-            token,
-            TokenElevation,
-            Some(&mut elevation as *mut _ as *mut core::ffi::c_void),
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut ret_len,
-        )
-        .is_ok();
-        let _ = CloseHandle(token);
-        ok && elevation.TokenIsElevated != 0
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn process_is_elevated() -> bool {
-    true
+    regcore::is_elevated()
 }
 
 #[tauri::command]
@@ -179,32 +153,17 @@ fn apply_registry(
     id: Option<String>,
     label: Option<String>,
 ) -> serde_json::Value {
-    let allowed = [
-        "HKCU:\\",
-        "HKLM:\\SYSTEM\\CurrentControlSet",
-        "HKLM:\\SOFTWARE\\Policies",
-        "HKLM:\\SOFTWARE\\Microsoft\\Windows",
-    ];
-    if !allowed.iter().any(|p| key.starts_with(p)) {
-        return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
-    }
-    // HARD-CONSTRAINT DENY-LIST (S3) — checked regardless of the allowlist above
-    // (the broad HKLM prefixes would otherwise reach these). Shared verbatim with
-    // the LocalSystem watchdog's marker replay (`watchdog::apply_regop`) so both
-    // privileged write paths enforce one normalized boundary: no VBS/HVCI, Secure
+    // Allowlist + HARD-CONSTRAINT DENY-LIST (S3) + elevation, via `regcore` —
+    // the same gate the native app uses. The deny-list is shared verbatim with the
+    // LocalSystem watchdog's marker replay (`watchdog::apply_regop`), so every
+    // privileged write path enforces one normalized boundary: no VBS/HVCI, Secure
     // Boot, Code Integrity, LSA/Credential Guard, Defender, UAC, anti-cheat service,
-    // or execution-hijack (IFEO/Winlogon/service-binary) key — at any spelling.
-    if watchdog::is_protected_reg_write(&key, &name) {
-        return serde_json::json!({ "ok": false,
-            "error": "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, LSA/Credential Guard, Defender, UAC, an anti-cheat/security service, or an execution-hijack vector — GridLock never modifies these." });
-    }
-    // HKCU is per-user and always writable; HKLM is system-wide and needs admin.
-    // When we're not elevated, fail fast with an actionable message instead of a
-    // slow PowerShell spawn that just returns "Access to the registry key is
-    // denied". The UI turns `needs_admin` into the Restart-as-Administrator flow.
-    if key.starts_with("HKLM") && !process_is_elevated() {
-        return serde_json::json!({ "ok": false, "needs_admin": true,
-            "error": "This is a system-wide setting — restart GridLock as administrator to change it." });
+    // or execution-hijack key — at any spelling. When not elevated, an HKLM write
+    // fails fast with `needs_admin`, which the UI turns into the
+    // Restart-as-Administrator flow.
+    if let Err(denied) = regcore::check(&key, &name) {
+        return serde_json::json!({ "ok": false, "error": denied.message(),
+            "needs_admin": denied == regcore::Denied::NeedsAdmin });
     }
     // Capture the ORIGINAL value BEFORE we change it, so this tweak is
     // individually reversible (and part of a full rollback). First-write-wins,
@@ -229,75 +188,14 @@ fn apply_registry(
             eprintln!("[restore] capture failed for {tweak_id}: {e}");
         }
     }
-    // Native write — no PowerShell spawn, no string interpolation into a shell.
-    // The path is allowlisted (above) and split exactly like read_registry; the
-    // value is type-checked into typed bytes before it ever reaches the Win32
-    // registry API, so a frontend value can never alter which key/op runs.
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-        HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
-        REG_VALUE_TYPE,
-    };
-
-    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
-        (HKEY_CURRENT_USER, s)
-    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
-        (HKEY_LOCAL_MACHINE, s)
-    } else {
-        return serde_json::json!({ "ok": false, "error": "Unsupported registry root" });
-    };
-
-    // Type-check the value first (mirrors the frontend contract): a "string"
-    // tweak becomes REG_SZ (UTF-16 + NUL); anything else is a DWORD and must be
-    // an integer in 32-bit range (negatives accepted as two's-complement).
-    let (ty, bytes): (REG_VALUE_TYPE, Vec<u8>) = if kind == "string" {
-        let units: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-        (REG_SZ, units.iter().flat_map(|u| u.to_le_bytes()).collect())
-    } else {
-        let n = match value.trim().parse::<i64>() {
-            Ok(n) if (i32::MIN as i64..=u32::MAX as i64).contains(&n) => n,
-            _ => {
-                return serde_json::json!({ "ok": false,
-                    "error": "DWord value must be a 32-bit integer" })
-            }
-        };
-        let d = if n < 0 { n as i32 as u32 } else { n as u32 };
-        (REG_DWORD, d.to_le_bytes().to_vec())
-    };
-
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let sub_w = wide(sub);
-    let name_w = wide(&name);
-
-    unsafe {
-        let mut hkey = HKEY::default();
-        // Create-or-open in one call (New-Item's job, atomically). NON_VOLATILE so
-        // the value survives reboot exactly as the Set-ItemProperty path did.
-        let status = RegCreateKeyExW(
-            root,
-            PCWSTR(sub_w.as_ptr()),
-            None,
-            PCWSTR::null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            None,
-            &mut hkey,
-            None,
-        );
-        if status != ERROR_SUCCESS {
-            return serde_json::json!({ "ok": false,
-                "error": format!("Could not open registry key (error {})", status.0) });
-        }
-        let set = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), None, ty, Some(&bytes));
-        let _ = RegCloseKey(hkey);
-        if set != ERROR_SUCCESS {
-            return serde_json::json!({ "ok": false,
-                "error": format!("Registry write failed (error {})", set.0) });
-        }
+    // Native typed write — no PowerShell spawn, no string interpolation into a
+    // shell. The value is type-checked into REG_SZ/REG_DWORD bytes before it ever
+    // reaches the Win32 registry API, so a frontend value can never alter which
+    // key/op runs.
+    match regcore::write_value(&key, &name, &value, &kind) {
+        Ok(()) => serde_json::json!({ "ok": true, "error": "" }),
+        Err(e) => serde_json::json!({ "ok": false, "error": e }),
     }
-    serde_json::json!({ "ok": true, "error": "" })
 }
 
 // Read-only sibling of `apply_registry` (same allowlist) so the UI can show
@@ -308,20 +206,16 @@ fn apply_registry(
 #[tauri::command]
 fn read_registry(key: String, name: String) -> serde_json::Value {
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::Foundation::{
+        ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
+    };
     use windows::Win32::System::Registry::{
         RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_QWORD, REG_VALUE_TYPE,
         RRF_RT_ANY,
     };
 
-    let allowed = [
-        "HKCU:\\",
-        "HKLM:\\SYSTEM\\CurrentControlSet",
-        "HKLM:\\SOFTWARE\\Policies",
-        "HKLM:\\SOFTWARE\\Microsoft\\Windows",
-    ];
-    if !allowed.iter().any(|p| key.starts_with(p)) {
-        return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
+    if !regcore::is_allowed(&key) {
+        return serde_json::json!({ "ok": false, "error": regcore::Denied::NotAllowed.message() });
     }
     let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
         (HKEY_CURRENT_USER, s)
@@ -333,27 +227,42 @@ fn read_registry(key: String, name: String) -> serde_json::Value {
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let sub_w = wide(sub);
     let name_w = wide(&name);
+    // Start with a buffer that fits every DWORD/QWORD and typical strings; on
+    // ERROR_MORE_DATA the API reports the size it needs, so grow once and retry
+    // (a long REG_SZ used to come back as "not set").
     let mut ty = REG_VALUE_TYPE(0);
-    let mut buf = [0u8; 2048];
-    let mut size = buf.len() as u32;
-    let status = unsafe {
-        RegGetValueW(
-            root,
-            PCWSTR(sub_w.as_ptr()),
-            PCWSTR(name_w.as_ptr()),
-            RRF_RT_ANY,
-            Some(&mut ty),
-            Some(buf.as_mut_ptr() as *mut _),
-            Some(&mut size),
-        )
-    };
-    if status != ERROR_SUCCESS {
+    let mut buf = vec![0u8; 2048];
+    let mut status = ERROR_MORE_DATA;
+    let mut size = 0u32;
+    for _ in 0..3 {
+        size = buf.len() as u32;
+        status = unsafe {
+            RegGetValueW(
+                root,
+                PCWSTR(sub_w.as_ptr()),
+                PCWSTR(name_w.as_ptr()),
+                RRF_RT_ANY,
+                Some(&mut ty),
+                Some(buf.as_mut_ptr() as *mut _),
+                Some(&mut size),
+            )
+        };
+        if status != ERROR_MORE_DATA {
+            break;
+        }
+        buf.resize(size as usize + 2, 0);
+    }
+    if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
         // Missing key/value is a normal "tweak not set" answer, not an error.
         return serde_json::json!({ "ok": true, "exists": false, "value": "" });
     }
+    if status != ERROR_SUCCESS {
+        return serde_json::json!({ "ok": false, "exists": false, "value": "",
+            "error": format!("Registry read failed (error {})", status.0) });
+    }
     let value = match ty {
-        REG_DWORD => u32::from_le_bytes(buf[..4].try_into().unwrap()).to_string(),
-        REG_QWORD => u64::from_le_bytes(buf[..8].try_into().unwrap()).to_string(),
+        REG_DWORD if size >= 4 => u32::from_le_bytes(buf[..4].try_into().unwrap()).to_string(),
+        REG_QWORD if size >= 8 => u64::from_le_bytes(buf[..8].try_into().unwrap()).to_string(),
         _ => {
             // REG_SZ / REG_EXPAND_SZ: UTF-16, size includes the NUL terminator.
             let units: Vec<u16> = buf[..size as usize]

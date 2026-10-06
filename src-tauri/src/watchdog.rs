@@ -388,6 +388,8 @@ pub fn is_protected_reg_write(key: &str, name: &str) -> bool {
         "\\control\\secureboot",        // Secure Boot
         "\\control\\lsa",               // LSA: LsaCfgFlags, RunAsPPL, *Packages → LSASS DLL load
         "image file execution options", // IFEO Debugger/GlobalFlag — silent exec hijack
+        "\\silentprocessexit",           // MonitorProcess — runs a binary when a target exits
+        "\\aedebug",                     // post-mortem Debugger — runs on any process crash
         "windows defender",             // Defender product + policy keys
         "windows advanced threat protection",
     ];
@@ -423,6 +425,24 @@ pub fn is_protected_reg_write(key: &str, name: &str) -> bool {
     // Winlogon execution hijack (Userinit/Shell/Taskman sit under the allowlisted
     // …\Windows NT\…\Winlogon prefix).
     if k.contains("\\winlogon") && matches!(n.as_str(), "userinit" | "shell" | "taskman") {
+        return true;
+    }
+
+    // AppInit_DLLs: a DLL injected into every process that loads user32.
+    if k.contains("\\windows nt\\currentversion\\windows")
+        && matches!(n.as_str(), "appinit_dlls" | "loadappinit_dlls")
+    {
+        return true;
+    }
+
+    // Autorun persistence (Run / RunOnce / RunServices … under any CurrentVersion,
+    // incl. Policies\Explorer\Run). No tweak adds a startup entry, so a write here
+    // can only be a compromised caller planting one.
+    if k.contains("\\currentversion\\")
+        && k.split('\\').any(|seg| {
+            matches!(seg, "run" | "runonce" | "runonceex" | "runservices" | "runservicesonce")
+        })
+    {
         return true;
     }
 
@@ -607,6 +627,20 @@ mod tests {
             "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "Userinit"));
         assert!(is_protected_reg_write(
             "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA"));
+        // AppInit_DLLs injection, crash/exit debugger hijacks
+        assert!(is_protected_reg_write(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows", "AppInit_DLLs"));
+        assert!(is_protected_reg_write(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AeDebug", "Debugger"));
+        assert!(is_protected_reg_write(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit\\a.exe", "MonitorProcess"));
+        // autorun persistence, HKCU and HKLM, incl. RunOnceEx subkeys + policy Run
+        assert!(is_protected_reg_write(
+            "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "Updater"));
+        assert!(is_protected_reg_write(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnceEx\\0001", "x"));
+        assert!(is_protected_reg_write(
+            "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\Run", "1"));
     }
 
     // The deny-list must NOT flag the curated levers (no false positives that would
@@ -621,6 +655,11 @@ mod tests {
             "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "AllowTelemetry"));
         assert!(!is_protected_reg_write(
             "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "SMB1"));
+        // MMCSS game profile + a key that merely contains "run" in a segment name
+        assert!(!is_protected_reg_write(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile", "SystemResponsiveness"));
+        assert!(!is_protected_reg_write(
+            "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications\\Runtime", "Disabled"));
     }
 
     // The SYSTEM replay path itself must refuse a forged protected op.

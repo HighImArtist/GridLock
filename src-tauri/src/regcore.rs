@@ -1,6 +1,6 @@
 //! SINGLE SOURCE for GridLock registry writes: the allowlist, the elevation gate,
 //! and the typed native write. The security DENY-LIST is deliberately NOT
-//! duplicated here — `gate()` calls `watchdog::is_protected_reg_write`, the exact
+//! duplicated here — `check()` calls `watchdog::is_protected_reg_write`, the exact
 //! function the Tauri `apply_registry` command uses, so the protected-key boundary
 //! (VBS/HVCI, Secure Boot, CI, LSA/Credential Guard, Defender, UAC, anti-cheat
 //! services, execution-hijack vectors) can never drift between the WebView app and
@@ -8,8 +8,8 @@
 //!
 //! Tauri-free: depends only on `windows`, std, and the self-contained `watchdog`
 //! module. Shared by both bins — the native bin pulls this + `watchdog` in via
-//! `#[path]`. TODO(migration): once `main.rs` settles, have `apply_registry`
-//! delegate its write to `write_value` too, retiring its inline copy.
+//! `#[path]`. The Tauri `apply_registry` / `read_registry` commands use it too,
+//! so there is exactly one allowlist and one write implementation.
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::ERROR_SUCCESS;
@@ -18,16 +18,26 @@ use windows::Win32::System::Registry::{
     KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 
-/// The only registry roots GridLock may write. Mirrors `apply_registry`.
+/// The only registry subtrees GridLock may write (and read via `read_registry`).
+/// Matched on a key-segment boundary — see `is_allowed`. Exact deep entries (like
+/// the MMCSS SystemProfile key) admit one subtree without opening its siblings:
+/// `…\Windows NT\CurrentVersion` also holds Winlogon, AppInit_DLLs and AeDebug.
 pub const ALLOWED: &[&str] = &[
     "HKCU:\\",
     "HKLM:\\SYSTEM\\CurrentControlSet",
     "HKLM:\\SOFTWARE\\Policies",
     "HKLM:\\SOFTWARE\\Microsoft\\Windows",
+    "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
 ];
 
+/// True when `key` is one of the `ALLOWED` subtrees or lies beneath one. A bare
+/// `starts_with` would let `…\Microsoft\Windows` also admit the sibling
+/// `…\Microsoft\Windows NT`, so the match must end at a `\` (or the key's end).
 pub fn is_allowed(key: &str) -> bool {
-    ALLOWED.iter().any(|p| key.starts_with(p))
+    ALLOWED.iter().any(|p| match key.strip_prefix(p) {
+        Some(rest) => p.ends_with('\\') || rest.is_empty() || rest.starts_with('\\'),
+        None => false,
+    })
 }
 
 #[cfg(windows)]
@@ -56,24 +66,51 @@ pub fn is_elevated() -> bool {
 #[cfg(not(windows))]
 pub fn is_elevated() -> bool { true }
 
-/// Allowlist + protected-key deny-list + elevation — same checks and messages as
-/// the Tauri command, so both UIs enforce one identical boundary.
-pub fn gate(key: &str, name: &str) -> Result<(), String> {
+/// Why `check` refused a write. Typed so callers can react to it — the Tauri
+/// command turns `NeedsAdmin` into the Restart-as-Administrator flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Denied {
+    NotAllowed,
+    Protected,
+    NeedsAdmin,
+}
+
+impl Denied {
+    pub fn message(self) -> &'static str {
+        match self {
+            Denied::NotAllowed => "Registry path not in allowlist",
+            Denied::Protected => "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, LSA/Credential Guard, Defender, UAC, an anti-cheat/security service, or an execution-hijack vector — GridLock never modifies these.",
+            Denied::NeedsAdmin => "This is a system-wide setting — restart GridLock as administrator to change it.",
+        }
+    }
+}
+
+/// Allowlist + protected-key deny-list + elevation — the one boundary both UIs
+/// enforce. The deny-list is checked regardless of the allowlist, because the
+/// broad HKLM subtrees would otherwise reach protected keys.
+pub fn check(key: &str, name: &str) -> Result<(), Denied> {
     if !is_allowed(key) {
-        return Err("Registry path not in allowlist".into());
+        return Err(Denied::NotAllowed);
     }
     if crate::watchdog::is_protected_reg_write(key, name) {
-        return Err("Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, LSA/Credential Guard, Defender, UAC, an anti-cheat/security service, or an execution-hijack vector — GridLock never modifies these.".into());
+        return Err(Denied::Protected);
     }
+    // HKCU is per-user and always writable; HKLM is system-wide and needs admin.
     if key.starts_with("HKLM") && !is_elevated() {
-        return Err("This is a system-wide setting — run GridLock as administrator to change it.".into());
+        return Err(Denied::NeedsAdmin);
     }
     Ok(())
 }
 
+/// `check` with a plain-string error, for callers that only display it.
+#[allow(dead_code)] // native bin only
+pub fn gate(key: &str, name: &str) -> Result<(), String> {
+    check(key, name).map_err(|d| d.message().to_string())
+}
+
 /// Typed native write: kind=="string" → REG_SZ (UTF-16 + NUL); else REG_DWORD
-/// (32-bit, negatives as two's-complement). Does NOT gate — call `gate()` first or
-/// use `apply`. Byte-for-byte the same write `apply_registry` performs.
+/// (32-bit, negatives as two's-complement). Does NOT gate — call `check()` first
+/// or use `apply`.
 pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(), String> {
     let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
         (HKEY_CURRENT_USER, s)
@@ -118,7 +155,42 @@ pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(),
 /// NOTE: does NOT yet capture to the restore manifest (the native app has no
 /// Restore-Points wiring — Phase 2b, once `restore` is lib-extracted). Tweaks stay
 /// reversible from the UI by writing the OFF value.
+#[allow(dead_code)] // native bin only
 pub fn apply(key: &str, name: &str, value: &str, kind: &str) -> Result<(), String> {
     gate(key, name)?;
     write_value(key, name, value, kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowlist_matches_on_segment_boundary() {
+        assert!(is_allowed("HKCU:\\Software\\Microsoft\\GameBar"));
+        assert!(is_allowed("HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers"));
+        assert!(is_allowed("HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR"));
+        assert!(is_allowed("HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"));
+        assert!(is_allowed(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile"));
+        assert!(is_allowed(
+            "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"));
+        // Siblings that only share a string prefix are NOT admitted.
+        assert!(!is_allowed("HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"));
+        assert!(!is_allowed("HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows"));
+        assert!(!is_allowed("HKLM:\\SYSTEM\\CurrentControlSetX\\Foo"));
+        assert!(!is_allowed("HKLM:\\SOFTWARE\\PoliciesEvil"));
+        assert!(!is_allowed("HKLM:\\SOFTWARE\\Classes\\exefile"));
+        assert!(!is_allowed("HKU:\\.DEFAULT\\Software"));
+    }
+
+    #[test]
+    fn check_reports_typed_denials() {
+        assert_eq!(check("HKLM:\\SAM\\SAM", "x"), Err(Denied::NotAllowed));
+        assert_eq!(
+            check("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "x"),
+            Err(Denied::Protected)
+        );
+        assert_eq!(check("HKCU:\\Software\\GridLock\\__test__", "x"), Ok(()));
+    }
 }
