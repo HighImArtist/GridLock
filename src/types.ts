@@ -376,21 +376,65 @@ export interface Capabilities {
 }
 
 // Network & Latency (`latency_*`, latency.rs). Bufferbloat test against
-// Cloudflare's public speed-test endpoints + connection detection.
+// Cloudflare's public speed-test endpoints + connection detection. Fields added
+// after the first release are optional: a result saved by an older build still
+// loads from localStorage.
 export interface LatencyPhaseStats {
+  /** Probes counted for latency: answered + lost (timeouts). */
   samples: number;
+  answered?: number;
+  /** Timed out (no answer within 1 s). */
   lost: number;
+  /** Failed immediately (refused/unreachable); not latency, not loss. */
+  errors?: number;
+  /** Schedule slots skipped because too many probes were in flight. */
+  skipped?: number;
   loss_pct: number;
   p50: number | null;
   p90: number | null;
+  /** Only with ≥200 samples. */
   p99: number | null;
+  max?: number | null;
   min: number | null;
   mean: number | null;
   jitter: number | null;
+  /** Samples above idle median + 50 ms (lost probes count). */
+  spikes?: number;
 }
 export type LatencyPhaseName = 'idle' | 'download' | 'cooldown' | 'upload';
 export interface LatencyPhaseMark { name: LatencyPhaseName; start_ms: number; measure_ms: number; end_ms: number }
 export type LatencyBottleneck = 'none' | 'router' | 'lan' | 'both' | 'unknown';
+export interface LatencyDirLoad {
+  ran: boolean;
+  /** Load was established: enough data, a long enough window, enough answered probes. */
+  valid: boolean;
+  /** Why it can't be graded (empty when valid). */
+  reasons: string[];
+  /** Caveats that don't invalidate it (cap, deadline, still climbing, errors). */
+  notes: string[];
+  stop: string;
+  measured_ms: number;
+  mbps: number | null;
+  /** 'interface' = OS counters on the adapter routing to the test server (includes other traffic); 'app' = GridLock's own count. */
+  mbps_source: 'interface' | 'app' | null;
+  iface_mbps: number | null;
+  app_mbps: number | null;
+  window_bytes: number;
+  app_bytes: number;
+  errors: number;
+  last_error: string | null;
+  http_status: number | null;
+  still_climbing: boolean;
+}
+export interface LatencyPath {
+  if_index: number | null;
+  adapter: string | null;
+  adapter_desc: string | null;
+  medium: 'wifi' | 'ethernet' | 'tunnel' | 'other' | null;
+  band: string | null;
+  /** A VPN/tunnel adapter carried the route to the test server. */
+  vpn: boolean;
+}
 export interface LatencyResult {
   ok: boolean;
   error?: string;
@@ -401,7 +445,9 @@ export interface LatencyResult {
   server: string;
   server_ip: string;
   colo: string | null;
+  /** Next hop of the route to the test address. */
   gateway: string | null;
+  path?: LatencyPath;
   idle: LatencyPhaseStats;
   download: LatencyPhaseStats;
   upload: LatencyPhaseStats;
@@ -410,17 +456,33 @@ export interface LatencyResult {
   gw_upload: LatencyPhaseStats | null;
   down_mbps: number | null;
   up_mbps: number | null;
+  down_load?: LatencyDirLoad;
+  up_load?: LatencyDirLoad;
+  /** Median added latency; null when that direction isn't valid. */
   down_added_ms: number | null;
   up_added_ms: number | null;
   down_added_p90_ms: number | null;
   up_added_p90_ms: number | null;
+  gw_down_added_ms?: number | null;
+  gw_up_added_ms?: number | null;
+  /** Gateway added latency for the direction the bottleneck verdict came from. */
   gw_added_ms: number | null;
+  /** Waveform-comparable grade on the median; null when incomplete. */
   grade: string | null;
+  /** Same scale on the 90th-percentile added latency. */
+  grade_p90?: string | null;
   grade_capped_by_loss: boolean;
+  incomplete?: boolean;
+  incomplete_reasons?: string[];
   bottleneck: LatencyBottleneck;
+  bottleneck_dir?: 'download' | 'upload' | null;
+  bottleneck_note?: string | null;
+  spike_threshold_ms?: number | null;
+  /** Isolated 1–3-probe spikes outside a sustained rise (Wi-Fi scan pattern). */
+  isolated_spikes?: number;
   bytes_down: number;
   bytes_up: number;
-  /** [t_ms, rtt_ms | null (lost)] */
+  /** [t_ms (probe start), rtt_ms | null (lost)] */
   timeline: [number, number | null][];
   phases: LatencyPhaseMark[];
   warnings: string[];
@@ -459,13 +521,15 @@ export interface LatencyDetect {
   autotuning: string | null;
   ecn: string | null;
   do_active: number | null;
-  /** null = couldn't be read (usually needs admin). */
-  qos: { count: number; bps: number | null } | null;
+  /** null = couldn't be read (usually needs admin). bps is per app. */
+  qos: { count: number; bps: number | null; apps?: string[] } | null;
   wifi: WlanIface | null;
   wifi_blocked_by_location: boolean;
   wifi_power: { ac: number | null; dc: number | null };
   do_caps: { background_kbps: number | null; foreground_kbps: number | null };
   bulk_apps: string[];
+  /** Exe names from the QoS list that are running now (what the throttle would cover). */
+  qos_running?: string[];
 }
 export interface LatencyApplyResult { ok: boolean; msg?: string; error?: string; needs_admin?: boolean }
 // ── Troubleshooter: Diagnose (diagnose.rs) and Drivers (drivers.rs) ──
