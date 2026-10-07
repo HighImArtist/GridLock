@@ -171,7 +171,7 @@ pub async fn debloat_auto() -> serde_json::Value {
 // gracefully (winget reports "No package found"), it is never dangerous.
 //
 // Microsoft Store-only apps use `msstore:<product id>`; apps sold on Steam use
-// `steam:<appid>` (apps sold on Steam) open Steam's own install dialog (see `parse_source`).
+// `steam:<appid>` and open Steam's own install dialog (see `parse_source`).
 //
 // Left out on purpose: AnyDesk and VNC (remote-control tools often used in
 // support scams — TeamViewer is included with that warning), auto-clickers (anti-cheat bans), RGB suites that
