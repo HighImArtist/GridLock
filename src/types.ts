@@ -310,3 +310,81 @@ export interface Capabilities {
   boot_disk: { number: number; instance: string } | null;
   gpus: CapGpu[];
 }
+
+// ── Troubleshooter: Diagnose (diagnose.rs) and Drivers (drivers.rs) ──
+export type Severity = 'ok' | 'warn' | 'danger';
+/** A fix the health report offers. Every target is an allowlisted backend id. */
+export type DiagFix =
+  | { kind: 'repair'; target: string; label: string }
+  | { kind: 'page'; page: string; label: string }
+  | { kind: 'tab'; tab: 'drivers'; label: string }
+  | { kind: 'mdsched'; label: string };
+export interface DiagFinding {
+  id: string;
+  area: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  fix: DiagFix | null;
+}
+export interface DiagReport {
+  ok: boolean;
+  error?: string;
+  elevated?: boolean;
+  findings?: DiagFinding[];
+  bugchecks?: { time: string; code: string | null; name: string | null }[];
+  dumps?: { ok: boolean; items: { name: string; time: string; size: number }[] };
+  crashes?: { app: string; crashes: number; hangs: number; last: string }[];
+  boot?: string | null;
+  uptime_s?: number | null;
+  stability?: { value: number; time: string } | null;
+}
+export interface ActionResult { ok: boolean; needs_admin?: boolean; error?: string }
+
+export type DriverCategory = 'gpu' | 'chipset' | 'network' | 'audio' | 'storage';
+export interface DriverRow {
+  category: DriverCategory;
+  name: string;
+  provider: string;
+  version: string;
+  date: string;
+  inf: string;
+  signed: boolean;
+}
+export interface ProblemDevice { name: string; class: string; code: number; present: boolean; meaning: string }
+export interface DriverInventory {
+  ok: boolean;
+  error?: string;
+  drivers?: DriverRow[];
+  problems?: ProblemDevice[];
+  gpus?: { name: string; vendor: 'nvidia' | 'amd' | 'intel' | null }[];
+  vendor_tools?: { vendor: string; tool: string; url: string }[];
+}
+export interface DriverUpdate {
+  id: string;
+  title: string;
+  version: string | null;
+  driver_class: string;
+  provider: string;
+  manufacturer: string;
+  model: string;
+  date: string;
+  size: number;
+  downloaded: boolean;
+}
+export interface DriverSearch { ok: boolean; error?: string; updates?: DriverUpdate[]; result?: string }
+/** `driver_install_progress` event payload. */
+export interface DriverInstallProgress { stage: 'search' | 'download' | 'install'; msg?: string; index?: number; total?: number; title?: string }
+export interface DriverInstallResult {
+  id: string;
+  title: string;
+  stage: 'download' | 'install' | 'error';
+  code: number;
+  status: string;
+  hresult: string;
+  reboot: boolean;
+  error?: string | null;
+  ok: boolean;
+}
+/** `driver_install_done` event payload. */
+export interface DriverInstallDone { ok: boolean; results: DriverInstallResult[]; missing: string[]; reboot: boolean; error?: string | null }

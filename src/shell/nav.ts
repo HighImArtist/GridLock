@@ -60,7 +60,7 @@ export const NAV: NavGroup[] = [
   {
     label: 'Repair',
     items: [
-      { id: 'troubleshoot', title: 'Troubleshooter', icon: Wrench, keywords: 'sfc dism chkdsk network reset windows update' },
+      { id: 'troubleshoot', title: 'Troubleshooter', icon: Wrench, keywords: 'sfc dism chkdsk network reset windows update drivers driver updates blue screen bsod crash diagnose health' },
       { id: 'theme', title: 'Theme Builder', icon: Palette, keywords: 'accent colour color' },
     ],
   },
