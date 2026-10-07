@@ -1,0 +1,20 @@
+/* Troubleshooter: Diagnose + Drivers tabs. Tokens and shared components come
+   from system.css; only what these tabs need beyond them lives here. */
+.ts-row-actions { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
+.ts-title-actions { margin-left: auto; }
+.ts-actions { margin-top: 0; padding: 10px 0; }
+.ts-mono { font: 11px var(--mono); color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ts-meta { font: 11px var(--mono); color: var(--text3); font-variant-numeric: tabular-nums; }
+.ts-check { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+.ts-url { font: 11px var(--mono); color: var(--text2); user-select: text; overflow-wrap: anywhere; }
+.ts-group { font-size: 11px; color: var(--text3); padding: 10px 0 4px; border-bottom: 1px solid var(--border); margin: 0 -14px; padding-left: 14px; padding-right: 14px; }
+.ts-bar { height: 2px; background: var(--bg5); border-radius: 1px; overflow: hidden; margin-top: 8px; }
+.ts-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.16s; }
+.ts-table-wrap { margin: 0 -14px; overflow-x: auto; }
+.ts-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ts-table th { text-align: left; font-weight: 500; color: var(--text3); padding: 6px 14px; border-bottom: 1px solid var(--border); }
+.ts-table td { padding: 6px 14px; border-bottom: 1px solid var(--border); color: var(--text2); }
+.ts-table tr:last-child td { border-bottom: 0; }
+.ts-table td.ts-num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.ts-table th.ts-num { text-align: right; }
+@media (prefers-reduced-motion: reduce) { .ts-bar > span { transition: none; } }

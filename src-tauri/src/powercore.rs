@@ -8,13 +8,13 @@
 //! set of FFI calls, identical between the WebView app and the native app.
 
 // ── Well-known scheme GUIDs (canonical string form) ──────────────────
-const SCHEME_HIGH_PERF: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
-const SCHEME_BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
-const SCHEME_ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+pub(crate) const SCHEME_HIGH_PERF: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+pub(crate) const SCHEME_BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+pub(crate) const SCHEME_ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
 // ── GUID helpers ──────────────────────────────────────────────────────
 #[cfg(target_os = "windows")]
-fn parse_guid(s: &str) -> Option<windows::core::GUID> {
+pub(crate) fn parse_guid(s: &str) -> Option<windows::core::GUID> {
     let hex: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if hex.len() != 32 {
         return None;
@@ -69,7 +69,7 @@ pub fn set_active_scheme(guid: &str) -> Result<(), String> {
 /// GridLock's own copy of the hidden Ultimate Performance template. A fixed
 /// GUID means "ultra" reuses one plan instead of adding a new duplicate to the
 /// power options list on every click.
-const SCHEME_GRIDLOCK_ULTIMATE: &str = "6f6b1f96-3a54-4c2e-9b8d-a0c1d2e3f5a1";
+pub(crate) const SCHEME_GRIDLOCK_ULTIMATE: &str = "6f6b1f96-3a54-4c2e-9b8d-a0c1d2e3f5a1";
 
 /// Duplicate `src` into the scheme GUID `dst` (PowerDuplicateScheme uses a
 /// caller-supplied destination GUID when the pointer is non-null).
@@ -86,6 +86,43 @@ fn duplicate_scheme_as(src: &str, dst: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// True when the active scheme is Ultimate Performance (the well-known GUID or
+/// GridLock's own copy of it).
+#[cfg(target_os = "windows")]
+#[allow(dead_code)] // Tauri bin only (System Tweaks)
+pub fn ultimate_active() -> bool {
+    matches!(get_active_scheme().as_deref(), Some(SCHEME_ULTIMATE) | Some(SCHEME_GRIDLOCK_ULTIMATE))
+}
+
+/// Switch to Balanced. Used when leaving Ultimate Performance without a
+/// captured original to go back to.
+#[cfg(target_os = "windows")]
+#[allow(dead_code)] // Tauri bin only (System Tweaks)
+pub fn set_balanced() -> Result<(), String> {
+    set_active_scheme(SCHEME_BALANCED)
+}
+
+/// Delete ONLY GridLock's own Ultimate Performance copy (fixed GUID). Never the
+/// well-known template, never any other plan — and never
+/// `powercfg /restoredefaultschemes`, which wipes every custom plan. Refuses
+/// while that copy is the active scheme. Absent already ⇒ success.
+#[cfg(target_os = "windows")]
+#[allow(dead_code)] // Tauri bin only (System Tweaks)
+pub fn delete_gridlock_ultimate() -> Result<(), String> {
+    use windows::Win32::System::Power::PowerDeleteScheme;
+    if get_active_scheme().as_deref() == Some(SCHEME_GRIDLOCK_ULTIMATE) {
+        return Err("GridLock's Ultimate Performance plan is still active".into());
+    }
+    let g = parse_guid(SCHEME_GRIDLOCK_ULTIMATE).ok_or("invalid scheme GUID")?;
+    // 2 = ERROR_FILE_NOT_FOUND: the copy was never created (or already removed).
+    let rc = unsafe { PowerDeleteScheme(None, &g) };
+    if rc.0 == 0 || rc.0 == 2 {
+        Ok(())
+    } else {
+        Err(format!("PowerDeleteScheme failed (code {})", rc.0))
+    }
 }
 
 // ── Value indices ─────────────────────────────────────────────

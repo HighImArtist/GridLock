@@ -359,6 +359,8 @@ export interface Capabilities {
   ok: boolean;
   cpu_name: string;
   cpu_is_amd: boolean;
+  /** 3D V-Cache layout from the CPU name (amd.rs x3d_kind). dual_ccd = 7900X3D/7950X3D/9900X3D/9950X3D (+HX3D laptops). */
+  cpu_x3d?: X3dKind;
   /** AMD driver class key + current ULPS state; null when the driver doesn't expose EnableUlps (lever hides). */
   amd_ulps: { key: string; enabled: boolean } | null;
   gpu_count: number;
@@ -466,3 +468,168 @@ export interface LatencyDetect {
   bulk_apps: string[];
 }
 export interface LatencyApplyResult { ok: boolean; msg?: string; error?: string; needs_admin?: boolean }
+// ── Troubleshooter: Diagnose (diagnose.rs) and Drivers (drivers.rs) ──
+export type Severity = 'ok' | 'warn' | 'danger';
+/** A fix the health report offers. Every target is an allowlisted backend id. */
+export type DiagFix =
+  | { kind: 'repair'; target: string; label: string }
+  | { kind: 'page'; page: string; label: string }
+  | { kind: 'tab'; tab: 'drivers'; label: string }
+  | { kind: 'mdsched'; label: string };
+export interface DiagFinding {
+  id: string;
+  area: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  fix: DiagFix | null;
+}
+export interface DiagReport {
+  ok: boolean;
+  error?: string;
+  elevated?: boolean;
+  findings?: DiagFinding[];
+  bugchecks?: { time: string; code: string | null; name: string | null }[];
+  dumps?: { ok: boolean; items: { name: string; time: string; size: number }[] };
+  crashes?: { app: string; crashes: number; hangs: number; last: string }[];
+  boot?: string | null;
+  uptime_s?: number | null;
+  stability?: { value: number; time: string } | null;
+}
+export interface ActionResult { ok: boolean; needs_admin?: boolean; error?: string }
+
+export type DriverCategory = 'gpu' | 'chipset' | 'network' | 'audio' | 'storage';
+export interface DriverRow {
+  category: DriverCategory;
+  name: string;
+  provider: string;
+  version: string;
+  date: string;
+  inf: string;
+  signed: boolean;
+}
+export interface ProblemDevice { name: string; class: string; code: number; present: boolean; meaning: string }
+export interface DriverInventory {
+  ok: boolean;
+  error?: string;
+  drivers?: DriverRow[];
+  problems?: ProblemDevice[];
+  gpus?: { name: string; vendor: 'nvidia' | 'amd' | 'intel' | null }[];
+  vendor_tools?: { vendor: string; tool: string; url: string }[];
+}
+export interface DriverUpdate {
+  id: string;
+  title: string;
+  version: string | null;
+  driver_class: string;
+  provider: string;
+  manufacturer: string;
+  model: string;
+  date: string;
+  size: number;
+  downloaded: boolean;
+}
+export interface DriverSearch { ok: boolean; error?: string; updates?: DriverUpdate[]; result?: string }
+/** `driver_install_progress` event payload. */
+export interface DriverInstallProgress { stage: 'search' | 'download' | 'install'; msg?: string; index?: number; total?: number; title?: string }
+export interface DriverInstallResult {
+  id: string;
+  title: string;
+  stage: 'download' | 'install' | 'error';
+  code: number;
+  status: string;
+  hresult: string;
+  reboot: boolean;
+  error?: string | null;
+  ok: boolean;
+}
+/** `driver_install_done` event payload. */
+export interface DriverInstallDone { ok: boolean; results: DriverInstallResult[]; missing: string[]; reboot: boolean; error?: string | null }
+// ── AMD Optimizer (amd.rs) ───────────────────────────────────
+export type X3dKind = 'none' | 'single_ccd' | 'dual_ccd' | 'dual_cache';
+
+export interface AmdPowerIssue {
+  id: 'boost' | 'idle' | 'balanced' | 'parking';
+  severity: 'bad' | 'warn';
+  title: string;
+  detail: string;
+}
+export interface AmdPowerHealth {
+  ok: boolean;
+  error?: string;
+  scheme_guid?: string;
+  scheme_name?: string;
+  scheme_class?: 'balanced' | 'high' | 'ultimate' | 'ryzen' | 'other';
+  cpmincores?: number | null;
+  cpmincores_default?: number | null;
+  boost_mode?: number | null;
+  idle_disabled?: boolean | null;
+  issues?: AmdPowerIssue[];
+}
+export interface AmdVcacheCheck {
+  id: 'device' | 'service' | 'plan' | 'parking' | 'gamemode' | 'gamebar' | 'chipset';
+  label: string;
+  /** null = couldn't tell */
+  ok: boolean | null;
+  value: string | null;
+  fix: string | null;
+}
+export interface AmdVcacheApp {
+  key_name: string;
+  ends_with: string | null;
+  type: number | null;
+  /** created by GridLock (only these can be removed here) */
+  gridlock: boolean;
+}
+export interface AmdVcache {
+  device_present: boolean;
+  service: string;
+  driver: string;
+  game_mode: boolean;
+  game_bar_version: string | null;
+  prefs_available: boolean;
+  /** 0 = prefer frequency CCD (AMD default), 1 = prefer cache CCD; null = not set */
+  default_type: number | null;
+  apps: AmdVcacheApp[];
+  checks: AmdVcacheCheck[];
+}
+export interface AmdCpuStatus {
+  ok: boolean;
+  cpu_name: string;
+  x3d: X3dKind;
+  zen: number | null;
+  elevated: boolean;
+  chipset_version: string | null;
+  power: AmdPowerHealth;
+  vcache: AmdVcache | null;
+}
+export interface AmdChecks {
+  ok: boolean;
+  cpu_name: string;
+  zen: number | null;
+  os_build: number;
+  os_ubr: number;
+  branch_fix: 'present' | 'missing' | 'win10' | 'not_applicable';
+  memory: { modules: { type: number; rated: number; configured: number }[]; verdict: 'likely_off' | 'on' | 'ok' | 'unknown' };
+  hvci: 'running' | 'configured' | 'off' | 'unknown';
+  chipset_version: string | null;
+  bcd: { readable: boolean; needs_admin?: boolean; error?: string; elements?: { element: string; value: string }[] };
+  elevated: boolean;
+}
+export interface AmdGpuStatus {
+  ok: boolean;
+  gpus: { name: string; vendor: string; largest_bar_mib: number | null; rebar: 'on' | 'off' | 'unknown' }[];
+  radeon_software: boolean;
+}
+export interface AmdActionResult {
+  ok: boolean;
+  msg?: string;
+  error?: string;
+  needs_admin?: boolean;
+  x3d_blocked?: boolean;
+  reboot?: boolean;
+  apps?: AmdVcacheApp[];
+  default_type?: number | null;
+  steps?: { step: string; ok: boolean; msg: string; needs_admin?: boolean }[];
+  game_bar_missing?: boolean;
+}

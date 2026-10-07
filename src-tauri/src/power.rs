@@ -144,15 +144,26 @@ pub fn core_parking_status() -> Value {
 /// Disable core parking (min unparked = 100%) or hand it back to Windows (0%).
 /// Reversible (S5): the true original AC+DC indices are captured to the restore
 /// manifest first (first-write-wins), so Restore Points can revert exactly.
+///
+/// Dual-CCD X3D guard: AMD's V-Cache optimizer works BY parking the frequency
+/// CCD during games, so disabling parking there is refused unless the user
+/// explicitly confirmed (`force`).
 #[tauri::command(async)]
-pub fn set_core_parking(disable: bool) -> Value {
+pub fn set_core_parking(disable: bool, force: Option<bool>) -> Value {
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = disable;
+        let _ = (disable, force);
         return serde_json::json!({ "ok": false, "error": "Windows only" });
     }
     #[cfg(target_os = "windows")]
     {
+        if disable
+            && !force.unwrap_or(false)
+            && crate::amd::x3d_kind(&cpu_name()) == crate::amd::X3dKind::DualCcd
+        {
+            return serde_json::json!({ "ok": false, "x3d_blocked": true,
+                "error": "Not changed: on a dual-CCD X3D processor, AMD's V-Cache optimizer needs core parking to keep games on the V-Cache CCD." });
+        }
         let Some(scheme) = get_active_scheme() else {
             return serde_json::json!({ "ok": false, "error": "No active power scheme" });
         };

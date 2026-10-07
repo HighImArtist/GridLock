@@ -130,7 +130,8 @@ export function NetworkLatency() {
   async function refresh() {
     setDetecting(true);
     const d = await invoke<LatencyDetect>('latency_detect');
-    setDetect(d ?? null);
+    // Only accept a well-formed answer: an error/partial reply must not crash the panel.
+    setDetect(d && Array.isArray(d.bulk_apps) ? d : null);
     setDetecting(false);
   }
   useEffect(() => { void refresh(); }, []);

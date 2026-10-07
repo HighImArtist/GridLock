@@ -2,12 +2,15 @@
 // Native metrics (sysinfo) — NO PowerShell popups for monitoring
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod amd;
 mod anticheat;
 mod capability;
 mod comsec;
 mod debloat;
 mod defense;
+mod diagnose;
 mod display;
+mod drivers;
 mod eula;
 mod gpu;
 mod interceptor;
@@ -1274,12 +1277,28 @@ fn main() {
             power::power_throttle_status,
             power::core_parking_status,
             power::set_core_parking,
+            amd::amd_cpu_status,
+            amd::amd_power_repair,
+            amd::amd_x3d_apply_recommended,
+            amd::amd_vcache_start_service,
+            amd::amd_vcache_set_default,
+            amd::amd_vcache_app_add,
+            amd::amd_vcache_app_remove,
+            amd::amd_checks,
+            amd::amd_gpu_status,
+            amd::amd_open,
+            amd::amd_bcd_remove,
             msimode::msimode_list,
             msimode::msimode_apply,
             troubleshoot::ts_repair,
             troubleshoot::ts_driver_scan,
             troubleshoot::ts_launch_pack,
             troubleshoot::ts_anticheat_check,
+            drivers::drv_inventory,
+            drivers::drv_wu_search,
+            drivers::drv_wu_install,
+            diagnose::diag_report,
+            diagnose::diag_memory_test,
             scanner::scan_file,
             scanner::scan_url,
             scanner::vt_key_status,
@@ -1312,6 +1331,12 @@ fn main() {
             precision::open_system_restore,
             tweaks::tweak_action,
             tweaks::winget_install,
+            tweaks::remove_registry,
+            tweaks::classic_menu_status,
+            tweaks::classic_menu_set,
+            tweaks::ultimate_status,
+            tweaks::ultimate_set,
+            tweaks::tweak_restore_point,
             debloat::debloat_removable,
             debloat::debloat_uninstall,
             debloat::debloat_auto,
