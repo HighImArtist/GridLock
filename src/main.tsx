@@ -9,6 +9,8 @@ import { App } from './App';
 import { initTheme } from './theme';
 import { startMetrics } from './metrics';
 import { addAudit } from './ui/audit';
+import { pushVerdict, quarantineRev } from './ui/verdicts';
+import type { InterceptVerdict } from './types';
 import { getSecurityStatus } from './security';
 import { listen } from './ipc';
 import type { SecurityEventPayload } from './types';
@@ -52,6 +54,11 @@ async function boot() {
   void listen<SecurityEventPayload>('security_event', (e) => {
     const { action, detail, level } = e.payload;
     addAudit(action, detail, level);
+  });
+  // Interceptor verdicts that need a decision → the shell's alert dialog.
+  void listen<InterceptVerdict>('intercept_verdict', (e) => {
+    pushVerdict(e.payload);
+    if (e.payload.outcome !== 'kept') quarantineRev.set((n) => n + 1);
   });
 
   addAudit('GRIDLOCK START', `v${__APP_VERSION__} Beta — React frontend online`, 'ok');

@@ -9,6 +9,7 @@ import {
   RefreshCw, ScanSearch, ScrollText, Share2, Shield, ShieldCheck, UserCheck, Zap, type LucideIcon,
 } from 'lucide-react';
 import { Switch } from '../components/Controls';
+import { DefenderBoosters } from '../components/DefenderBoosters';
 import { invoke } from '../ipc';
 import { getSecurityStatus, securityFetchedAt } from '../security';
 import { useKillswitchStatus } from '../vpn';
@@ -308,6 +309,8 @@ export function SecurityCenter() {
           <div className="sec-item"><span className="sec-icon"><UserCheck size={16} strokeWidth={1.75} aria-hidden /></span><div className="sec-text"><div className="sec-name">UAC enabled</div></div><Badge {...(audit ? onOff(audit.uac, 'enabled', 'off') : na)} /></div>
         </div>
       </div>
+
+      <DefenderBoosters />
 
       <div className="card mb8">
         <div className="card-title"><ShieldCheck aria-hidden strokeWidth={1.75} />

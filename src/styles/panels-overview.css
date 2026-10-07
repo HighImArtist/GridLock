@@ -101,3 +101,23 @@ tr:hover .sm-kill, .sm-kill:focus-visible { opacity: 1; }
 /* ── LoadFailed (shared) ─────────────────────────────────── */
 .load-failed { margin-bottom: 0; align-items: center; }
 .load-failed .alert-icon { margin-top: 0; }
+
+/* Verdict (manual scan + interceptor alert) */
+.vd { margin-top: 8px; }
+.vd-head { display: flex; align-items: center; gap: 8px; }
+.vd-headline { font-size: 13px; font-weight: 500; color: var(--text); }
+.vd-reasons { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.vd-r { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.5; color: var(--text2); }
+.vd-r svg { flex-shrink: 0; margin-top: 2px; }
+.vd-bad { color: var(--text); }
+.vd-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.vd-actions .btn-quiet { margin-right: auto; }
+.q-row .sec-text { min-width: 0; }
+.q-row .sec-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Protection boosters */
+.sc-boost-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; color: var(--text3); margin: 10px 0 12px; }
+.sc-boost-state b { color: var(--text); font-weight: 500; }
+.sc-boost-state .btn { margin-left: auto; }
+.sc-boost-group + .sc-boost-group { margin-top: 12px; }
+.sc-boost-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); padding: 6px 0 2px; border-bottom: 1px solid var(--border); }

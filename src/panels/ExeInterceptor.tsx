@@ -1,10 +1,11 @@
-// EXE Interceptor. Arms/disarms the in-process Rust watcher, manual deep
-// file scan (GridLock heuristics + Defender engine), WDAC Policy Guard,
+// EXE Interceptor. Arms/disarms the in-process Rust watcher and its
+// auto-quarantine settings, the manual deep file scan (the same layered verdict
+// the watcher uses), the quarantine, WDAC Policy Guard,
 // Malwarebytes read-only integration, headless Defender quick scan, and the
 // VirusTotal-backed URL scanner (blind proxy — key stays in Rust). Same backend
 // contract as v2; nothing here exposes a key or fabricates a verdict.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Ban, ExternalLink, Eye, FileLock2, FileSearch, FolderOpen, Globe, Link2, RefreshCw, ScanSearch, ScrollText, ShieldCheck, Undo2 } from 'lucide-react';
+import { Archive, Ban, ExternalLink, Eye, FileLock2, FileSearch, FolderOpen, Globe, Link2, RefreshCw, RotateCcw, ScanSearch, ScrollText, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
 import { Switch } from '../components/Controls';
 import { invoke, pickFile } from '../ipc';
 import { useSwr } from '../hooks/useSwr';
@@ -13,47 +14,66 @@ import { showNotif } from '../ui/notify';
 import { showConfirm } from '../ui/confirm';
 import { addAudit } from '../ui/audit';
 import { createStore, useStore, defenderScanBusy } from '../ui/jobs';
-import type { FileScan, InterceptorState, UrlScan, PolicyGuardStatus, MbStatus, MbDetections } from '../types';
-
-const RISK = {
-  LOW: { badge: 'badge-ok' },
-  MEDIUM: { badge: 'badge-warn' },
-  HIGH: { badge: 'badge-danger' },
-} as const;
+import { quarantineRev } from '../ui/verdicts';
+import { VerdictView } from '../components/VerdictView';
+import type { FileScan, FileVerdict, InterceptConfig, InterceptorState, QuarantineItem, UrlScan, PolicyGuardStatus, MbStatus, MbDetections } from '../types';
 
 // Headless quick-scan state outlives the panel (a scan runs for minutes), so
 // navigating away and back can't re-enable the button mid-scan.
 const glScanJob = createStore<{ running: boolean; tone: string; text: string } | null>(null);
 
-function ScanResult({ r, avLine }: { r: FileScan; avLine?: { tone: string; text: string } }) {
-  if (!r.ok) return <div className="ex-status ovt-danger">Scan failed: {r.error ?? 'unknown error'}</div>;
-  const label = r.risk_label ?? 'LOW';
-  const v = RISK[label] ?? RISK.LOW;
-  const name = (r.path ?? '').split('\\').pop() ?? r.path ?? '';
-  const sizeMb = r.size != null ? `${(r.size / 1048576).toFixed(2)} MB` : '—';
-  const vt = r.vt_status === 'found' ? `${r.vt_malicious}/${r.vt_total} engines flagged`
-    : r.vt_status === 'unknown' ? 'hash unseen'
-    : r.vt_status === 'rate_limited' ? 'rate-limited (4/min)' : 'unavailable';
+const AUDIT_LEVEL: Record<FileVerdict['level'], 'ok' | 'warn' | 'danger'> = { clean: 'ok', caution: 'warn', suspicious: 'danger', malicious: 'danger' };
+
+function QuarantineCard() {
+  const rev = useStore(quarantineRev);
+  const { data, refresh } = useSwr<{ ok: boolean; items: QuarantineItem[] }>('quarantine_list');
+  useEffect(() => { refresh(); }, [rev, refresh]);
+  const items = data?.items ?? [];
+  const restore = (q: QuarantineItem) => showConfirm(
+    `Restore ${q.name}?`,
+    `It goes back to ${q.original_path} with its download mark, so Windows SmartScreen still checks it when you open it.\n\nOnly do this if you're sure it's safe.${q.reason ? `\n\nIt was quarantined because: ${q.reason}` : ''}`,
+    async () => {
+      const r = await invoke<{ ok: boolean; path?: string; error?: string }>('quarantine_restore', { id: q.id });
+      if (r?.ok) { showNotif(`Restored to ${r.path}`, '✓'); addAudit('QUARANTINE', `${q.name} restored by user`, 'warn'); }
+      else showNotif(r?.error ?? 'Restore failed', '✕');
+      quarantineRev.set((n) => n + 1);
+    },
+    undefined,
+    { confirmLabel: 'Restore', cancelLabel: 'Keep in quarantine' },
+  );
+  const remove = (q: QuarantineItem) => showConfirm(
+    `Delete ${q.name} permanently?`,
+    'The quarantined copy is erased. This can\'t be undone.',
+    async () => {
+      const r = await invoke<{ ok: boolean; error?: string }>('quarantine_delete', { id: q.id });
+      if (r?.ok) { showNotif(`${q.name} deleted`, '✓'); addAudit('QUARANTINE', `${q.name} deleted`, 'ok'); }
+      else showNotif(r?.error ?? 'Delete failed', '✕');
+      quarantineRev.set((n) => n + 1);
+    },
+    undefined,
+    { confirmLabel: 'Delete' },
+  );
   return (
-    <>
-      <div className="flex-between">
-        <div className="ex-name">{name}</div>
-        <span className={`sec-badge ${v.badge}`}>risk {label.toLowerCase()} · {r.risk ?? 0}</span>
+    <div className="card mb8">
+      <div className="card-title"><Archive aria-hidden strokeWidth={1.75} />
+        Quarantine
+        <span className="meta">{items.length ? `${items.length} item${items.length === 1 ? '' : 's'}` : 'empty'}</span>
       </div>
-      <dl className="ex-facts">
-        <dt>Size</dt><dd className="num">{sizeMb}</dd>
-        <dt>Entropy</dt><dd className="num">{r.entropy ?? '—'}</dd>
-        <dt>Signature</dt><dd>{r.signed ? `signed: ${r.signer ?? ''}` : 'unsigned'}</dd>
-        <dt>VirusTotal</dt><dd>{vt}</dd>
-        <dt>SHA256</dt><dd className="num ex-wrap">{r.sha256 ?? '—'}</dd>
-      </dl>
-      {(r.findings ?? []).length > 0 && (
-        <ul className="ex-findings">
-          {(r.findings ?? []).map((f, i) => <li key={i}>{f}</li>)}
-        </ul>
-      )}
-      {avLine && <div className={`ex-status ${avLine.tone}`}>{avLine.text}</div>}
-    </>
+      <p className="ex-copy">Files GridLock removed are stored scrambled so they can't run. Detections Microsoft Defender removed itself are in Windows Security → Protection history.</p>
+      {items.length === 0 ? (
+        <div className="empty">Nothing in quarantine.</div>
+      ) : items.map((q) => (
+        <div className="sec-item q-row" key={q.id}>
+          <div className="sec-text">
+            <span className="sec-name ex-wrap">{q.name}</span>
+            <span className="sec-desc ex-wrap">{new Date(q.when * 1000).toLocaleString()} · {q.original_path}{q.reason ? ` · ${q.reason}` : ''}</span>
+          </div>
+          <span className={`sec-badge ${q.level === 'malicious' || q.level === 'suspicious' ? 'badge-danger' : 'badge-neutral'}`}>{q.level}</span>
+          <button type="button" className="btn btn-quiet" onClick={() => restore(q)}><RotateCcw size={14} strokeWidth={1.75} aria-hidden /> Restore</button>
+          <button type="button" className="btn btn-quiet" onClick={() => remove(q)}><Trash2 size={14} strokeWidth={1.75} aria-hidden /> Delete</button>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -68,7 +88,16 @@ export function ExeInterceptor() {
 
   // Manual scan
   const [scanStatus, setScanStatus] = useState('');
-  const [scan, setScan] = useState<{ r: FileScan; avLine?: { tone: string; text: string } } | null>(null);
+  const [scan, setScan] = useState<FileScan | null>(null);
+  const [qBusy, setQBusy] = useState(false);
+
+  // Interceptor settings
+  const { data: cfg, refresh: refreshCfg } = useSwr<InterceptConfig>('interceptor_config');
+  const setCfg = async (next: InterceptConfig) => {
+    const r = await invoke<{ ok: boolean }>('set_interceptor_config', { config: next });
+    if (!r?.ok) showNotif('Could not save the interceptor settings', '✕');
+    refreshCfg();
+  };
 
   // Policy Guard
   const { data: pgState, refresh: refreshPg } = useSwr<PolicyGuardStatus>('policy_guard_status');
@@ -113,33 +142,34 @@ export function ExeInterceptor() {
 
   const browseScan = async () => {
     const path = await pickFile([
-      { name: 'Executables & Installers', extensions: ['exe', 'msi', 'dll', 'bat', 'ps1'] },
+      { name: 'Programs, installers, scripts & archives', extensions: ['exe', 'msi', 'msix', 'dll', 'scr', 'bat', 'cmd', 'ps1', 'vbs', 'js', 'hta', 'lnk', 'jar', 'zip', 'rar', '7z', 'iso'] },
       { name: 'All Files', extensions: ['*'] },
     ]);
     if (!path) return;
-    setScanStatus('Scanning… (signature + VirusTotal + Defender engine)');
+    setScanStatus('Scanning… Defender engine, signature, origin, disguise checks and reputation');
     setScan(null);
-    const defenderP = invoke<{ ok: boolean; infected?: boolean; threats?: string[]; error?: string }>('defender_scan_file', { path });
     const r = await invoke<FileScan>('scan_file', { path });
-    if (!r) { setScanStatus(''); return; }
-    const name = path.split('\\').pop() ?? path;
-    if (r.ok) {
-      const lvl = r.risk_label === 'HIGH' ? 'danger' : r.risk_label === 'MEDIUM' ? 'warn' : 'ok';
-      addAudit('FILE SCAN', `${name} — risk ${r.risk_label} (${r.risk})`, lvl);
-    }
-    setScan({ r });
-    setScanStatus('Defender engine scanning…');
-    const av = await defenderP;
     setScanStatus('');
-    const avLine = !av?.ok
-      ? { tone: '', text: `Defender engine: ${av?.error ?? 'unavailable'}` }
-      : av.infected
-        ? { tone: 'ovt-danger', text: `Defender engine: infected — ${(av.threats ?? []).join(', ') || 'threat detected & actioned by Defender'}` }
-        : { tone: 'ovt-ok', text: 'Defender engine: clean (signature scan)' };
-    setScan({ r, avLine });
-    if (av?.ok) {
-      addAudit('AV ENGINE', `${name} — ${av.infected ? `INFECTED: ${(av.threats ?? []).join(', ')}` : 'clean'}`, av.infected ? 'danger' : 'ok');
-      if (av.infected) showNotif(`Defender flagged ${name} — threat actioned`, '⚠');
+    if (!r) return;
+    setScan(r);
+    if (r.ok && 'level' in r) {
+      addAudit('FILE SCAN', `${r.name} — ${r.level.toUpperCase()}: ${r.headline}`, AUDIT_LEVEL[r.level]);
+      if (r.level === 'malicious') showNotif(`${r.name} is malicious — quarantine it`, '⚠');
+    }
+  };
+
+  const quarantineScanned = async (v: FileVerdict) => {
+    setQBusy(true);
+    const reason = v.reasons.filter((x) => x.tone === 'bad' || x.tone === 'warn').slice(0, 3).map((x) => x.text).join(' · ');
+    const r = await invoke<{ ok: boolean; error?: string }>('quarantine_file', { path: v.path, level: v.level, reason });
+    setQBusy(false);
+    if (r?.ok) {
+      showNotif(`${v.name} moved to quarantine`, '✓');
+      addAudit('QUARANTINE', `${v.name} — quarantined after manual scan`, 'ok');
+      setScan(null);
+      quarantineRev.set((n) => n + 1);
+    } else {
+      showNotif(r?.error ?? 'Could not quarantine the file', '✕');
     }
   };
 
@@ -222,13 +252,13 @@ export function ExeInterceptor() {
     }
   };
 
-  const intEvents = events.filter((e) => /INTERCEPT|FILE SCAN/i.test(e.action)).slice(0, 30);
+  const intEvents = events.filter((e) => /INTERCEPT|FILE SCAN|QUARANTINE/i.test(e.action)).slice(0, 30);
 
   return (
     <>
       <div className="page-header">
         <div className="page-title">EXE Interceptor</div>
-        <div className="page-sub">Inspects downloaded programs (signer, fingerprint, reputation). It warns; it does not block.</div>
+        <div className="page-sub">Checks every new download that can run code — with Microsoft Defender, the file's origin, its signature and disguise checks — and quarantines what's dangerous.</div>
       </div>
 
       <div className="grid2 mb8">
@@ -241,11 +271,29 @@ export function ExeInterceptor() {
             </div>
           </div>
           <p className="ex-copy">
-            Watches <b>{dirs}</b> for new <code>.exe</code> / <code>.msi</code> files. Each catch is locked against writes while it is
-            inspected, its Authenticode signature is validated with <b>WinVerifyTrust</b>, then it is hashed and checked against
-            VirusTotal. Verdicts stream to the Dashboard and the audit log.
+            Watches <b>{dirs}</b> (including folders you extract into Downloads) for programs, installers, scripts, shortcuts,
+            disk images and archives. Each file is locked while it's checked: <b>Microsoft Defender</b> scans it (inside archives
+            too), scripts go through the Windows script scanner (<b>AMSI</b>), and GridLock checks where it was downloaded from,
+            its signature and publisher, disguised names like <code>photo.jpg.exe</code>, packers, password-protected archives
+            and VirusTotal reputation.
           </p>
-          <p className="ex-copy dim">Advisory only: it flags risky downloads but does not stop them running. To block unsigned code, enforce Policy Guard.</p>
+          <div className="sec-item">
+            <div className="sec-text">
+              <span className="sec-name">Quarantine malicious files automatically</span>
+              <span className="sec-desc">When Defender, the script scanner or VirusTotal says it's malware. Recommended.</span>
+            </div>
+            <Switch checked={cfg?.quarantine_malicious ?? true} disabled={!cfg} label="Quarantine malicious files automatically"
+              onChange={(on) => cfg && void setCfg({ ...cfg, quarantine_malicious: on })} />
+          </div>
+          <div className="sec-item">
+            <div className="sec-text">
+              <span className="sec-name">Strict mode: quarantine suspicious files too</span>
+              <span className="sec-desc">Also removes unsigned programs from the internet that nobody vouches for. Safest for friends and family; restore anything you trust from the quarantine below.</span>
+            </div>
+            <Switch checked={cfg?.quarantine_suspicious ?? false} disabled={!cfg} label="Strict mode"
+              onChange={(on) => cfg && void setCfg({ ...cfg, quarantine_suspicious: on })} />
+          </div>
+          <p className="ex-copy dim">No scanner catches everything. A suspicious verdict means "don't open this unless you trust exactly where it came from".</p>
         </div>
 
         <div className="card">
@@ -256,13 +304,33 @@ export function ExeInterceptor() {
             </button>
           </div>
           <p className="ex-copy">
-            SHA256, signature and publisher, entropy, PE header and VirusTotal reputation, plus an antivirus verdict from
-            Defender's built-in scanner (MpCmdRun). No third-party AV required.
+            Runs the same checks as the interceptor on any file: Defender engine (archives included), script scan, download
+            origin, signature and publisher, disguise and structure checks, and VirusTotal reputation.
           </p>
           {scanStatus && <div className="ex-status" role="status">{scanStatus}</div>}
-          {scan && <div className="ex-result"><ScanResult r={scan.r} avLine={scan.avLine} /></div>}
+          {scan && (
+            <div className="ex-result">
+              {!scan.ok || !('level' in scan) ? (
+                <div className="ex-status ovt-danger">Scan failed: {scan.error ?? 'unknown error'}</div>
+              ) : (
+                <>
+                  <div className="flex-between">
+                    <div className="ex-name">{scan.name}</div>
+                    {scan.level !== 'clean' && (
+                      <button type="button" className="btn btn-danger" disabled={qBusy} onClick={() => void quarantineScanned(scan)}>
+                        <Archive size={14} strokeWidth={1.75} aria-hidden /> {qBusy ? 'Quarantining…' : 'Quarantine'}
+                      </button>
+                    )}
+                  </div>
+                  <VerdictView v={scan} />
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      <QuarantineCard />
 
       <div className="card mb8">
         <div className="card-title"><FileLock2 aria-hidden strokeWidth={1.75} />
@@ -397,7 +465,7 @@ export function ExeInterceptor() {
           {intEvents.length > 0 && <span className="meta">{intEvents.length}</span>}
         </div>
         {intEvents.length === 0 ? (
-          <div className="empty">No intercepts yet. Arm the interceptor, then download or drop an .exe or .msi into Downloads or Desktop.</div>
+          <div className="empty">No intercepts yet. Arm the interceptor, then download a program, script or archive into Downloads or Desktop.</div>
         ) : (
           intEvents.map((e, i) => (
             <div className={`audit-row audit-${e.level}`} key={i}>

@@ -1,15 +1,14 @@
 // ════════════════════════════════════════════════════════════
-// EXE/MSI INTERCEPTOR — in-process notify watcher + WinVerifyTrust + TOCTOU lock
+// DOWNLOAD INTERCEPTOR — in-process notify watcher → layered verdict → action
 // ════════════════════════════════════════════════════════════
-// Replaces the legacy PowerShell scheduled-task watcher: no persistent external
-// process, no script on disk, no Register-WmiEvent. A `notify` (ReadDirectory-
-// ChangesW) watcher on Downloads + Desktop catches new .exe/.msi files, locks
-// each one against modification, validates its Authenticode signature natively,
-// and streams a verdict to the UI as a `security_event`.
-use crate::scanner::{vt_lookup, VtResult};
+// A `notify` (ReadDirectoryChangesW) watcher on Downloads (including folders
+// extracted inside it) and Desktop catches every new file that can run code —
+// programs, installers, scripts, shortcuts, disk images, archives. Each one is
+// locked against modification, judged by verdict.rs (Defender + AMSI + origin
+// + signature + disguise + structure + reputation), and malicious files are
+// removed. Verdicts stream to the UI as `intercept_verdict` + `security_event`.
 use crate::util::ps;
 use once_cell::sync::Lazy;
-use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use tauri::Emitter;
 
@@ -94,243 +93,168 @@ fn watch_dirs() -> Vec<std::path::PathBuf> {
     dirs
 }
 
-// TOCTOU guard: open with FILE_SHARE_READ only, so no other process can write,
-// rename, or delete the file while we hold the handle — the bytes we hash and
-// the bytes WinVerifyTrust validates are the bytes that stay on disk after the
-// verdict. Retries while the browser still holds its own write handle finishing
-// the download; bails if the file disappears (e.g. a .crdownload swap).
-fn lock_deny_write(path: &std::path::Path) -> Option<std::fs::File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_SHARE_READ: u32 = 0x1;
-    for _ in 0..30 {
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(path)
-        {
-            Ok(f) => return Some(f),
-            Err(_) => {
-                if !path.exists() {
-                    return None;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(1000));
-            }
-        }
-    }
-    None
+// ── Settings ─────────────────────────────────────────────────
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug)]
+pub struct InterceptConfig {
+    /// Quarantine files an antivirus engine (or VirusTotal) calls malicious.
+    pub quarantine_malicious: bool,
+    /// Strict mode: also quarantine Suspicious files (restorable).
+    pub quarantine_suspicious: bool,
 }
 
-// SHA256 + entropy (first 1MB, same budget as file_entropy) + MZ header in one
-// streaming pass over the LOCKED handle — never re-opens by path.
-fn analyze_locked(file: &mut std::fs::File) -> (String, f64, bool, u64) {
-    use std::io::{Read, Seek};
-    let _ = file.seek(std::io::SeekFrom::Start(0));
-    let mut hasher = Sha256::new();
-    let mut counts = [0u64; 256];
-    let mut entropy_seen = 0usize;
-    let mut first2 = [0u8; 2];
-    let mut got = 0usize;
-    let mut total = 0u64;
-    let mut buf = [0u8; 65536];
-    loop {
-        let n = match file.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => n,
-        };
-        hasher.update(&buf[..n]);
-        while got < 2 && got < n {
-            first2[got] = buf[got];
-            got += 1;
-        }
-        if entropy_seen < 1_000_000 {
-            let take = n.min(1_000_000 - entropy_seen);
-            for &b in &buf[..take] {
-                counts[b as usize] += 1;
-            }
-            entropy_seen += take;
-        }
-        total += n as u64;
-    }
-    let mut entropy = 0.0;
-    if entropy_seen > 0 {
-        for &c in &counts {
-            if c > 0 {
-                let prob = c as f64 / entropy_seen as f64;
-                entropy -= prob * prob.log2();
-            }
-        }
-    }
-    let is_pe = got == 2 && first2 == [0x4D, 0x5A];
-    (format!("{:x}", hasher.finalize()), entropy, is_pe, total)
-}
-
-enum SigVerdict {
-    Valid,
-    Unsigned,
-    NotSignable, // SIP can't parse it — malformed/truncated PE or unknown format
-    Tampered,
-    Untrusted(&'static str),
-    Failed(String),
-}
-
-// Native Authenticode validation via WinVerifyTrust on the locked handle.
-// WTD_UI_NONE + no online revocation fetch: fast and offline-safe.
-fn verify_authenticode(path: &std::path::Path, file: &std::fs::File) -> SigVerdict {
-    use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{
-        CERT_E_CHAINING, CERT_E_EXPIRED, CERT_E_REVOKED, CERT_E_UNTRUSTEDROOT, HANDLE, HWND,
-        TRUST_E_BAD_DIGEST, TRUST_E_EXPLICIT_DISTRUST, TRUST_E_NOSIGNATURE,
-        TRUST_E_PROVIDER_UNKNOWN, TRUST_E_SUBJECT_FORM_UNKNOWN, TRUST_E_SUBJECT_NOT_TRUSTED,
-    };
-    use windows::Win32::Security::WinTrust::{
-        WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0,
-        WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOKE_NONE,
-        WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
-    };
-
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    let file_info = WINTRUST_FILE_INFO {
-        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
-        pcwszFilePath: PCWSTR(wide.as_ptr()),
-        // The locked handle — WinVerifyTrust reads the same bytes we hashed.
-        hFile: HANDLE(file.as_raw_handle()),
-        pgKnownSubject: std::ptr::null_mut(),
-    };
-    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    let mut data = WINTRUST_DATA {
-        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
-        dwUIChoice: WTD_UI_NONE,
-        fdwRevocationChecks: WTD_REVOKE_NONE,
-        dwUnionChoice: WTD_CHOICE_FILE,
-        Anonymous: WINTRUST_DATA_0 { pFile: &file_info as *const _ as *mut _ },
-        dwStateAction: WTD_STATEACTION_VERIFY,
-        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL,
-        ..Default::default()
-    };
-    let hwnd = HWND(std::ptr::null_mut());
-    let status = unsafe { WinVerifyTrust(hwnd, &mut action, &mut data as *mut _ as *mut _) };
-    // Always release the provider's verification state.
-    data.dwStateAction = WTD_STATEACTION_CLOSE;
-    unsafe { WinVerifyTrust(hwnd, &mut action, &mut data as *mut _ as *mut _) };
-
-    let hr = windows::core::HRESULT(status);
-    if hr.is_ok() {
-        SigVerdict::Valid
-    } else if hr == TRUST_E_NOSIGNATURE {
-        SigVerdict::Unsigned
-    } else if hr == TRUST_E_SUBJECT_FORM_UNKNOWN || hr == TRUST_E_PROVIDER_UNKNOWN {
-        SigVerdict::NotSignable
-    } else if hr == TRUST_E_BAD_DIGEST {
-        SigVerdict::Tampered
-    } else if hr == TRUST_E_EXPLICIT_DISTRUST || hr == CERT_E_REVOKED {
-        SigVerdict::Untrusted("certificate revoked/distrusted")
-    } else if hr == CERT_E_UNTRUSTEDROOT || hr == CERT_E_CHAINING {
-        SigVerdict::Untrusted("self-signed or untrusted certificate chain")
-    } else if hr == CERT_E_EXPIRED {
-        SigVerdict::Untrusted("expired certificate")
-    } else if hr == TRUST_E_SUBJECT_NOT_TRUSTED {
-        SigVerdict::Untrusted("publisher not trusted")
-    } else {
-        SigVerdict::Failed(format!("0x{:08X}", status as u32))
+impl Default for InterceptConfig {
+    fn default() -> Self {
+        Self { quarantine_malicious: true, quarantine_suspicious: false }
     }
 }
 
-// Full per-file pipeline, run on its own thread per intercepted binary:
-// lock → hash/entropy/PE → WinVerifyTrust → VT hash reputation → emit verdict.
+fn config_path() -> std::path::PathBuf {
+    crate::quarantine::store_dir().join("interceptor.json")
+}
+
+static CONFIG: Lazy<Mutex<InterceptConfig>> = Lazy::new(|| {
+    let c = std::fs::read(config_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    Mutex::new(c)
+});
+
+#[tauri::command(async)]
+pub fn interceptor_config() -> InterceptConfig {
+    *CONFIG.lock().unwrap()
+}
+
+#[tauri::command(async)]
+pub fn set_interceptor_config(config: InterceptConfig) -> serde_json::Value {
+    *CONFIG.lock().unwrap() = config;
+    let ok = serde_json::to_vec_pretty(&config)
+        .ok()
+        .map(|b| std::fs::write(config_path(), b).is_ok())
+        .unwrap_or(false);
+    serde_json::json!({ "ok": ok })
+}
+
+fn downloads_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE").map(|p| std::path::Path::new(&p).join("Downloads"))
+}
+
+// Full per-file pipeline on a worker: lock → verdict (see verdict.rs) → act →
+// tell the UI. Malicious files are removed (Defender first, else GridLock's
+// quarantine); Suspicious ones are quarantined only in strict mode — otherwise
+// the user gets a prompt with the reasons and decides.
 fn intercept_analyze(app: tauri::AppHandle, path: std::path::PathBuf) {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| path.display().to_string());
-    let kind = if path
-        .extension()
-        .map(|e| e.eq_ignore_ascii_case("msi"))
-        .unwrap_or(false)
-    {
-        "MSI"
-    } else {
-        "EXE"
-    };
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_uppercase()).unwrap_or_default();
+    let action = format!("{} INTERCEPTED", if ext.is_empty() { "FILE".to_string() } else { ext });
 
-    let Some(mut file) = lock_deny_write(&path) else {
-        if path.exists() {
-            emit_security_event(
-                &app,
-                &format!("{} INTERCEPTED", kind),
-                &format!("{} — could not lock for analysis (held open by another process)", name),
-                "warn",
-            );
+    // (path, mtime, size) cache: a file byte-identical to one we already
+    // reported is skipped entirely — no re-scan, no VirusTotal, no duplicate.
+    // Recorded only after a successful verdict so a failed attempt can retry.
+    let cache_key = std::fs::File::open(&path).ok().map(|f| {
+        let (mtime, size) = file_identity(&f);
+        (path.clone(), mtime, size)
+    });
+    if let Some(k) = &cache_key {
+        if HASH_CACHE.lock().unwrap().contains_key(k) {
+            return;
         }
-        return;
-    };
-
-    // (path, mtime, size) cache: a file byte-identical to one we already reported
-    // is skipped entirely — no re-hash, no re-verify, no VirusTotal, no duplicate.
-    let (mtime, size) = file_identity(&file);
-    let cache_key = (path.clone(), mtime, size);
-    if HASH_CACHE.lock().unwrap().contains_key(&cache_key) {
-        return;
     }
 
-    let (sha256, entropy, is_pe, _size) = analyze_locked(&mut file);
-    {
+    let in_downloads = downloads_dir().is_some_and(|d| path.starts_with(&d)) || path.parent().is_some_and(|p| p.ends_with("Desktop"));
+    let verdict = match crate::verdict::inspect(&path, in_downloads, |p| crate::verdict::lock_deny_write(p, 30)) {
+        Ok(v) => v,
+        Err(e) => {
+            if path.exists() {
+                emit_security_event(&app, &action, &format!("{name} — could not analyse: {e}"), "warn");
+            } else {
+                emit_security_event(&app, &action, &format!("{name} — removed before analysis (antivirus or the browser)"), "info");
+            }
+            return;
+        }
+    };
+
+    if let Some(k) = cache_key {
         let mut cache = HASH_CACHE.lock().unwrap();
         if cache.len() >= HASH_CACHE_MAX {
             cache.clear(); // simple bound: cold-start the cache rather than grow unbounded
         }
-        cache.insert(cache_key, sha256.clone());
+        cache.insert(k, verdict.sha256.clone());
     }
-    let sig = verify_authenticode(&path, &file);
 
-    let (sig_txt, mut level) = match &sig {
-        SigVerdict::Valid => ("valid signature".to_string(), "ok"),
-        SigVerdict::Unsigned => ("UNSIGNED".to_string(), "warn"),
-        SigVerdict::NotSignable => (
-            "no signature (unrecognized or malformed binary format)".to_string(),
-            "warn",
-        ),
-        SigVerdict::Tampered => ("SIGNATURE DIGEST MISMATCH — file tampered".to_string(), "danger"),
-        SigVerdict::Untrusted(why) => (format!("untrusted signature ({})", why), "warn"),
-        SigVerdict::Failed(code) => (format!("signature check failed ({})", code), "warn"),
+    use crate::verdict::{Engine, Level};
+    let cfg = *CONFIG.lock().unwrap();
+    let mut outcome = "kept";
+    let mut location: Option<String> = None;
+    let summary: String = verdict
+        .reasons
+        .iter()
+        .filter(|r| r.tone == "bad" || r.tone == "warn")
+        .map(|r| r.text.as_str())
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let wants_removal = match verdict.level {
+        Level::Malicious => cfg.quarantine_malicious,
+        Level::Suspicious => cfg.quarantine_suspicious,
+        _ => false,
     };
-    if matches!(sig, SigVerdict::Untrusted(_)) {
-        level = "danger";
-    }
-    // Hash and signature were taken from the locked bytes; release the lock
-    // before the network lookup (up to 15 s) so the browser's final
-    // rename/replace of the download isn't refused while we wait on VirusTotal.
-    drop(file);
-
-    let mut notes: Vec<String> = Vec::new();
-    if entropy > 5.50 && is_pe {
-        notes.push(format!("high entropy {:.2} (packed?)", entropy));
-    }
-    // VT hash reputation (throttled 4/min; the key never leaves Rust).
-    match vt_lookup(&sha256) {
-        VtResult::Found { malicious, suspicious, total } => {
-            let flagged = malicious + suspicious;
-            if flagged > 0 {
-                level = "danger";
-                notes.push(format!("VirusTotal {}/{} engines flagged", flagged, total));
-            } else {
-                notes.push(format!("VirusTotal clean ({} engines)", total));
+    if wants_removal {
+        let defender_hit = matches!(verdict.defender, Engine::Detected { .. });
+        if defender_hit && crate::verdict::defender_remediate(&path) {
+            outcome = "removed_by_defender";
+        } else {
+            match crate::quarantine::quarantine(&path, &verdict.sha256, verdict.level.as_str(), &summary) {
+                Ok(e) => {
+                    outcome = "quarantined";
+                    location = Some(e.id);
+                }
+                Err(e) => {
+                    outcome = "quarantine_failed";
+                    location = Some(e);
+                }
             }
         }
-        VtResult::NotFound => notes.push("VirusTotal: hash unseen".to_string()),
-        VtResult::RateLimited | VtResult::Unavailable => {}
     }
 
-    let short_hash: String = sha256.chars().take(16).collect();
-    let mut detail = format!("{} — {}", name, sig_txt);
-    if !notes.is_empty() {
-        detail.push_str(&format!(" · {}", notes.join(" · ")));
+    let level = match verdict.level {
+        Level::Malicious => "danger",
+        Level::Suspicious => "danger",
+        Level::Caution => "warn",
+        Level::Clean => "ok",
+    };
+    let what = match outcome {
+        "removed_by_defender" => " — removed by Microsoft Defender",
+        "quarantined" => " — moved to GridLock quarantine",
+        "quarantine_failed" => " — COULD NOT QUARANTINE",
+        _ => "",
+    };
+    let short_hash: String = verdict.sha256.chars().take(16).collect();
+    let mut detail = format!("{name} — {}{what}", verdict.level.as_str().to_uppercase());
+    if !summary.is_empty() {
+        detail.push_str(&format!(" · {summary}"));
+    } else if let Some(r) = verdict.reasons.first() {
+        detail.push_str(&format!(" · {}", r.text));
     }
     if !short_hash.is_empty() {
-        detail.push_str(&format!(" · sha256 {}…", short_hash));
+        detail.push_str(&format!(" · sha256 {short_hash}…"));
     }
-    emit_security_event(&app, &format!("{} INTERCEPTED", kind), &detail, level);
+    emit_security_event(&app, &action, &detail, level);
+
+    if verdict.level >= Level::Suspicious {
+        // Flash the taskbar button so a minimised GridLock still gets noticed.
+        use tauri::Manager;
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
+        }
+    }
+    let _ = app.emit(
+        "intercept_verdict",
+        serde_json::json!({ "verdict": verdict, "outcome": outcome, "detail": location }),
+    );
 }
 
 #[tauri::command(async)]
@@ -347,6 +271,7 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     }
 
     let handler_app = app.clone();
+    let dirs_for_cb = dirs.clone();
     let mut watcher = match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(ev) = res else { return };
         // Create covers direct drops; Modify(Name) covers the browser's final
@@ -360,11 +285,15 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
             return;
         }
         for p in ev.paths {
-            let is_bin = p
-                .extension()
-                .map(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("msi"))
-                .unwrap_or(false);
-            if !is_bin || !p.is_file() {
+            let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if !crate::verdict::WATCHED_EXTS.contains(&ext.as_str()) || !p.is_file() {
+                continue;
+            }
+            // Deeper than the watched folder itself = files extracted from an
+            // archive. Libraries there come by the hundred with every game mod;
+            // the archive itself was already judged, so only watch what runs.
+            let top_level = dirs_for_cb.iter().any(|d| p.parent() == Some(d.as_path()));
+            if !top_level && matches!(ext.as_str(), "dll" | "sys" | "ocx" | "cab") {
                 continue;
             }
             // Browsers (Firefox) drop a 0-byte placeholder at the final path and
@@ -401,7 +330,13 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
 
     let mut watched: Vec<String> = Vec::new();
     for d in &dirs {
-        if watcher.watch(d, notify::RecursiveMode::NonRecursive).is_ok() {
+        // Downloads recursively (people extract archives into it); Desktop flat.
+        let mode = if downloads_dir().as_deref() == Some(d.as_path()) {
+            notify::RecursiveMode::Recursive
+        } else {
+            notify::RecursiveMode::NonRecursive
+        };
+        if watcher.watch(d, mode).is_ok() {
             watched.push(d.display().to_string());
         }
     }
@@ -418,7 +353,7 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
 pub fn stop_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     let had = INTERCEPTOR.lock().unwrap().take().is_some();
     if had {
-        emit_security_event(&app, "INTERCEPTOR DISARMED", "real-time EXE/MSI watch stopped", "info");
+        emit_security_event(&app, "INTERCEPTOR DISARMED", "real-time download watch stopped", "info");
     }
     serde_json::json!({ "ok": true, "running": false })
 }
