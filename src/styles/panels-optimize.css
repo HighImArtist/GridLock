@@ -14,8 +14,8 @@
 /* Inline count next to a card title when the title also carries actions. */
 .opt-title-meta { font: 400 11px var(--mono); color: var(--text3); font-variant-numeric: tabular-nums; }
 .opt-title-icon { color: var(--text3); flex-shrink: 0; }
-.card-title > .sec-badge { margin-left: auto; }
-.card-title > .sec-badge + .btn.btn { margin-left: 0; }
+.card-title > .sec-badge.opt-title-badge { margin-left: auto; }
+.card-title > .opt-title-badge + .btn { margin-left: 0; }
 .opt-body { font-size: 12px; color: var(--text2); line-height: 1.55; }
 .opt-body b { color: var(--text); font-weight: 600; }
 

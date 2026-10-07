@@ -1,9 +1,14 @@
-// Security Center (v3). Every signal is independently verifiable — no cosmetic
+// Security Center. Every signal is independently verifiable — no cosmetic
 // badges. Same backend contract as v2: get_security_status, defender_scan +
 // defender_eta, scan_security, killswitch_status/vpn_killswitch,
 // interceptor_status. VirusTotal is bring-your-own-key: the user's key is stored
 // in Windows Credential Manager (set/cleared here), never embedded or shown back.
 import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle, BrickWall, Bug, Cloud, Cpu, Database, FileLock, KeyRound, Lock, PackageCheck,
+  RefreshCw, ScanSearch, Shield, ShieldCheck, UserCheck, Zap, type LucideIcon,
+} from 'lucide-react';
+import { Switch } from '../components/Controls';
 import { invoke } from '../ipc';
 import { getSecurityStatus, securityFetchedAt } from '../security';
 import { useKillswitchStatus } from '../vpn';
@@ -38,20 +43,20 @@ const defenderJob = createStore<DefenderJob>({ progress: null, result: null });
 let progTimer: number | undefined;
 
 function Badge({ text, kind }: { text: string; kind: BadgeKind }) {
-  return <div className={`sec-badge badge-${kind}`}>{text}</div>;
+  return <span className={`sec-badge badge-${kind}`}>{text}</span>;
 }
 
-function SecRow({ icon, name, desc, badge }: { icon: string; name: string; desc: string; badge: { text: string; kind: BadgeKind } }) {
+function SecRow({ icon: Icon, name, desc, badge }: { icon: LucideIcon; name: string; desc: string; badge: { text: string; kind: BadgeKind } }) {
   return (
     <div className="sec-item">
-      <div className="sec-icon ok">{icon}</div>
+      <div className="sec-icon"><Icon size={16} strokeWidth={1.75} aria-hidden /></div>
       <div className="sec-text"><div className="sec-name">{name}</div><div className="sec-desc">{desc}</div></div>
       <Badge text={badge.text} kind={badge.kind} />
     </div>
   );
 }
 
-const onOff = (on: boolean, onText = 'ON', offText = 'OFF', offKind: BadgeKind = 'warn'): { text: string; kind: BadgeKind } =>
+const onOff = (on: boolean, onText = 'on', offText = 'off', offKind: BadgeKind = 'warn'): { text: string; kind: BadgeKind } =>
   ({ text: on ? onText : offText, kind: on ? 'ok' : offKind });
 
 export function SecurityCenter() {
@@ -136,7 +141,7 @@ export function SecurityCenter() {
   async function defenderScan(full: boolean) {
     // Shared with the EXE Interceptor's headless scan — one defender_scan at a time.
     const busy = defenderScanBusy.get();
-    if (busy) { showNotif(`${busy} is already running`, '⏳'); return; }
+    if (busy) { showNotif(`${busy} is already running`, '⚠'); return; }
     const label = full ? 'Full scan' : 'Quick scan';
     defenderScanBusy.set(label);
     defenderJob.set({ progress: { pct: 0, status: `${label} running…`, eta: '—:—' }, result: null });
@@ -173,7 +178,7 @@ export function SecurityCenter() {
 
   async function runAudit() {
     setAuditing(true);
-    showNotif('Security scan running…', '🛡');
+    showNotif('Security scan running…', '✓');
     addAudit('SECURITY SCAN', 'Full audit initiated', 'info');
     const [res] = await Promise.all([invoke<SecurityScan>('scan_security'), loadStatus(true)]);
     setAuditing(false);
@@ -189,7 +194,7 @@ export function SecurityCenter() {
     const res = await invoke<KillswitchStatus>('vpn_killswitch', { enable: !(ks?.armed ?? false) });
     setKsBusy(false);
     if (res?.ok) {
-      showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', res.armed ? '🛡' : '✓');
+      showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', '✓');
     } else {
       const msg = res?.error || 'Kill switch change failed (desktop app / admin required)';
       showNotif(msg, '✕');
@@ -201,7 +206,7 @@ export function SecurityCenter() {
   // Derived Windows Security badges
   const unavailable = !sec || sec.ok === false;
   const fwOn = sec ? [sec.fw_domain, sec.fw_private, sec.fw_public].filter(Boolean).length : 0;
-  const na = { text: 'N/A', kind: 'neutral' as BadgeKind };
+  const na = { text: 'n/a', kind: 'neutral' as BadgeKind };
   const subText = unavailable
     ? 'Cannot read Windows Security from here (desktop app only)'
     : (() => {
@@ -220,104 +225,117 @@ export function SecurityCenter() {
       <div className="page-header">
         <div className="page-title">Security Center</div>
         <div className="page-sub">{subText}</div>
+        <div className="page-actions">
+          <button type="button" className="btn btn-primary" disabled={auditing} onClick={() => void runAudit()}>
+            <ShieldCheck size={14} strokeWidth={1.75} aria-hidden /> {auditing ? 'Scanning…' : 'Run security audit'}
+          </button>
+        </div>
       </div>
 
       {audit && audit.issues.length > 0 && (
         <div className="alert alert-warn">
-          <span className="alert-icon">⚠</span>
-          <span>{audit.issues.length} issue{audit.issues.length > 1 ? 's' : ''} require attention: {audit.issues.join('; ')}</span>
+          <span className="alert-icon"><AlertTriangle size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>{audit.issues.length} issue{audit.issues.length > 1 ? 's' : ''} need attention: {audit.issues.join('; ')}</div>
         </div>
       )}
 
       <div className="card mb8">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>Windows Security</div>
-          <button className="btn btn-ghost" style={{ fontSize: 12 }} onClick={() => void loadStatus(true)}>↻ Refresh</button>
+        <div className="card-title">
+          Windows Security
+          <div className="card-actions">
+            <span className="meta">{unavailable ? 'unavailable' : `checked ${fmtAgo(securityFetchedAt())}`}</span>
+            <button type="button" className="btn btn-quiet" onClick={() => void loadStatus(true)}>
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden /> Refresh
+            </button>
+          </div>
         </div>
-        <SecRow icon="🛡" name="Real-Time Protection" desc="Defender checks every file as it is opened, rather than only when you run a scan" badge={unavailable ? na : onOff(sec!.realtime)} />
-        <SecRow icon="☁" name="Cloud & Network Protection" desc="Lets Defender check suspicious files against Microsoft's live database, so it catches brand-new threats" badge={unavailable ? na : onOff(sec!.nis)} />
-        <SecRow icon="🔒" name="Tamper Protection" desc="Stops any program - including malware - from switching Defender off behind your back" badge={unavailable ? na : onOff(sec!.tamper)} />
-        <SecRow icon="🧱" name="Firewall" desc="Windows has three firewalls: one for home networks, one for public Wi-Fi, one for work domains. All three should be on" badge={unavailable ? na : { text: `${fwOn}/3 ON`, kind: fwOn === 3 ? 'ok' : fwOn === 0 ? 'danger' : 'warn' }} />
-        <SecRow icon="🧬" name="Memory Integrity" desc="Walls off the most sensitive part of Windows so malware cannot tamper with it. Some older drivers and a few games will not run with it on" badge={unavailable ? na : onOff(sec!.memory_integrity)} />
-        <SecRow icon="🔐" name="User Account Control" desc="The ‘do you want to allow this app to make changes?’ prompt. Your main defence against a program installing itself silently" badge={unavailable ? na : onOff(sec!.uac)} />
-        <SecRow icon="📡" name="Definition Freshness" desc={unavailable ? 'How up to date your antivirus is' : `Defender's threat list is ${sec!.sig_age} day(s) old${sec!.sig_version ? ` (version ${sec!.sig_version})` : ''}. Under 2 days is healthy.`} badge={unavailable ? na : { text: `${sec!.sig_age}d`, kind: sec!.sig_age <= 2 ? 'ok' : sec!.sig_age <= 7 ? 'warn' : 'danger' }} />
-        <SecRow icon="🔍" name="Last Quick Scan" desc={unavailable ? 'When Defender last checked the usual hiding places' : `Defender last checked the usual hiding places ${sec!.quick_scan_age} day(s) ago`} badge={unavailable ? na : { text: `${sec!.quick_scan_age}d ago`, kind: sec!.quick_scan_age <= 7 ? 'ok' : 'warn' }} />
-        <SecRow icon="🦠" name="Active Threats" desc={unavailable ? 'Anything Defender has caught recently' : sec!.threat_count ? sec!.threats : 'Defender has not caught anything recently'} badge={unavailable ? na : { text: sec!.threat_count ? String(sec!.threat_count) : 'CLEAN', kind: sec!.threat_count ? 'danger' : 'ok' }} />
+        <SecRow icon={Shield} name="Real-time protection" desc="Defender checks every file as it is opened, not only during scans" badge={unavailable ? na : onOff(sec!.realtime)} />
+        <SecRow icon={Cloud} name="Cloud and network protection" desc="Checks suspicious files against Microsoft's live database to catch new threats" badge={unavailable ? na : onOff(sec!.nis)} />
+        <SecRow icon={Lock} name="Tamper protection" desc="Stops any program, including malware, from switching Defender off" badge={unavailable ? na : onOff(sec!.tamper)} />
+        <SecRow icon={BrickWall} name="Firewall" desc="Domain, private and public profiles. All three should be on" badge={unavailable ? na : { text: `${fwOn}/3 on`, kind: fwOn === 3 ? 'ok' : fwOn === 0 ? 'danger' : 'warn' }} />
+        <SecRow icon={Cpu} name="Memory integrity" desc="Isolates the Windows kernel from tampering. Some older drivers and games will not run with it on" badge={unavailable ? na : onOff(sec!.memory_integrity)} />
+        <SecRow icon={UserCheck} name="User Account Control" desc="The 'allow this app to make changes?' prompt; stops silent installs" badge={unavailable ? na : onOff(sec!.uac)} />
+        <SecRow icon={Database} name="Definition freshness" desc={unavailable ? 'How up to date your antivirus is' : `Threat list is ${sec!.sig_age} day(s) old${sec!.sig_version ? ` (version ${sec!.sig_version})` : ''}. Under 2 days is healthy.`} badge={unavailable ? na : { text: `${sec!.sig_age}d`, kind: sec!.sig_age <= 2 ? 'ok' : sec!.sig_age <= 7 ? 'warn' : 'danger' }} />
+        <SecRow icon={ScanSearch} name="Last quick scan" desc={unavailable ? 'When Defender last checked the usual hiding places' : `Defender last checked the usual hiding places ${sec!.quick_scan_age} day(s) ago`} badge={unavailable ? na : { text: `${sec!.quick_scan_age}d ago`, kind: sec!.quick_scan_age <= 7 ? 'ok' : 'warn' }} />
+        <SecRow icon={Bug} name="Active threats" desc={unavailable ? 'Anything Defender has caught recently' : sec!.threat_count ? sec!.threats : 'Defender has not caught anything recently'} badge={unavailable ? na : { text: sec!.threat_count ? String(sec!.threat_count) : 'clean', kind: sec!.threat_count ? 'danger' : 'ok' }} />
       </div>
 
-      <div className="card mb8">
-        <div className="card-title">Run a Defender Scan</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 12 }}>Runs a real Defender scan in the background — the Windows Security app is never opened. Quick scans common locations; Full scans every file (can take a while).</div>
-        <div className="btn-row">
-          <button className="btn btn-primary" disabled={scanning} onClick={() => void defenderScan(false)}>⚡ Quick Scan</button>
-          <button className="btn btn-ghost" disabled={scanning} onClick={() => void defenderScan(true)}>🔬 Full Scan</button>
-        </div>
-        {scanBusy === 'Headless quick scan' && (
-          <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 8 }} role="status">A quick scan started from EXE Interceptor is running — these unlock when it finishes.</div>
-        )}
-        {progress && (
-          <div style={{ marginTop: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text2)', marginBottom: 6 }}>
-              <span role="status" aria-live="polite">{progress.status}</span>
-              <span style={{ fontFamily: 'var(--mono)' }}>{progress.eta}</span>
-            </div>
-            <div style={{ height: 8, background: 'var(--bg3)', borderRadius: 4, overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${progress.pct}%`, background: 'var(--accent)', transition: 'width .25s linear' }} />
+      <div className="grid2 mb8 sc-cols">
+        <div className="card">
+          <div className="card-title">
+            Defender scan
+            <div className="card-actions">
+              <button type="button" className="btn btn-ghost" disabled={scanning} onClick={() => void defenderScan(false)}>
+                <Zap size={14} strokeWidth={1.75} aria-hidden /> Quick scan
+              </button>
+              <button type="button" className="btn btn-ghost" disabled={scanning} onClick={() => void defenderScan(true)}>
+                <ScanSearch size={14} strokeWidth={1.75} aria-hidden /> Full scan
+              </button>
             </div>
           </div>
-        )}
-        {defResult && (
-          <div style={{ marginTop: 12 }}>
-            {defResult.clean
-              ? <div style={{ color: 'var(--green)', fontSize: 12 }}>✓ No threats found.</div>
-              : <div style={{ color: 'var(--red)', fontSize: 12 }}>⚠ {defResult.count} threat(s): {defResult.threats.join(', ')}</div>}
+          <div className="sc-note">Runs a real Defender scan in the background; the Windows Security app never opens. Quick covers common locations, full checks every file.</div>
+          {scanBusy === 'Headless quick scan' && (
+            <div className="sc-note" role="status">A quick scan started from EXE Interceptor is running. These unlock when it finishes.</div>
+          )}
+          {progress && (
+            <div className="sc-progress">
+              <div className="flex-between">
+                <span role="status" aria-live="polite">{progress.status}</span>
+                <span className="num">{progress.eta}</span>
+              </div>
+              <div className="sc-bar"><div style={{ width: `${progress.pct}%` }} /></div>
+            </div>
+          )}
+          {defResult && (
+            <div className="sc-result">
+              {defResult.clean
+                ? <span className="sec-badge badge-ok">no threats found</span>
+                : <><span className="sec-badge badge-danger">{defResult.count} threat(s)</span> <span>{defResult.threats.join(', ')}</span></>}
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="card-title">
+            Health check
+            <span className={`meta sc-score ${audit ? (audit.score > 80 ? 'badge-ok' : audit.score > 60 ? 'badge-warn' : 'badge-danger') : ''}`}>
+              {audit ? `${audit.score}/100` : 'not run'}
+            </span>
           </div>
-        )}
+          <div className="sec-item"><div className="sec-text"><div className="sec-name">Defender real-time</div></div><Badge {...(audit ? onOff(audit.defender, 'active', 'off') : na)} /></div>
+          <div className="sec-item"><div className="sec-text"><div className="sec-name">Firewall profiles</div></div><Badge {...(audit ? onOff(audit.firewall, 'all on', 'gaps') : na)} /></div>
+          <div className="sec-item"><div className="sec-text"><div className="sec-name">SMBv1 disabled</div></div><Badge {...(audit ? onOff(!audit.smb1, 'disabled', 'enabled') : na)} /></div>
+          <div className="sec-item"><div className="sec-text"><div className="sec-name">UAC enabled</div></div><Badge {...(audit ? onOff(audit.uac, 'enabled', 'off') : na)} /></div>
+        </div>
       </div>
 
       <div className="card mb8">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div className="card-title" style={{ margin: 0 }}>Security Health Check</div>
-          <div style={{ fontFamily: 'var(--mono)', fontSize: 22, fontWeight: 600, color: audit ? (audit.score > 80 ? 'var(--green)' : audit.score > 60 ? 'var(--orange)' : 'var(--red)') : undefined }}>
-            {audit ? `${audit.score}/100` : '—'}
-          </div>
-        </div>
-        <div className="grid2" style={{ marginBottom: 12 }}>
-          <div className="sec-item" style={{ padding: '8px 0' }}><div className="sec-text"><div className="sec-name">Defender Real-Time</div></div><Badge {...(audit ? onOff(audit.defender, 'ACTIVE', 'OFF') : na)} /></div>
-          <div className="sec-item" style={{ padding: '8px 0' }}><div className="sec-text"><div className="sec-name">Firewall Profiles</div></div><Badge {...(audit ? onOff(audit.firewall, 'ALL ON', 'GAPS') : na)} /></div>
-          <div className="sec-item" style={{ padding: '8px 0' }}><div className="sec-text"><div className="sec-name">SMBv1 Disabled</div></div><Badge {...(audit ? onOff(!audit.smb1, 'DISABLED', 'ENABLED') : na)} /></div>
-          <div className="sec-item" style={{ padding: '8px 0' }}><div className="sec-text"><div className="sec-name">UAC Enabled</div></div><Badge {...(audit ? onOff(audit.uac, 'ENABLED', 'OFF') : na)} /></div>
-        </div>
-        <div className="btn-row">
-          <button className="btn btn-primary" disabled={auditing} onClick={() => void runAudit()}>{auditing ? '⏳ Scanning…' : '🛡 Full Security Audit'}</button>
-        </div>
-      </div>
-
-      <div className="card mb8">
-        <div className="card-title">GridLock's Own Protections</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>GridLock's own protection features and their real implementation state. Honest status — nothing here reports active until it ships.</div>
-        <div className="sec-item">
-          <div className="sec-icon warn">🧱</div>
-          <div className="sec-text"><div className="sec-name">WFP Kill Switch</div><div className="sec-desc">{wfpDesc}</div></div>
-          <button className="btn btn-ghost" style={{ fontSize: 11, marginRight: 8 }} disabled={ksBusy} onClick={() => void toggleKillswitch()}>{ksArmed ? '⏸ Disarm' : '🛡 Arm'}</button>
-          <Badge text={ksArmed ? 'ARMED' : 'OFF'} kind={ksArmed ? 'ok' : 'neutral'} />
+        <div className="card-title">
+          GridLock protections
+          <span className="meta">real implementation state</span>
         </div>
         <div className="sec-item">
-          <div className="sec-icon ok">🔒</div>
-          <div className="sec-text"><div className="sec-name">EXE / MSI Interceptor</div><div className="sec-desc">Checks the digital signature of every program you download and locks the file while it does, so nothing can swap it out mid-check. Switch it on in the EXE Interceptor tab.</div></div>
-          <Badge text={intRunning ? 'ARMED' : 'OFF'} kind={intRunning ? 'ok' : 'neutral'} />
+          <div className="sec-icon"><BrickWall size={16} strokeWidth={1.75} aria-hidden /></div>
+          <div className="sec-text"><div className="sec-name">WFP kill switch</div><div className="sec-desc">{wfpDesc}</div></div>
+          <Badge text={ksArmed ? 'armed' : 'off'} kind={ksArmed ? 'ok' : 'neutral'} />
+          <Switch checked={ksArmed} disabled={ksBusy} label="WFP kill switch" onChange={() => void toggleKillswitch()} />
         </div>
         <div className="sec-item">
-          <div className="sec-icon ok">🔑</div>
+          <div className="sec-icon"><FileLock size={16} strokeWidth={1.75} aria-hidden /></div>
+          <div className="sec-text"><div className="sec-name">EXE / MSI interceptor</div><div className="sec-desc">Checks the signature of every downloaded installer and locks the file while it does. Switch it on in EXE Interceptor.</div></div>
+          <Badge text={intRunning ? 'armed' : 'off'} kind={intRunning ? 'ok' : 'neutral'} />
+        </div>
+        <div className="sec-item">
+          <div className="sec-icon"><KeyRound size={16} strokeWidth={1.75} aria-hidden /></div>
           <div className="sec-text">
             <div className="sec-name">VirusTotal (bring your own key)</div>
             <div className="sec-desc">
               {vtHasKey
-                ? 'Your VirusTotal API key is stored in Windows Credential Manager — file & URL reputation is enabled. The key never leaves your PC and is never embedded in the app.'
-                : 'Add a free VirusTotal API key (virustotal.com → profile → API key) to enable file & URL reputation. Stored locally in Windows Credential Manager — never embedded in the public build.'}
+                ? 'Key stored in Windows Credential Manager; file and URL reputation is on. The key never leaves your PC.'
+                : 'Add a free VirusTotal API key (virustotal.com, profile, API key) for file and URL reputation. Stored locally in Windows Credential Manager, never embedded.'}
             </div>
             {!vtHasKey && (
-              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <div className="sc-vt">
                 <input
                   type="password"
                   aria-label="VirusTotal API key"
@@ -325,35 +343,41 @@ export function SecurityCenter() {
                   placeholder="VirusTotal API key (64 hex characters)"
                   value={vtInput}
                   onChange={(e) => setVtInput(e.target.value)}
-                  style={{ flex: 1, background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '5px 10px', color: 'var(--text)', fontSize: 12, outline: 'none' }}
                 />
-                <button className="btn btn-ghost" style={{ fontSize: 11 }} disabled={vtBusy || !vtInput.trim()} onClick={() => void saveVtKey()}>Save</button>
+                <button type="button" className="btn btn-ghost" disabled={vtBusy || !vtInput.trim()} onClick={() => void saveVtKey()}>Save</button>
               </div>
             )}
           </div>
           {vtHasKey && (
-            <button className="btn btn-ghost" style={{ fontSize: 11, marginRight: 8 }} disabled={vtBusy} onClick={() => void clearVtKey()}>Remove</button>
+            <button type="button" className="btn btn-quiet" disabled={vtBusy} onClick={() => void clearVtKey()}>Remove</button>
           )}
-          <Badge text={vtHasKey ? 'ACTIVE' : 'NO KEY'} kind={vtHasKey ? 'ok' : 'neutral'} />
+          <Badge text={vtHasKey ? 'active' : 'no key'} kind={vtHasKey ? 'ok' : 'neutral'} />
         </div>
         <div className="sec-item">
-          <div className="sec-icon">🔐</div>
-          <div className="sec-text"><div className="sec-name">Pinned + SHA256-Verified Updates</div><div className="sec-desc">Not built yet — GridLock has no auto-updater. Updates are installed manually by rebuilding GridLock from source, so nothing is ever downloaded or run on its behalf.</div></div>
-          <Badge text="NOT BUILT" kind="neutral" />
+          <div className="sec-icon"><PackageCheck size={16} strokeWidth={1.75} aria-hidden /></div>
+          <div className="sec-text"><div className="sec-name">Pinned, SHA256-verified updates</div><div className="sec-desc">Not built. GridLock has no auto-updater; updates are manual rebuilds from source, so nothing is downloaded or run on its behalf.</div></div>
+          <Badge text="not built" kind="neutral" />
         </div>
       </div>
 
       <div className="card">
-        <div className="card-title">Audit Log</div>
-        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
-          {events.slice(0, 50).map((e, i) => (
-            <div className={`audit-row audit-${e.level}`} key={i}>
-              <span className="audit-ts">{e.ts}</span>
-              <span className="audit-action">{e.action}</span>
-              <span className="audit-detail">{e.detail}</span>
-            </div>
-          ))}
+        <div className="card-title">
+          Audit log
+          <span className="meta">{events.length ? `${Math.min(50, events.length)} of ${events.length}` : ''}</span>
         </div>
+        {events.length === 0 ? (
+          <div className="empty">No events yet.</div>
+        ) : (
+          <div className="sc-audit">
+            {events.slice(0, 50).map((e, i) => (
+              <div className={`audit-row audit-${e.level}`} key={i}>
+                <span className="audit-ts">{e.ts}</span>
+                <span className="audit-action" title={e.action}>{e.action}</span>
+                <span className="audit-detail">{e.detail}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );

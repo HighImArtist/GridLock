@@ -11,12 +11,13 @@
 // NOTE (release gate): this lever is reboot-to-revert. Until the Phase 1c boot
 // watchdog ships, a bad write is only recoverable via Restore Points after a
 // successful boot — fine for on-hardware testing, NOT yet release-safe.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { ProofRun } from '../components/ProofRun';
+import { RefreshCw, ShieldAlert, MonitorPlay, HardDrive, ChevronUp, SlidersHorizontal } from 'lucide-react';
 
 interface Device {
   index: number;
@@ -36,9 +37,9 @@ interface ApplyResult { ok: boolean; msg?: string; error?: string; needs_admin?:
 const CORES = Math.min(typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 0 : 0, 64);
 
 function MsiBadge({ d }: { d: Device }) {
-  if (d.msi_supported === 1) return <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>MSI ON</span>;
-  if (d.msi_supported === 0) return <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}>line-based</span>;
-  return <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}>driver default</span>;
+  if (d.msi_supported === 1) return <span className="sec-badge badge-ok">msi on</span>;
+  if (d.msi_supported === 0) return <span className="sec-badge badge-neutral">line-based</span>;
+  return <span className="sec-badge badge-neutral">driver default</span>;
 }
 
 export function MsiMode() {
@@ -79,12 +80,12 @@ export function MsiMode() {
     const res = await invoke<ApplyResult>('msimode_apply', { index: d.index, enableMsi, cores });
     setBusy(null);
     if (res?.ok) {
-      showNotif(res.msg ?? 'Applied — reboot to take effect', '⟳');
+      showNotif(res.msg ?? 'Applied — reboot to take effect', '✓');
       addAudit('MSI MODE', res.msg ?? `${enableMsi ? 'enabled' : 'disabled'} MSI for ${d.desc || d.instance}`, 'ok');
     } else if (res?.needs_admin) {
       showNotif(res.error || 'Restart GridLock as administrator', '⚠');
     } else if (res?.blocked_anticheat?.length) {
-      showNotif(`Blocked — anti-cheat present (${res.blocked_anticheat.join(', ')})`, '🛡');
+      showNotif(`Blocked — anti-cheat present (${res.blocked_anticheat.join(', ')})`, '⚠');
       addAudit('MSI MODE', `blocked by anti-cheat: ${res.blocked_anticheat.join(', ')}`, 'warn');
     } else {
       showNotif(res?.error || 'Write failed', '✕');
@@ -100,62 +101,64 @@ export function MsiMode() {
     <>
       <div className="page-header">
         <div className="page-title">MSI Mode &amp; IRQ Affinity</div>
-        <div className="page-sub">
-          Changes how your graphics card and SSD interrupt the processor when they need attention. Aimed at smoothing out stutter rather than raising average FPS. Needs a restart, and can be undone from Restore Points.
+        <div className="page-sub">How the GPU and SSD interrupt the CPU — less stutter, not more FPS. Restart required; reversible.</div>
+        <div className="page-actions">
+          <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={() => void refresh()}><RefreshCw aria-hidden strokeWidth={1.75} /> Refresh devices</button>
         </div>
       </div>
 
       {blocked && (list?.blocked_anticheat?.length ? (
-        <div className="card mb8" style={{ borderColor: 'var(--red)' }}>
-          <div className="card-title" style={{ color: 'var(--red)' }}>🛡 Disabled — anti-cheat detected</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-            This PC has anti-cheat software on it (<b>{list.blocked_anticheat.join(', ')}</b>), so GridLock has locked this page.
-            Rearranging how devices interrupt the processor is exactly the sort of low-level change anti-cheat systems watch for —
-            <b style={{ color: 'var(--red)' }}> doing it could get your game account permanently banned</b>.
-            Close the game and its anti-cheat, then hit refresh, and this page will unlock.
+        <div className="alert alert-danger" role="alert">
+          <span className="alert-icon"><ShieldAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>
+            <b>Disabled — anti-cheat detected ({list.blocked_anticheat.join(', ')}).</b> Rearranging device interrupts is exactly
+            the low-level change anti-cheat watches for — <b>doing it could get your game account permanently banned</b>. Close the
+            game and its anti-cheat, then refresh, and this page will unlock.
           </div>
         </div>
       ) : (
-        <div className="card mb8" style={{ borderColor: 'var(--red)' }}>
-          <div className="card-title" style={{ color: 'var(--red)' }}>🛡 Disabled — anti-cheat status could not be verified</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-            GridLock could not finish checking this PC for anti-cheat software. When it cannot be sure, it assumes the worst and
-            keeps this page locked rather than risk getting you banned. Try restarting GridLock as administrator and hitting
-            refresh. If it keeps happening, a security tool is probably blocking GridLock from looking.
+        <div className="alert alert-danger" role="alert">
+          <span className="alert-icon"><ShieldAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>
+            <b>Disabled — anti-cheat status could not be verified.</b> When GridLock can't be sure, it keeps this page locked rather
+            than risk a ban. Restart GridLock as administrator and refresh; if it keeps happening, a security tool is probably
+            blocking the check.
           </div>
         </div>
       ))}
 
       <div className="card mb8">
-        <div className="card-title">What this does, in plain English</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          When a device like your graphics card needs the processor’s attention, it has to interrupt whatever the CPU is doing.
-          Older hardware does this by tugging on a shared wire that several devices take turns on. <b>MSI mode</b> lets the device
-          leave a message in memory instead, so it never has to wait its turn. The result is fewer momentary stalls — you feel it as
-          less stutter rather than a higher FPS number.
-          <br /><br />
-          <b>Pinning</b> (the advanced part) tells a device to always interrupt specific processor cores, so it stops landing on the
-          core that is busy running your game.
-          <br /><br />
-          Nothing is applied without you clicking it. GridLock writes down the original settings in <b>Restore Points</b> first, and
-          the change only takes effect after a <b>restart</b>. Use the before-and-after measurement below to check you actually
-          gained something.
+        <div className="card-title">What this does</div>
+        <div className="sec-item">
+          <div className="sec-text">
+            <div className="sec-name">MSI mode</div>
+            <div className="sec-desc">Instead of taking turns on a shared interrupt wire, the device leaves a message in memory, so it never waits its turn — fewer momentary stalls, felt as less stutter rather than higher FPS.</div>
+          </div>
         </div>
-        <div className="btn-row" style={{ margin: '10px 0 0' }}>
-          <button className="btn btn-ghost" disabled={busy !== null} onClick={() => void refresh()}>🔄 Refresh devices</button>
+        <div className="sec-item">
+          <div className="sec-text">
+            <div className="sec-name">Affinity pinning <span className="sec-badge badge-neutral">advanced</span></div>
+            <div className="sec-desc">Sends a device's interrupts to chosen cores, so they stop landing on the core running your game.</div>
+          </div>
+        </div>
+        <div className="sec-item">
+          <div className="sec-text">
+            <div className="sec-name">Safety</div>
+            <div className="sec-desc">Nothing applies without a click. Originals are captured to Restore Points first, and changes take effect after a restart. Use the before/after measurement below to confirm a gain.</div>
+          </div>
         </div>
       </div>
 
       <ProofRun lever="msi_mode" label="MSI Mode" />
 
       <div className="card mb8">
-        <div className="card-title">Devices{devices.length ? ` · ${devices.length}` : ''}</div>
+        <div className="card-title">Devices {devices.length ? <span className="meta">{devices.length}</span> : null}</div>
         {list === null ? (
-          <div style={{ fontSize: 12, color: 'var(--text3)' }}>Enumerating devices…</div>
+          <div className="empty">Enumerating devices…</div>
         ) : !list.ok ? (
-          <div style={{ fontSize: 12, color: 'var(--text3)' }}>{list.error ?? 'Could not enumerate devices.'}</div>
+          <div className="empty">{list.error ?? 'Could not enumerate devices.'}</div>
         ) : devices.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--text3)' }}>No eligible GPU or NVMe devices found.</div>
+          <div className="empty">No eligible GPU or NVMe devices found.</div>
         ) : (
           devices.map((d) => {
             const picked = pins[d.index] ?? new Set<number>();
@@ -164,57 +167,60 @@ export function MsiMode() {
             // isn't auto-recoverable. Surface that here so we never offer a write
             // that will only fail, and disable its controls.
             const isBoot = d.is_boot_disk;
+            const showAff = !isBoot && open[d.index] && CORES > 0;
             return (
-              <div className="sec-item" key={d.index} style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 8 }}>
-                <div className="sec-text" style={{ width: '100%' }}>
-                  <div className="sec-name">
-                    <span style={{ marginRight: 4 }}>{d.kind === 'GPU' ? '🎮' : '💾'}</span>
-                    {d.desc || d.kind}
-                    {d.nvidia && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>NVIDIA</span>}
-                    <MsiBadge d={d} />
-                    {d.device_policy === 4 && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>affinity pinned</span>}
-                    {isBoot && <span className="sec-badge badge-danger" style={{ fontSize: 9, marginLeft: 6 }}>BOOT DISK · protected</span>}
-                  </div>
-                  <div className="sec-desc" style={{ fontFamily: 'var(--mono)', fontSize: 10.5, wordBreak: 'break-all' }}>{d.instance}</div>
-                  {isBoot && (
-                    <div className="sec-desc" style={{ color: 'var(--red)', marginTop: 4 }}>
-                      GridLock won’t change the interrupt policy of the disk Windows boots from — a bad value could prevent boot and the
-                      watchdog can’t recover it.
+              <Fragment key={d.index}>
+                <div className={`sec-item hw-dev${showAff ? ' has-aff' : ''}`}>
+                  <span className="sec-icon">{d.kind === 'GPU' ? <MonitorPlay size={16} strokeWidth={1.75} aria-hidden /> : <HardDrive size={16} strokeWidth={1.75} aria-hidden />}</span>
+                  <div className="sec-text">
+                    <div className="sec-name">
+                      {d.desc || d.kind}
+                      {d.nvidia && <span className="sec-badge badge-neutral">nvidia</span>}
+                      <MsiBadge d={d} />
+                      {d.device_policy === 4 && <span className="sec-badge badge-ok">affinity pinned</span>}
+                      {isBoot && <span className="sec-badge badge-danger">boot disk · protected</span>}
                     </div>
-                  )}
+                    <div className="sec-desc mono hw-break">{d.instance}</div>
+                    {isBoot && (
+                      <div className="sec-desc hw-tone-bad">
+                        GridLock won’t change the interrupt policy of the disk Windows boots from — a bad value could prevent boot and the
+                        watchdog can’t recover it.
+                      </div>
+                    )}
+                  </div>
+                  <div className="hw-actions">
+                    {!isBoot && CORES > 0 && (
+                      <button type="button" className="btn btn-quiet" disabled={blocked} aria-expanded={!!open[d.index]}
+                        onClick={() => setOpen((o) => ({ ...o, [d.index]: !o[d.index] }))}>
+                        {open[d.index] ? <ChevronUp aria-hidden strokeWidth={1.75} /> : <SlidersHorizontal aria-hidden strokeWidth={1.75} />}
+                        {open[d.index] ? 'Hide affinity' : 'Pin affinity'}
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-quiet" disabled={blocked || busy !== null || isBoot}
+                      onClick={() => confirmApply(d, false)}>Disable MSI</button>
+                    <button type="button" className="btn btn-ghost" disabled={blocked || busy !== null || isBoot}
+                      onClick={() => confirmApply(d, true)}>
+                      {busy === d.index ? 'Applying…' : `Enable MSI${picked.size ? ' + affinity' : ''}`}
+                    </button>
+                  </div>
                 </div>
 
-                {!isBoot && open[d.index] && CORES > 0 && (
-                  <div style={{ width: '100%' }}>
-                    <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 6 }}>
-                      Pin this device’s interrupts to core(s){picked.size ? ` — selected: ${[...picked].sort((a, b) => a - b).join(', ')}` : ' (none = MSI only, no affinity change)'}:
+                {showAff && (
+                  <div className="hw-affinity">
+                    <div className="hw-affinity-k">
+                      Pin interrupts to core(s){picked.size ? <> — selected: <span className="num">{[...picked].sort((a, b) => a - b).join(', ')}</span></> : ' (none = MSI only, no affinity change)'}
                     </div>
-                    <div className="btn-row" style={{ margin: 0, flexWrap: 'wrap', gap: 4 }}>
+                    <div className="hw-cores" role="group" aria-label={`CPU cores for ${d.desc || d.kind}`}>
                       {Array.from({ length: CORES }, (_, c) => (
-                        <button key={c} className={`btn ${picked.has(c) ? 'btn-primary' : 'btn-ghost'}`}
-                          style={{ fontSize: 10, padding: '2px 8px', minWidth: 34 }} onClick={() => toggleCore(d.index, c)}>
+                        <button type="button" key={c} className="hw-core num" aria-pressed={picked.has(c)}
+                          aria-label={`Core ${c}`} onClick={() => toggleCore(d.index, c)}>
                           {c}
                         </button>
                       ))}
                     </div>
                   </div>
                 )}
-
-                <div className="btn-row" style={{ margin: 0, flexWrap: 'wrap' }}>
-                  <button className="btn btn-primary" style={{ fontSize: 11 }} disabled={blocked || busy !== null || isBoot}
-                    onClick={() => confirmApply(d, true)}>
-                    {busy === d.index ? 'Applying…' : `🚀 Enable MSI${picked.size ? ' + affinity' : ''}`}
-                  </button>
-                  <button className="btn btn-ghost" style={{ fontSize: 11 }} disabled={blocked || busy !== null || isBoot}
-                    onClick={() => confirmApply(d, false)}>↩ Disable MSI</button>
-                  {!isBoot && CORES > 0 && (
-                    <button className="btn btn-ghost" style={{ fontSize: 11 }} disabled={blocked}
-                      onClick={() => setOpen((o) => ({ ...o, [d.index]: !o[d.index] }))}>
-                      {open[d.index] ? '▴ Hide affinity' : '⚙ Pin affinity (advanced)'}
-                    </button>
-                  )}
-                </div>
-              </div>
+              </Fragment>
             );
           })
         )}

@@ -5,7 +5,7 @@
 // Rendered through a portal so it always stacks above the app, but React events
 // still bubble through portals to the component that rendered it — so the root
 // stops click/key propagation. Without that, a modal opened from a clickable
-// card (ResourceCard) re-toggled the card on every click inside it, and ✕ could
+// card re-toggled the card on every click inside it, and ✕ could
 // never close it. Focus moves into the dialog on open, Tab is kept inside, and
 // focus returns to the opener on close.
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';

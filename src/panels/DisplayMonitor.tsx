@@ -10,14 +10,16 @@ import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { useSwr } from '../hooks/useSwr';
+import { Seg, Switch } from '../components/Controls';
+import { Star, RotateCcw, Columns2, Copy, Monitor, Info } from 'lucide-react';
 import type { DisplayInfo, DisplayListResult, DisplayActionResult } from '../types';
 
 type Tab = 'monitors' | 'dual' | 'hdr' | 'color';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'monitors', label: '🖥 Per Monitor' },
-  { id: 'dual', label: '🖥🖥 Dual Monitor' },
-  { id: 'hdr', label: '🌈 HDR' },
-  { id: 'color', label: '🎨 Color' },
+  { id: 'monitors', label: 'Per monitor' },
+  { id: 'dual', label: 'Dual monitor' },
+  { id: 'hdr', label: 'HDR' },
+  { id: 'color', label: 'Color' },
 ];
 
 type Act = (cmd: string, args: Record<string, unknown>, audit: string) => Promise<void>;
@@ -32,28 +34,36 @@ function MonitorCard({ d, i, act }: { d: DisplayInfo; i: number; act: Act }) {
     return d.modes.filter((m) => { const k = `${m.w}x${m.h}`; if (seen.has(k)) return false; seen.add(k); return true; });
   })();
   const rates = [...new Set(d.modes.filter((m) => m.w === w && m.h === h).map((m) => m.hz))].sort((a, b) => b - a);
-
-  const selStyle = { background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '7px 10px', color: 'var(--text)', fontSize: 12, outline: 'none' } as const;
+  const resId = `disp-res-${i}`;
+  const hzId = `disp-hz-${i}`;
 
   return (
     <div className="card mb8">
       <div className="card-title">
         Monitor {i + 1} — {d.name}
-        {d.primary && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>PRIMARY</span>}
-        {d.hdr_supported && <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 4 }}>HDR CAPABLE</span>}
+        {d.primary && <span className="sec-badge badge-ok hw-tag">primary</span>}
+        {d.hdr_supported && <span className="sec-badge badge-neutral hw-tag">hdr capable</span>}
+        {!d.primary && <button type="button" className="btn btn-quiet" onClick={() => void act('display_set_primary', { device: d.device }, `primary → ${d.device}`)}><Star aria-hidden strokeWidth={1.75} /> Make primary</button>}
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>
-        <span style={{ fontFamily: 'var(--mono)' }}>{d.device}</span> · currently <b>{d.width} × {d.height} @ {d.hz}Hz</b> · position ({d.x}, {d.y})
-      </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select aria-label={`Resolution for monitor ${i + 1}`} value={res} onChange={(e) => { setRes(e.target.value); const [nw, nh] = e.target.value.split('x').map(Number); const nr = [...new Set(d.modes.filter((m) => m.w === nw && m.h === nh).map((m) => m.hz))].sort((a, b) => b - a); if (nr.length && !nr.includes(hz)) setHz(nr[0]); }} style={selStyle}>
-          {resolutions.map((m) => <option key={`${m.w}x${m.h}`} value={`${m.w}x${m.h}`}>{m.w} × {m.h}</option>)}
-        </select>
-        <select aria-label={`Refresh rate for monitor ${i + 1}`} value={hz} onChange={(e) => setHz(Number(e.target.value))} style={selStyle}>
-          {rates.map((r) => <option key={r} value={r}>{r} Hz</option>)}
-        </select>
-        <button className="btn btn-primary" style={{ fontSize: 11 }} onClick={() => void act('display_set_mode', { device: d.device, width: w, height: h, hz }, `mode ${w}×${h}@${hz} → ${d.device}`)}>Apply Mode</button>
-        {!d.primary && <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void act('display_set_primary', { device: d.device }, `primary → ${d.device}`)}>★ Make Primary</button>}
+      <dl className="hw-kv">
+        <div><dt>Device</dt><dd>{d.device}</dd></div>
+        <div><dt>Current mode</dt><dd>{d.width} × {d.height} @ {d.hz} Hz</dd></div>
+        <div><dt>Position</dt><dd>({d.x}, {d.y})</dd></div>
+      </dl>
+      <div className="hw-fields hw-fields-inline">
+        <div className="hw-field">
+          <label htmlFor={resId}>Resolution</label>
+          <select id={resId} value={res} onChange={(e) => { setRes(e.target.value); const [nw, nh] = e.target.value.split('x').map(Number); const nr = [...new Set(d.modes.filter((m) => m.w === nw && m.h === nh).map((m) => m.hz))].sort((a, b) => b - a); if (nr.length && !nr.includes(hz)) setHz(nr[0]); }}>
+            {resolutions.map((m) => <option key={`${m.w}x${m.h}`} value={`${m.w}x${m.h}`}>{m.w} × {m.h}</option>)}
+          </select>
+        </div>
+        <div className="hw-field">
+          <label htmlFor={hzId}>Refresh rate</label>
+          <select id={hzId} value={hz} onChange={(e) => setHz(Number(e.target.value))}>
+            {rates.map((r) => <option key={r} value={r}>{r} Hz</option>)}
+          </select>
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={() => void act('display_set_mode', { device: d.device, width: w, height: h, hz }, `mode ${w}×${h}@${hz} → ${d.device}`)}>Apply mode</button>
       </div>
     </div>
   );
@@ -63,22 +73,26 @@ function ColorCard({ d, i, act }: { d: DisplayInfo; i: number; act: Act }) {
   const [bright, setBright] = useState(100);
   const [contrast, setContrast] = useState(100);
   const [gamma, setGamma] = useState(100);
-  const slider = (label: string, min: number, max: number, val: number, set: (n: number) => void) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-      <span style={{ fontSize: 11, color: 'var(--text2)', width: 80 }}>{label}</span>
-      <input type="range" aria-label={`${label} for monitor ${i + 1}`} min={min} max={max} step={1} value={val} onChange={(e) => set(Number(e.target.value))} style={{ flex: 1 }} />
-      <span style={{ fontSize: 11, fontFamily: 'var(--mono)', width: 44, textAlign: 'right' }}>{val}</span>
-    </div>
+  const slider = (label: string, min: number, max: number, val: number, set: (n: number) => void, shown: string) => (
+    <label className="hw-slider">
+      <span className="hw-slider-k">{label}</span>
+      <span className="hw-slider-v num">{shown}</span>
+      <input type="range" aria-label={`${label} for monitor ${i + 1}`} min={min} max={max} step={1} value={val} onChange={(e) => set(Number(e.target.value))} />
+    </label>
   );
   return (
-    <div style={{ border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: 12, marginBottom: 10 }}>
-      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 10 }}>Monitor {i + 1} — {d.name}</div>
-      {slider('Brightness', 50, 150, bright, setBright)}
-      {slider('Contrast', 50, 150, contrast, setContrast)}
-      {slider('Gamma ×100', 60, 160, gamma, setGamma)}
-      <div className="btn-row" style={{ margin: '6px 0 0' }}>
-        <button className="btn btn-primary" style={{ fontSize: 11 }} onClick={() => void act('display_set_gamma', { device: d.device, brightness: bright, contrast, gamma: gamma / 100 }, `color ${d.device}`)}>Apply Color</button>
-        <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void act('display_gamma_reset', { device: d.device }, `color reset ${d.device}`)}>↩ Reset Neutral</button>
+    <div className="card mb8">
+      <div className="card-title">
+        Monitor {i + 1} — {d.name}
+        <button type="button" className="btn btn-quiet" onClick={() => void act('display_gamma_reset', { device: d.device }, `color reset ${d.device}`)}><RotateCcw aria-hidden strokeWidth={1.75} /> Reset neutral</button>
+      </div>
+      <div className="hw-sliders hw-sliders-3">
+        {slider('Brightness', 50, 150, bright, setBright, `${bright}`)}
+        {slider('Contrast', 50, 150, contrast, setContrast, `${contrast}`)}
+        {slider('Gamma', 60, 160, gamma, setGamma, (gamma / 100).toFixed(2))}
+      </div>
+      <div className="btn-row">
+        <button type="button" className="btn btn-ghost" onClick={() => void act('display_set_gamma', { device: d.device, brightness: bright, contrast, gamma: gamma / 100 }, `color ${d.device}`)}>Apply color</button>
       </div>
     </div>
   );
@@ -117,8 +131,9 @@ export function DisplayMonitor() {
   };
 
   const sub = displays.length
-    ? displays.map((d, i) => `Monitor ${i + 1}: ${d.width}×${d.height}@${d.hz}Hz${d.primary ? ' ★' : ''}`).join(' · ')
+    ? displays.map((d, i) => `Monitor ${i + 1}: ${d.width}×${d.height}@${d.hz}Hz${d.primary ? ' (primary)' : ''}`).join(' · ')
     : list?.error ?? 'Resolution, refresh rate, HDR and color — native Win32 display control';
+  const none = <div className="empty">No active displays found.</div>;
 
   return (
     <>
@@ -127,82 +142,77 @@ export function DisplayMonitor() {
         <div className="page-sub">{sub}</div>
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
-        {TABS.map((t) => (
-          <button key={t.id} className={`btn ${tab === t.id ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(t.id)}>{t.label}</button>
-        ))}
-      </div>
+      <Seg label="Display sections" options={TABS} value={tab} onChange={setTab} />
 
       {tab === 'monitors' && (
-        <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-          {displays.length ? displays.map((d, i) => <MonitorCard key={d.device} d={d} i={i} act={act} />) : <div style={{ color: 'var(--text3)' }}>No active displays found.</div>}
-        </div>
+        displays.length ? displays.map((d, i) => <MonitorCard key={d.device} d={d} i={i} act={act} />) : <div className="card mb8">{none}</div>
       )}
 
       {tab === 'dual' && (
         <>
           <div className="card mb8">
-            <div className="card-title">Multi-Monitor Topology</div>
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10, lineHeight: 1.6 }}>
-              The same presets as <b>Win+P</b>, applied through the OS's own display switcher. <b>Extend</b> spans the desktop across
-              monitors, <b>Duplicate</b> mirrors the primary, and the two single-screen modes blank the other display.
-            </div>
-            <div className="btn-row" style={{ flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" onClick={() => void act('display_topology', { mode: 'extend' }, 'topology extend')}>↔ Extend</button>
-              <button className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'clone' }, 'topology clone')}>⧉ Duplicate</button>
-              <button className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'internal' }, 'topology internal')}>1 First screen only</button>
-              <button className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'external' }, 'topology external')}>2 Second screen only</button>
+            <div className="card-title">Multi-monitor topology <span className="hw-title-sub">same as Win+P</span></div>
+            <p className="hw-para hw-para-top">
+              Extend spans the desktop across monitors, Duplicate mirrors the primary, and the single-screen modes blank the other display.
+            </p>
+            <div className="btn-row">
+              <button type="button" className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'extend' }, 'topology extend')}><Columns2 aria-hidden strokeWidth={1.75} /> Extend</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'clone' }, 'topology clone')}><Copy aria-hidden strokeWidth={1.75} /> Duplicate</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'internal' }, 'topology internal')}><Monitor aria-hidden strokeWidth={1.75} /> First screen only</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void act('display_topology', { mode: 'external' }, 'topology external')}><Monitor aria-hidden strokeWidth={1.75} /> Second screen only</button>
             </div>
           </div>
           <div className="card mb8">
-            <div className="card-title">Primary Monitor</div>
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>The primary monitor owns the taskbar, new windows and most game launches.</div>
-            <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-              {displays.length ? displays.map((d, i) => (
-                <div className="sec-item" key={d.device}>
-                  <div className="sec-text"><div className="sec-name">Monitor {i + 1} — {d.name}</div><div className="sec-desc">{d.device} · {d.width}×{d.height} @ {d.hz}Hz</div></div>
-                  {d.primary ? <span className="sec-badge badge-ok">PRIMARY</span> : <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void act('display_set_primary', { device: d.device }, `primary → ${d.device}`)}>★ Make Primary</button>}
-                </div>
-              )) : 'No displays.'}
-            </div>
+            <div className="card-title">Primary monitor <span className="hw-title-sub">owns the taskbar, new windows and most game launches</span></div>
+            {displays.length ? displays.map((d, i) => (
+              <div className="sec-item" key={d.device}>
+                <div className="sec-text"><div className="sec-name">Monitor {i + 1} — {d.name}</div><div className="sec-desc mono">{d.device} · {d.width}×{d.height} @ {d.hz} Hz</div></div>
+                {d.primary ? <span className="sec-badge badge-ok">primary</span> : <button type="button" className="btn btn-ghost" onClick={() => void act('display_set_primary', { device: d.device }, `primary → ${d.device}`)}><Star aria-hidden strokeWidth={1.75} /> Make primary</button>}
+              </div>
+            )) : none}
           </div>
         </>
       )}
 
       {tab === 'hdr' && (
         <div className="card mb8">
-          <div className="card-title">HDR (High Dynamic Range)</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10, lineHeight: 1.6 }}>
-            Toggles Windows' advanced-color pipeline per display — the same switch as Settings → Display → HDR. Only monitors whose
-            driver reports HDR capability can be enabled. SDR content may look washed out with HDR on; that's normal.
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-            {displays.length ? displays.map((d, i) => (
+          <div className="card-title">HDR (high dynamic range)</div>
+          {displays.length ? displays.map((d, i) => {
+            const state = d.hdr_supported ? (d.hdr_enabled ? 'on' : 'off') : 'not supported';
+            return (
               <div className="sec-item" key={d.device}>
                 <div className="sec-text">
-                  <div className="sec-name">Monitor {i + 1} — {d.name}
-                    <span className={`sec-badge ${d.hdr_enabled ? 'badge-ok' : 'badge-neutral'}`} style={{ fontSize: 9, marginLeft: 6 }}>{d.hdr_supported ? (d.hdr_enabled ? 'HDR ON' : 'HDR OFF') : 'NOT SUPPORTED'}</span>
-                  </div>
-                  <div className="sec-desc">{d.device}</div>
+                  <div className="sec-name">Monitor {i + 1} — {d.name}</div>
+                  <div className="sec-desc mono">{d.device}</div>
                 </div>
-                {d.hdr_supported && <button className={`btn ${d.hdr_enabled ? 'btn-ghost' : 'btn-primary'}`} style={{ fontSize: 11 }} onClick={() => void act('display_set_hdr', { device: d.device, enable: !d.hdr_enabled }, `HDR toggle ${d.device}`)}>{d.hdr_enabled ? 'Disable HDR' : 'Enable HDR'}</button>}
+                <span className={`sec-badge ${d.hdr_enabled ? 'badge-ok' : 'badge-neutral'} hw-state`} aria-hidden>{state}</span>
+                <Switch
+                  label={`HDR for monitor ${i + 1}: ${state}`}
+                  checked={!!d.hdr_enabled}
+                  disabled={!d.hdr_supported}
+                  onChange={() => void act('display_set_hdr', { device: d.device, enable: !d.hdr_enabled }, `HDR toggle ${d.device}`)}
+                />
               </div>
-            )) : 'No displays.'}
-          </div>
+            );
+          }) : none}
+          <p className="hw-para">
+            The same switch as Settings → Display → HDR, for monitors whose driver reports HDR capability. SDR content may look
+            washed out with HDR on; that's normal.
+          </p>
         </div>
       )}
 
       {tab === 'color' && (
-        <div className="card mb8">
-          <div className="card-title">Color Calibration (software gamma LUT)</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10, lineHeight: 1.6 }}>
-            Per-monitor brightness, contrast and gamma through the GPU's gamma ramp — no driver tooling needed. Non-destructive:
-            <b> Reset</b> or a reboot restores neutral color. Gamma &lt; 1.0 brightens shadows (spot enemies in dark scenes), &gt; 1.0 deepens them.
+        <>
+          <div className="alert alert-info">
+            <span className="alert-icon"><Info size={16} strokeWidth={1.75} aria-hidden /></span>
+            <div>
+              Software gamma LUT through the GPU's gamma ramp — non-destructive: Reset or a reboot restores neutral color.
+              Gamma below 1.0 brightens shadows, above 1.0 deepens them.
+            </div>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-            {displays.length ? displays.map((d, i) => <ColorCard key={d.device} d={d} i={i} act={act} />) : 'No displays.'}
-          </div>
-        </div>
+          {displays.length ? displays.map((d, i) => <ColorCard key={d.device} d={d} i={i} act={act} />) : <div className="card mb8">{none}</div>}
+        </>
       )}
     </>
   );

@@ -4,6 +4,7 @@
 // saves it. Reusable: drop <ProofRun lever="fps-boost" label="FPS Boost" /> into
 // any lever panel. Hides itself when PresentMon isn't bundled (no proof = no card).
 import { useEffect, useState } from 'react';
+import { Info, X } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -14,12 +15,12 @@ interface Delta { avg_fps: number; p1_low: number; p01_low: number; avg_fps_pct:
 interface Report { id: string; created_at: number; lever: string; label: string; process: string; baseline: Stats; after: Stats; delta: Delta; verdict: string; summary: string }
 
 // Verdict → badge style. Mirrors the backend's classify_delta() strings exactly.
-const VERDICT: Record<string, { badge: string; cls: string; label: string }> = {
-  improved:     { badge: '✓', cls: 'badge-ok',      label: 'Proven gain' },
-  regressed:    { badge: '✕', cls: 'badge-danger',  label: 'Regression' },
-  mixed:        { badge: '≈', cls: 'badge-warn',    label: 'Mixed' },
-  neutral:      { badge: '–', cls: 'badge-neutral', label: 'No change' },
-  inconclusive: { badge: '?', cls: 'badge-neutral', label: 'Inconclusive' },
+const VERDICT: Record<string, { cls: string; label: string }> = {
+  improved:     { cls: 'badge-ok',      label: 'Proven gain' },
+  regressed:    { cls: 'badge-danger',  label: 'Regression' },
+  mixed:        { cls: 'badge-warn',    label: 'Mixed' },
+  neutral:      { cls: 'badge-neutral', label: 'No change' },
+  inconclusive: { cls: 'badge-neutral', label: 'Inconclusive' },
 };
 
 type Phase = 'idle' | 'baseline' | 'ready-after' | 'after';
@@ -61,7 +62,7 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
     if (!run) { setPhase('idle'); return; }
     setBaseline(run);
     setPhase('ready-after');
-    showNotif(`Baseline: ${run.stats.avg_fps.toFixed(0)} fps avg — now apply ${label}, then Capture After`, '⏱');
+    showNotif(`Baseline: ${run.stats.avg_fps.toFixed(0)} fps avg — now apply ${label}, then Capture After`, '✓');
   }
 
   async function runAfter() {
@@ -74,7 +75,7 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
     });
     setPhase('idle'); setBaseline(null);
     if (res?.ok && res.report) {
-      showNotif(`${label}: ${VERDICT[res.report.verdict]?.label ?? res.report.verdict}`, '📊');
+      showNotif(`${label}: ${VERDICT[res.report.verdict]?.label ?? res.report.verdict}`, '✓');
       addAudit('FPS PROOF', `${label}: ${res.report.summary}`, res.report.verdict === 'regressed' ? 'warn' : 'ok');
       await refresh();
     } else {
@@ -96,70 +97,74 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
 
   return (
     <div className="card mb8">
-      <div className="card-title">📊 Before / After FPS Proof</div>
-      <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
-        Don’t take the claim on faith — <b>measure it</b>. Capture a baseline with your game running, apply the lever, then capture
-        again. GridLock reads avg FPS and 1% lows from real frame data (Intel PresentMon) and reports an honest verdict drawn only
-        from the numbers. BCD / global timer changes are excluded from any FPS claim.
+      <div className="card-title">
+        Before / after FPS proof
+        <span className="meta">PresentMon</span>
       </div>
+      <p className="pr-copy">
+        Measure it instead of trusting it. Capture a baseline with your game running, apply the lever, then capture again.
+        GridLock reads average FPS and 1% lows from real frame data and reports a verdict drawn only from the numbers.
+        BCD and global timer changes are excluded from any FPS claim.
+      </p>
 
       <div className="sec-item">
-        <div className="sec-text" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 11, color: 'var(--text2)' }}>
-            Game exe&nbsp;
-            <input value={proc} onChange={(e) => setProc(e.target.value)} placeholder="all processes" disabled={locked} style={{ width: 130 }} />
+        <div className="sec-text pr-fields">
+          <label>
+            Game exe
+            <input value={proc} onChange={(e) => setProc(e.target.value)} placeholder="all processes" disabled={locked} className="pr-proc" />
           </label>
-          <label style={{ fontSize: 11, color: 'var(--text2)' }}>
-            Seconds&nbsp;
+          <label>
+            Seconds
             <input type="number" inputMode="numeric" min={5} max={600} value={secsRaw} disabled={locked}
               onChange={(e) => setSecsRaw(e.target.value)}
-              onBlur={() => setSecsRaw(String(clampSecs(secsRaw)))} style={{ width: 64 }} />
+              onBlur={() => setSecsRaw(String(clampSecs(secsRaw)))} className="pr-secs num" />
           </label>
         </div>
-        <div className="btn-row" style={{ margin: 0 }}>
+        <div className="flex-gap8">
           {phase === 'ready-after' || phase === 'after' ? (
             <>
-              <button className="btn btn-primary" disabled={busy} onClick={() => void runAfter()}>
-                {phase === 'after' ? `Capturing ${secs}s…` : '② Capture After'}
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => { setPhase('idle'); setBaseline(null); }}>Cancel</button>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void runAfter()}>
+                {phase === 'after' ? `Capturing ${secs}s…` : '2. Capture after'}
               </button>
-              <button className="btn btn-ghost" disabled={busy} onClick={() => { setPhase('idle'); setBaseline(null); }}>Cancel</button>
             </>
           ) : (
-            <button className="btn btn-primary" disabled={busy} onClick={() => void runBaseline()}>
-              {phase === 'baseline' ? `Capturing ${secs}s…` : '① Capture Baseline'}
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void runBaseline()}>
+              {phase === 'baseline' ? `Capturing ${secs}s…` : '1. Capture baseline'}
             </button>
           )}
         </div>
       </div>
 
       {phase === 'ready-after' && baseline && (
-        <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 6, lineHeight: 1.5 }}>
-          Baseline captured: {baseline.stats.avg_fps.toFixed(0)} fps avg · {baseline.stats.p1_low_fps.toFixed(0)} fps 1% low —
-          apply <b>{label}</b> now, then click <b>Capture After</b>.
+        <div className="alert alert-info pr-next">
+          <span className="alert-icon"><Info size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>
+            Baseline captured: <span className="num">{baseline.stats.avg_fps.toFixed(0)}</span> fps avg ·{' '}
+            <span className="num">{baseline.stats.p1_low_fps.toFixed(0)}</span> fps 1% low. Apply <b>{label}</b> now, then click <b>Capture after</b>.
+          </div>
         </div>
       )}
 
       {reports.length > 0 && (
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>Saved measurements for this lever</div>
+        <>
+          <div className="pr-sub">Saved measurements</div>
           {reports.map((r) => {
             const v = VERDICT[r.verdict] ?? VERDICT.neutral;
             return (
               <div className="sec-item" key={r.id}>
                 <div className="sec-text">
-                  <div className="sec-name">
-                    <span className={`sec-badge ${v.cls}`} style={{ fontSize: 9, marginRight: 6 }}>{v.badge} {v.label}</span>
-                    {r.process || 'all processes'}
-                  </div>
-                  <div className="sec-desc" style={{ fontSize: 11 }}>{r.summary}</div>
+                  <div className="sec-name">{r.process || 'all processes'}</div>
+                  <div className="sec-desc">{r.summary}</div>
                 </div>
-                <div className="btn-row" style={{ margin: 0 }}>
-                  <button className="btn btn-ghost" style={{ fontSize: 11 }} title="Delete this measurement" aria-label={`Delete measurement for ${r.process || 'all processes'}`} onClick={() => void del(r.id)}>✕</button>
-                </div>
+                <span className={`sec-badge ${v.cls}`}>{v.label}</span>
+                <button type="button" className="btn btn-quiet pr-del" title="Delete this measurement" aria-label={`Delete measurement for ${r.process || 'all processes'}`} onClick={() => void del(r.id)}>
+                  <X size={14} strokeWidth={1.75} aria-hidden />
+                </button>
               </div>
             );
           })}
-        </div>
+        </>
       )}
     </div>
   );

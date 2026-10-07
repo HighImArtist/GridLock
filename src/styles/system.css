@@ -101,7 +101,7 @@ code, kbd, .mono { font-family: var(--mono); font-size: 12px; font-variant-numer
 .tb-brand { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; height: 100%; width: var(--sidebar); pointer-events: none; }
 .tb-mark { width: 16px; height: 16px; color: var(--accent); }
 .tb-name { font-weight: 600; font-size: 12px; letter-spacing: 0.01em; }
-.tb-crumb { color: var(--text3); font-size: 12px; pointer-events: none; }
+.tb-crumb { color: var(--text3); font-size: 12px; pointer-events: none; white-space: nowrap; }
 .tb-crumb b { color: var(--text2); font-weight: 500; }
 .tb-search {
   margin: 0 auto; width: min(420px, 40vw); height: 24px;
@@ -112,12 +112,15 @@ code, kbd, .mono { font-family: var(--mono); font-size: 12px; font-variant-numer
 .tb-search:hover { border-color: var(--border2); color: var(--text2); }
 .tb-search span { flex: 1; }
 .tb-right { display: flex; align-items: center; height: 100%; }
-.tb-meter { display: flex; gap: 12px; padding: 0 12px; color: var(--text3); font: 11px var(--mono); font-variant-numeric: tabular-nums; }
+.tb-meter { display: flex; gap: 12px; white-space: nowrap; padding: 0 12px; color: var(--text3); font: 11px var(--mono); font-variant-numeric: tabular-nums; }
 .tb-meter b { color: var(--text2); font-weight: 500; }
-.tb-vpn { display: flex; align-items: center; gap: 6px; padding: 0 12px; font: 11px var(--mono); color: var(--text3); border-left: 1px solid var(--border); height: 18px; }
+.tb-vpn { display: flex; white-space: nowrap; align-items: center; gap: 6px; padding: 0 12px; font: 11px var(--mono); color: var(--text3); border-left: 1px solid var(--border); height: 18px; }
 .tb-vpn.on { color: var(--green); }
 .tb-vpn .dot2 { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.9; }
 .caption { display: flex; height: 100%; margin-left: 8px; }
+/* Narrow windows: the sidebar already names the panel; give the search room. */
+@media (max-width: 1180px) { .tb-crumb { display: none; } .tb-search { margin-left: 16px; } }
+@media (max-width: 860px) { .tb-meter { display: none; } }
 .caption button {
   width: 46px; height: 100%; display: grid; place-items: center;
   background: none; border: 0; color: var(--text2); cursor: default;
@@ -179,8 +182,11 @@ code, kbd, .mono { font-family: var(--mono); font-size: 12px; font-variant-numer
   margin: -12px -14px 10px; padding: 0 14px; min-height: 40px;
   border-bottom: 1px solid var(--border);
 }
-.card-title .card-actions, .card-title > .btn:last-child, .card-title > button:last-child { margin-left: auto; }
-.card-title .meta { margin-left: auto; font: 11px var(--mono); color: var(--text3); font-weight: 400; }
+/* Right-hand side of a section header: put meta text and buttons together in
+   .card-actions. A lone trailing button or .meta also right-aligns. */
+.card-title .card-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.card-title > .btn:last-child, .card-title > button:last-child, .card-title > .meta:last-child { margin-left: auto; }
+.card-title .meta { font: 11px var(--mono); color: var(--text3); font-weight: 400; }
 .card > .sec-item:first-of-type, .card > .card-title + .sec-item { margin-top: -10px; }
 .card > .sec-item:last-child { margin-bottom: -12px; }
 
@@ -231,6 +237,7 @@ code, kbd, .mono { font-family: var(--mono); font-size: 12px; font-variant-numer
 }
 .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .btn:disabled { opacity: 0.45; pointer-events: none; }
+.btn-primary:disabled { opacity: 1; background: var(--bg5); color: var(--text4); }
 .btn-primary { background: var(--ink); color: var(--on-ink); }
 .btn-primary:hover { background: #fff; }
 .btn-ghost { background: var(--bg4); border-color: var(--border2); color: var(--text); }
@@ -331,7 +338,7 @@ tr:hover td { background: var(--surface); color: var(--text); }
 th button { display: inline-flex; gap: 4px; align-items: center; color: inherit; }
 th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 
-.audit-row { display: grid; grid-template-columns: 64px 140px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font: 11px/1.5 var(--mono); }
+.audit-row { display: grid; grid-template-columns: 84px minmax(0, 140px) minmax(0, 1fr); gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font: 11px/1.5 var(--mono); }
 .audit-row:last-child { border-bottom: 0; }
 .audit-ts { color: var(--text4); }
 .audit-action { color: var(--text2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

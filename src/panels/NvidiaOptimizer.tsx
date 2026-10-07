@@ -12,6 +12,9 @@ import { useCapabilities } from '../capabilities';
 import { TweakRows } from '../components/TweakRows';
 import { ProofRun } from '../components/ProofRun';
 import type { RegTweak } from '../ui/tweakrows';
+import { pendingTweak } from '../ui/focus';
+import { Seg } from '../components/Controls';
+import { Info, Zap, RotateCcw, Gauge, BatteryMedium } from 'lucide-react';
 import type { NvidiaInfo, NvcplResult, NvcplSetting } from '../types';
 
 type Tab = 'cpl' | 'perf' | 'quality' | 'selector' | 'driver';
@@ -34,43 +37,53 @@ export const CATALOG: RegTweak[] = [...PERF_GPU, ...PERF_WIN, ...QUALITY];
 
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'cpl', label: '🎛️ Control Panel' },
-  { id: 'perf', label: '⚡ Performance' },
-  { id: 'quality', label: '🎨 Image Quality' },
-  { id: 'selector', label: '🎯 GPU Selector' },
-  { id: 'driver', label: '📦 Driver' },
+  { id: 'cpl', label: 'Control Panel' },
+  { id: 'perf', label: 'Performance' },
+  { id: 'quality', label: 'Image quality' },
+  { id: 'selector', label: 'GPU selector' },
+  { id: 'driver', label: 'Driver' },
 ];
 
+// Which tab holds a given registry tweak (palette jump → open on that tab).
+function tabOf(id: string | null): Tab | null {
+  if (!id) return null;
+  if (PERF_GPU.some((t) => t.id === id) || PERF_WIN.some((t) => t.id === id)) return 'perf';
+  if (QUALITY.some((t) => t.id === id)) return 'quality';
+  return null;
+}
+
+// One NVAPI 3D setting: dense row, select on the right. The empty option is
+// "driver default" (nvcpl_reset_setting); any other choice is nvcpl_apply_setting.
 function CplRow({ s, onApply, onReset }: { s: NvcplSetting; onApply: (id: number, v: number) => void; onReset: (id: number) => void }) {
-  const cur = s.current === null ? 'driver default' : 'set';
+  const known = s.current === null || s.options.some((o) => o.value === s.current);
   return (
-    <div className="sec-item" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 8 }}>
-      <div className="sec-text" style={{ width: '100%' }}>
+    <div className="sec-item">
+      <div className="sec-text">
         <div className="sec-name">
           {s.name}
-          <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}>{s.perf_label}</span>
-          {s.ogl_only ? <span style={{ fontSize: 9, marginLeft: 6, padding: '1px 5px', borderRadius: 4, border: '0.5px solid #d9a441', color: '#d9a441', verticalAlign: 'middle' }} title="Only affects OpenGL apps — no effect on DirectX or Vulkan games">OpenGL only</span> : null}
-          <span style={{ fontSize: 10, color: 'var(--text3)', marginLeft: 4 }}>({cur})</span>
+          <span className="sec-badge badge-neutral">{s.perf_label}</span>
+          {s.ogl_only ? <span className="sec-badge badge-warn" title="Only affects OpenGL apps — no effect on DirectX or Vulkan games">opengl only</span> : null}
         </div>
         <div className="sec-desc">{s.desc}</div>
       </div>
-      <div className="btn-row" style={{ margin: 0, flexWrap: 'wrap' }}>
-        {s.options.map((o) => {
-          const active = s.current !== null && s.current === o.value;
-          return (
-            <button key={o.value} className={active ? 'btn btn-primary' : 'btn btn-ghost'} style={{ fontSize: 11 }} onClick={() => onApply(s.id, o.value)}>
-              {o.label}{o.perf ? <span style={{ fontSize: 8, opacity: 0.85, border: '0.5px solid currentColor', borderRadius: 3, padding: '0 3px', marginLeft: 4, verticalAlign: 'middle' }}>PERF</span> : null}
-            </button>
-          );
-        })}
-        <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => onReset(s.id)}>↩ Driver Default</button>
-      </div>
+      <span className={`sec-badge ${s.current === null ? 'badge-neutral' : 'badge-blue'} hw-state`} aria-hidden>{s.current === null ? 'default' : 'set'}</span>
+      <select
+        className="hw-row-select"
+        aria-label={s.name}
+        value={s.current === null ? '' : String(s.current)}
+        onChange={(e) => { if (e.target.value === '') onReset(s.id); else onApply(s.id, Number(e.target.value)); }}>
+        <option value="">Driver default</option>
+        {!known && <option value={String(s.current)}>Custom ({s.current})</option>}
+        {s.options.map((o) => (
+          <option key={o.value} value={String(o.value)}>{o.label}{o.perf ? '  · perf' : ''}</option>
+        ))}
+      </select>
     </div>
   );
 }
 
 export function NvidiaOptimizer() {
-  const [tab, setTab] = useState<Tab>('cpl');
+  const [tab, setTab] = useState<Tab>(() => tabOf(pendingTweak()) ?? 'cpl');
   const { data: info } = useSwr<NvidiaInfo>('nvidia_info');
   const { data: cpl, refresh: refreshCpl, loading: cplLoading, error: cplError } = useSwr<NvcplResult>('nvcpl_get_settings');
   const [appPath, setAppPath] = useState('');
@@ -122,7 +135,7 @@ export function NvidiaOptimizer() {
   async function applyPerfLevers() {
     const res = await invoke<{ ok: boolean; msg?: string; applied?: string[]; error?: string }>('nvcpl_apply_perf_levers');
     if (res?.ok) {
-      showNotif(res.msg ?? 'Performance levers applied', '🚀');
+      showNotif(res.msg ?? 'Performance levers applied', '✓');
       addAudit('NVCPL', (res.applied ?? []).join(' · ') || 'performance levers', 'ok');
       refreshCpl();
     } else {
@@ -139,8 +152,8 @@ export function NvidiaOptimizer() {
   }
 
   const sub = info?.ok
-    ? [info.gpus?.[0]?.name, `HAGS ${info.hags ? 'ON' : 'OFF'}`, `Game Mode ${info.game_mode ? 'ON' : 'OFF'}`].filter(Boolean).join(' · ')
-    : 'GPU & Windows graphics tuning — every switch is a real system write';
+    ? [info.gpus?.[0]?.name, `HAGS ${info.hags ? 'on' : 'off'}`, `Game Mode ${info.game_mode ? 'on' : 'off'}`].filter(Boolean).join(' · ')
+    : 'GPU and Windows graphics tuning — every switch is a real system write';
 
   return (
     <>
@@ -150,108 +163,102 @@ export function NvidiaOptimizer() {
       </div>
 
       {noNvidia && (
-        <div className="card mb8" style={{ borderColor: 'var(--border2)' }}>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-            No NVIDIA GPU detected — the NVIDIA Control Panel (NVAPI) and driver controls are hidden. The Windows gaming and
-            image-quality tweaks below apply to any GPU.
-          </div>
+        <div className="alert alert-info">
+          <span className="alert-icon"><Info size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>No NVIDIA GPU detected — the NVIDIA Control Panel (NVAPI) and driver controls are hidden. The Windows gaming and image-quality tweaks apply to any GPU.</div>
         </div>
       )}
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
-        {tabsShown.map((t) => (
-          <button key={t.id} className={`btn ${tab === t.id ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(t.id)}>{t.label}</button>
-        ))}
-      </div>
+      <Seg label="NVIDIA Optimizer sections" options={tabsShown} value={tab} onChange={setTab} />
 
       {tab === 'cpl' && (
         <>
         <div className="card mb8">
-          <div className="card-title">⚡ One-Click Performance</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
-            The two driver settings with a real, measurable effect: <b>Power Management Mode → Prefer Max Performance</b> (holds GPU
-            clocks high instead of down-clocking between frames — fewer 1%-low stutters) and <b>Low Latency Mode → On</b> (caps the
-            render queue to one frame; driver-side latency reduction — true Reflex is a per-game feature). Both are captured to
-            <b> Restore Points</b> before the write, so this reverts cleanly — prove the gain with a PresentMon before/after capture.
+          <div className="card-title">
+            One-click performance
+            <button type="button" className="btn btn-quiet" onClick={() => void revertPerfLevers()}><RotateCcw aria-hidden strokeWidth={1.75} /> Revert</button>
           </div>
-          <div className="btn-row" style={{ margin: 0, flexWrap: 'wrap' }}>
-            <button className="btn btn-primary" disabled={!cpl?.ok} onClick={() => void applyPerfLevers()}>🚀 Apply Performance Levers</button>
-            <button className="btn btn-ghost" onClick={() => void revertPerfLevers()}>↩ Revert</button>
+          <div className="sec-item">
+            <span className="sec-icon"><Zap size={16} strokeWidth={1.75} aria-hidden /></span>
+            <div className="sec-text">
+              <div className="sec-name">Power management: prefer max performance · Low latency mode: on</div>
+              <div className="sec-desc">
+                Holds GPU clocks high between frames (fewer 1%-low stutters) and caps the render queue to one frame. Both are
+                captured to Restore Points first, so this reverts cleanly — prove it with a PresentMon before/after.
+              </div>
+            </div>
+            <button type="button" className="btn btn-primary" disabled={!cpl?.ok} onClick={() => void applyPerfLevers()}>Apply performance levers</button>
           </div>
         </div>
         <div className="card mb8">
-          <div className="card-title">NVIDIA Control Panel · 3D Settings</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 6 }}>
-            These are the <b>real</b> Control Panel 3D settings, read and written through NVIDIA's driver API (NVAPI) — not registry
-            guesses. They apply to the global profile, exactly like the NVIDIA Control Panel. Options that favour performance are tagged
-            <span className="sec-badge badge-ok" style={{ fontSize: 9, verticalAlign: 'middle' }}>PERF</span>.
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-            {!cpl && cplError ? <LoadFailed what="NVIDIA 3D settings" onRetry={refreshCpl} busy={cplLoading} />
-              : !cpl ? 'Loading NVAPI…'
-              : !cpl.ok ? <div style={{ color: 'var(--text3)' }}>{cpl.error ?? 'NVAPI unavailable — NVIDIA GPU + driver required.'}</div>
-              : (cpl.settings ?? []).length === 0 ? 'No settings available.'
-              : (() => {
-                  const all = cpl.settings ?? [], ogl = all.filter((s) => s.ogl_only);
-                  return (
-                    <>
-                      {all.filter((s) => !s.ogl_only).map((s) => <CplRow key={s.id} s={s} onApply={applyCpl} onReset={resetCpl} />)}
-                      {ogl.length > 0 && (
-                        <div style={{ marginTop: 14, paddingTop: 10, borderTop: '0.5px solid var(--border2)' }}>
-                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)', marginBottom: 2 }}>OpenGL-only settings</div>
-                          <div style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.6, marginBottom: 8 }}>
-                            These write correctly, but only the <b>OpenGL</b> driver reads them — they do <b>nothing</b> for DirectX 11/12 or
-                            Vulkan games (almost everything modern), which is why toggling them rarely changes FPS. Triple Buffering also needs
-                            OpenGL V-Sync <b>On</b> to take effect. Use them only for OpenGL titles (Minecraft Java, emulators, older games).
+          <div className="card-title">3D settings <span className="hw-title-sub">NVAPI · global profile</span></div>
+          {!cpl && cplError ? <LoadFailed what="NVIDIA 3D settings" onRetry={refreshCpl} busy={cplLoading} />
+            : !cpl ? <div className="empty">Loading NVAPI…</div>
+            : !cpl.ok ? <div className="empty">{cpl.error ?? 'NVAPI unavailable — NVIDIA GPU + driver required.'}</div>
+            : (cpl.settings ?? []).length === 0 ? <div className="empty">No settings available.</div>
+            : (() => {
+                const all = cpl.settings ?? [], ogl = all.filter((s) => s.ogl_only);
+                return (
+                  <>
+                    {all.filter((s) => !s.ogl_only).map((s) => <CplRow key={s.id} s={s} onApply={applyCpl} onReset={resetCpl} />)}
+                    {ogl.length > 0 && (
+                      <>
+                        <div className="hw-subhead">
+                          <div className="hw-subhead-t">OpenGL-only settings</div>
+                          <div className="hw-subhead-d">
+                            Only the OpenGL driver reads these — they do nothing for DirectX 11/12 or Vulkan games. Triple buffering also
+                            needs OpenGL V-Sync on. Use them for OpenGL titles (Minecraft Java, emulators, older games).
                           </div>
-                          {ogl.map((s) => <CplRow key={s.id} s={s} onApply={applyCpl} onReset={resetCpl} />)}
                         </div>
-                      )}
-                    </>
-                  );
-                })()}
-          </div>
+                        {ogl.map((s) => <CplRow key={s.id} s={s} onApply={applyCpl} onReset={resetCpl} />)}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
+          <p className="hw-para">The real Control Panel 3D settings, read and written through NVIDIA's driver API — not registry guesses. Options tagged “perf” favour performance.</p>
         </div>
         </>
       )}
 
       {tab === 'perf' && (
         <>
-          <div className="card mb8"><div className="card-title">GPU Scheduling</div><TweakRows tweaks={PERF_GPU} auditTag="NVIDIA TWEAK" /></div>
-          <div className="card mb8"><div className="card-title">Windows Gaming Settings</div><TweakRows tweaks={PERF_WIN} auditTag="NVIDIA TWEAK" /></div>
+          <div className="card mb8"><div className="card-title">GPU scheduling</div><TweakRows tweaks={PERF_GPU} auditTag="NVIDIA TWEAK" /></div>
+          <div className="card mb8"><div className="card-title">Windows gaming settings</div><TweakRows tweaks={PERF_WIN} auditTag="NVIDIA TWEAK" /></div>
         </>
       )}
 
       {tab === 'quality' && (
-        <div className="card mb8"><div className="card-title">How Games Are Drawn On Screen</div><TweakRows tweaks={QUALITY} auditTag="NVIDIA TWEAK" /></div>
+        <div className="card mb8"><div className="card-title">How games are drawn on screen</div><TweakRows tweaks={QUALITY} auditTag="NVIDIA TWEAK" /></div>
       )}
 
       {tab === 'selector' && (
         <>
           <div className="card mb8">
             <div className="card-title">Detected GPUs</div>
-            <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-              {info?.gpus?.length
-                ? info.gpus.map((g, i) => (
-                  <div className="sec-item" key={i}><div className="sec-text"><div className="sec-name">{g.name}</div><div className="sec-desc">{Number(g.vram) || 0} GB VRAM</div></div></div>
-                ))
-                : 'No GPU detected.'}
-            </div>
+            {info?.gpus?.length
+              ? info.gpus.map((g, i) => (
+                <div className="sec-item" key={i}>
+                  <div className="sec-text"><div className="sec-name">{g.name}</div></div>
+                  <span className="num hw-mono-meta">{Number(g.vram) || 0} GB VRAM</span>
+                </div>
+              ))
+              : <div className="empty">No GPU detected.</div>}
           </div>
           <div className="card mb8">
-            <div className="card-title">Per-App GPU Preference</div>
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>
-              Pin an application to the high-performance GPU (or the power-saving one) — same registry switch the Windows "Graphics
-              settings" page writes (DirectX\UserGpuPreferences). Paste the full path to the app's .exe.
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-              <input type="text" aria-label="Path to the app's .exe" spellCheck={false} placeholder="C:\Games\game.exe" value={appPath} onChange={(e) => setAppPath(e.target.value)}
-                style={{ flex: 1, background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '8px 12px', color: 'var(--text)', fontFamily: 'var(--mono)', fontSize: 12, outline: 'none' }} />
-            </div>
+            <div className="card-title">Per-app GPU preference</div>
+            <p className="hw-para hw-para-top">
+              Pin an app to the high-performance or power-saving GPU — the same DirectX\UserGpuPreferences switch Windows' Graphics
+              settings page writes.
+            </p>
+            <label className="hw-field hw-field-wide">
+              <span>Full path to the app's .exe</span>
+              <input type="text" className="mono" spellCheck={false} placeholder="C:\Games\game.exe" value={appPath} onChange={(e) => setAppPath(e.target.value)} />
+            </label>
             <div className="btn-row">
-              <button className="btn btn-primary" onClick={() => void setGpuPref('2')}>🚀 High Performance</button>
-              <button className="btn btn-ghost" onClick={() => void setGpuPref('1')}>🔋 Power Saving</button>
-              <button className="btn btn-ghost" onClick={() => void setGpuPref(null)}>↩ System Default</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void setGpuPref('2')}><Gauge aria-hidden strokeWidth={1.75} /> High performance</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void setGpuPref('1')}><BatteryMedium aria-hidden strokeWidth={1.75} /> Power saving</button>
+              <button type="button" className="btn btn-quiet" onClick={() => void setGpuPref(null)}><RotateCcw aria-hidden strokeWidth={1.75} /> System default</button>
             </div>
           </div>
         </>
@@ -259,16 +266,15 @@ export function NvidiaOptimizer() {
 
       {tab === 'driver' && (
         <div className="card mb8">
-          <div className="card-title">Driver Status</div>
+          <div className="card-title">Driver status</div>
           <div className="sec-item">
             <div className="sec-text"><div className="sec-name">Installed NVIDIA driver</div><div className="sec-desc">{info?.driver ? `Driver version ${info.driver}` : 'No NVIDIA driver detected on this PC'}</div></div>
-            <div className={`sec-badge ${info?.driver ? 'badge-ok' : 'badge-neutral'}`}>{info?.driver || 'N/A'}</div>
+            <span className={`sec-badge ${info?.driver ? 'badge-ok' : 'badge-neutral'}`}>{info?.driver || 'n/a'}</span>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10, lineHeight: 1.6 }}>
-            GridLock reads the version straight from the driver (nvidia-smi) and does not auto-install drivers — driver installs are
-            system-critical and belong to NVIDIA's signed installer. Update path: the <b>NVIDIA App</b>, or
-            <span style={{ fontFamily: 'var(--mono)' }}> nvidia.com/drivers</span> (pick "Studio" for stability or "Game Ready" for newest game support).
-          </div>
+          <p className="hw-para">
+            Read straight from the driver (nvidia-smi). GridLock does not install drivers — use the NVIDIA App or
+            <span className="mono"> nvidia.com/drivers</span> (Studio for stability, Game Ready for newest game support).
+          </p>
         </div>
       )}
 

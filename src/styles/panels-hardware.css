@@ -1,3 +1,105 @@
 /* Panel-specific styles for: VPN, Overclock, NVIDIA, AMD, Display, MSI/IRQ.
    Tokens and shared components come from system.css — add here only what a
    panel genuinely needs beyond them. */
+
+/* ── Shared bits for this group (prefixed hw-) ───────────────────────── */
+.card-title .hw-title-end { margin-left: auto; }
+.hw-title-sub { font-weight: 400; font-size: 12px; color: var(--text3); }
+.hw-tone-ok { color: var(--green); }
+.hw-tone-warn { color: var(--orange); }
+.hw-tone-bad { color: var(--red); }
+.hw-tone-dim { color: var(--text3); }
+.hw-para { font-size: 12px; line-height: 1.5; color: var(--text3); margin: 10px 0 0; max-width: 100ch; }
+.hw-para-top { margin: 0 0 10px; }
+.hw-para-flush { margin: 0; color: var(--text2); }
+.hw-note { font-size: 11px; color: var(--text3); margin-top: 10px; }
+.hw-ellipsis { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-break { word-break: break-all; }
+.hw-mono-meta { font-size: 11px; color: var(--text3); white-space: nowrap; }
+.hw-state { min-width: 58px; justify-content: flex-end; }
+.hw-badges { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; }
+.hw-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+/* Key/value strip (compact status). */
+.hw-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0; margin: -10px -14px 0; border-bottom: 1px solid var(--border); }
+.hw-kv > div { padding: 9px 14px; border-right: 1px solid var(--border); min-width: 0; }
+.hw-kv > div:last-child { border-right: 0; }
+.hw-kv dt { font-size: 11px; color: var(--text3); }
+.hw-kv dd { font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--text); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card > .hw-kv + .btn-row, .card > .hw-kv + .hw-fields { margin-top: 12px; }
+
+/* Spec list (label left, value right). */
+.hw-spec { margin: -10px -14px -12px; }
+.hw-spec > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.hw-spec > div:last-child { border-bottom: 0; }
+.hw-spec dt { color: var(--text3); }
+.hw-spec dd { color: var(--text); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Labelled form fields. */
+.hw-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.hw-fields-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0; }
+.hw-fields-inline .hw-field { min-width: 180px; }
+.hw-fields-inline .hw-field-num { min-width: 0; width: 160px; }
+.hw-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hw-field > span, .hw-field > label { font-size: 11px; color: var(--text3); }
+.hw-field > span i { font-style: normal; color: var(--text4); margin-left: 4px; }
+.hw-field input, .hw-field select, .hw-field textarea { width: 100%; }
+.hw-field-wide { margin-bottom: 0; }
+.hw-conf { min-height: 120px; font-size: 12px; }
+@media (max-width: 900px) { .hw-fields { grid-template-columns: 1fr; } }
+
+/* Labelled sliders: label left, mono value right, range below. */
+.hw-sliders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 -14px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.hw-sliders .hw-slider { border-right: 1px solid var(--border); }
+.hw-sliders .hw-slider:last-child { border-right: 0; }
+.hw-slider { display: grid; grid-template-columns: 1fr auto; row-gap: 8px; align-items: baseline; padding: 12px 14px; }
+.hw-slider-k { font-size: 12px; color: var(--text2); }
+.hw-slider-v { font-size: 12px; color: var(--text); }
+.hw-slider input[type="range"] { grid-column: 1 / -1; }
+.hw-slider-pad { margin: 0 -14px; border-bottom: 1px solid var(--border); }
+@media (max-width: 900px) { .hw-sliders { grid-template-columns: 1fr; } .hw-sliders .hw-slider { border-right: 0; border-bottom: 1px solid var(--border); } }
+
+/* Row select (NVIDIA 3D settings). */
+.hw-row-select { width: 220px; flex-shrink: 0; }
+.hw-subhead { margin: 0 -14px; padding: 12px 14px 8px; border-bottom: 1px solid var(--border); background: var(--bg2); }
+.hw-subhead-t { font-size: 12px; font-weight: 600; color: var(--text2); }
+.hw-subhead-d { font-size: 12px; color: var(--text3); margin-top: 2px; line-height: 1.45; }
+
+/* VPN location rows. */
+.hw-loc { padding: 0 14px 0 0; gap: 10px; }
+.hw-loc.is-selected { background: var(--bg4); }
+.hw-loc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 0 8px 14px; min-height: 44px; }
+.hw-loc-main .sec-text, .hw-loc-main .sec-name, .hw-loc-main .sec-desc { display: flex; }
+.hw-loc-main .sec-text { flex-direction: column; }
+.hw-loc-main:focus-visible { outline-offset: -2px; }
+.hw-radio { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border2); flex-shrink: 0; display: grid; place-items: center; }
+.hw-loc.is-selected .hw-radio { border-color: var(--accent); }
+.hw-loc.is-selected .hw-radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.hw-flag { width: 18px; flex-shrink: 0; display: grid; place-items: center; color: var(--text3); }
+.hw-flag .flag { font-size: 14px; }
+.hw-ping { font-size: 12px; min-width: 64px; text-align: right; }
+
+/* Change-location picker. */
+.hw-pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 52vh; overflow: auto; }
+.hw-pick { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; min-height: 44px; background: var(--bg4); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); cursor: default; }
+.hw-pick:hover { border-color: var(--border2); }
+.hw-pick.is-selected { border-color: var(--accent); background: var(--bg5); }
+.hw-pick:disabled { opacity: 0.55; }
+.hw-pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hw-pick-name { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-pick-sub { font: 11px var(--mono); color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) { .hw-pick-grid { grid-template-columns: 1fr; } }
+
+/* MSI devices + core picker. */
+.hw-dev { align-items: flex-start; }
+.hw-dev .sec-icon { margin-top: 2px; }
+.hw-dev.has-aff { border-bottom-color: transparent; }
+.hw-affinity { margin: 0 -14px; padding: 0 14px 12px 42px; border-bottom: 1px solid var(--border); }
+.hw-affinity:last-child { border-bottom: 0; }
+.hw-affinity-k { font-size: 12px; color: var(--text3); margin-bottom: 6px; }
+.hw-cores { display: flex; flex-wrap: wrap; gap: 4px; }
+.hw-core { min-width: 32px; height: 24px; padding: 0 6px; border-radius: var(--radius-sm); border: 1px solid var(--border2); background: var(--bg4); color: var(--text2); font-size: 11px; cursor: default; }
+.hw-core:hover { background: var(--bg5); color: var(--text); }
+.hw-core[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+
+/* Inline state tags that sit right after a section title (not right-aligned). */

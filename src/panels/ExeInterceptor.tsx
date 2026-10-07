@@ -1,9 +1,11 @@
-// EXE Interceptor (v3). Arms/disarms the in-process Rust watcher, manual deep
+// EXE Interceptor. Arms/disarms the in-process Rust watcher, manual deep
 // file scan (GridLock heuristics + Defender engine), WDAC Policy Guard,
 // Malwarebytes read-only integration, headless Defender quick scan, and the
 // VirusTotal-backed URL scanner (blind proxy — key stays in Rust). Same backend
 // contract as v2; nothing here exposes a key or fabricates a verdict.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Ban, ExternalLink, Eye, FolderOpen, Globe, RefreshCw, ShieldCheck, Undo2 } from 'lucide-react';
+import { Switch } from '../components/Controls';
 import { invoke, pickFile } from '../ipc';
 import { useSwr } from '../hooks/useSwr';
 import { useAudit } from '../hooks/useAudit';
@@ -14,17 +16,17 @@ import { createStore, useStore, defenderScanBusy } from '../ui/jobs';
 import type { FileScan, InterceptorState, UrlScan, PolicyGuardStatus, MbStatus, MbDetections } from '../types';
 
 const RISK = {
-  LOW: { color: 'var(--green)', badge: 'badge-ok' },
-  MEDIUM: { color: 'var(--orange)', badge: 'badge-warn' },
-  HIGH: { color: 'var(--red)', badge: 'badge-danger' },
+  LOW: { badge: 'badge-ok' },
+  MEDIUM: { badge: 'badge-warn' },
+  HIGH: { badge: 'badge-danger' },
 } as const;
 
 // Headless quick-scan state outlives the panel (a scan runs for minutes), so
 // navigating away and back can't re-enable the button mid-scan.
-const glScanJob = createStore<{ running: boolean; color: string; text: string } | null>(null);
+const glScanJob = createStore<{ running: boolean; tone: string; text: string } | null>(null);
 
-function ScanResult({ r, avLine }: { r: FileScan; avLine?: { color: string; text: string } }) {
-  if (!r.ok) return <div style={{ fontSize: 12, color: 'var(--red)' }}>Scan failed: {r.error ?? 'unknown error'}</div>;
+function ScanResult({ r, avLine }: { r: FileScan; avLine?: { tone: string; text: string } }) {
+  if (!r.ok) return <div className="ex-status ovt-danger">Scan failed: {r.error ?? 'unknown error'}</div>;
   const label = r.risk_label ?? 'LOW';
   const v = RISK[label] ?? RISK.LOW;
   const name = (r.path ?? '').split('\\').pop() ?? r.path ?? '';
@@ -35,17 +37,22 @@ function ScanResult({ r, avLine }: { r: FileScan; avLine?: { color: string; text
   return (
     <>
       <div className="flex-between">
-        <div style={{ fontSize: 13, color: 'var(--text)', fontWeight: 600, wordBreak: 'break-all' }}>{name}</div>
-        <span className={`sec-badge ${v.badge}`}>RISK {label} · {r.risk ?? 0}</span>
+        <div className="ex-name">{name}</div>
+        <span className={`sec-badge ${v.badge}`}>risk {label.toLowerCase()} · {r.risk ?? 0}</span>
       </div>
-      <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6, wordBreak: 'break-all' }}>
-        {sizeMb} · entropy {r.entropy ?? '—'} · {r.signed ? `signed: ${r.signer ?? ''}` : 'unsigned'} · VT: {vt}<br />
-        sha256 {r.sha256 ?? '—'}
-      </div>
-      <div style={{ marginTop: 8 }}>
-        {(r.findings ?? []).map((f, i) => <div key={i} style={{ fontSize: 12, color: 'var(--text2)', padding: '2px 0' }}>• {f}</div>)}
-      </div>
-      {avLine && <div style={{ fontSize: 12, marginTop: 8, color: avLine.color }}>{avLine.text}</div>}
+      <dl className="ex-facts">
+        <dt>Size</dt><dd className="num">{sizeMb}</dd>
+        <dt>Entropy</dt><dd className="num">{r.entropy ?? '—'}</dd>
+        <dt>Signature</dt><dd>{r.signed ? `signed: ${r.signer ?? ''}` : 'unsigned'}</dd>
+        <dt>VirusTotal</dt><dd>{vt}</dd>
+        <dt>SHA256</dt><dd className="num ex-wrap">{r.sha256 ?? '—'}</dd>
+      </dl>
+      {(r.findings ?? []).length > 0 && (
+        <ul className="ex-findings">
+          {(r.findings ?? []).map((f, i) => <li key={i}>{f}</li>)}
+        </ul>
+      )}
+      {avLine && <div className={`ex-status ${avLine.tone}`}>{avLine.text}</div>}
     </>
   );
 }
@@ -61,7 +68,7 @@ export function ExeInterceptor() {
 
   // Manual scan
   const [scanStatus, setScanStatus] = useState('');
-  const [scan, setScan] = useState<{ r: FileScan; avLine?: { color: string; text: string } } | null>(null);
+  const [scan, setScan] = useState<{ r: FileScan; avLine?: { tone: string; text: string } } | null>(null);
 
   // Policy Guard
   const { data: pgState, refresh: refreshPg } = useSwr<PolicyGuardStatus>('policy_guard_status');
@@ -125,14 +132,14 @@ export function ExeInterceptor() {
     const av = await defenderP;
     setScanStatus('');
     const avLine = !av?.ok
-      ? { color: 'var(--text3)', text: `Defender engine: ${av?.error ?? 'unavailable'}` }
+      ? { tone: '', text: `Defender engine: ${av?.error ?? 'unavailable'}` }
       : av.infected
-        ? { color: 'var(--red)', text: `🛑 Defender engine: INFECTED — ${(av.threats ?? []).join(', ') || 'threat detected & actioned by Defender'}` }
-        : { color: 'var(--green)', text: '🛡 Defender engine: clean (signature scan)' };
+        ? { tone: 'ovt-danger', text: `Defender engine: infected — ${(av.threats ?? []).join(', ') || 'threat detected & actioned by Defender'}` }
+        : { tone: 'ovt-ok', text: 'Defender engine: clean (signature scan)' };
     setScan({ r, avLine });
     if (av?.ok) {
       addAudit('AV ENGINE', `${name} — ${av.infected ? `INFECTED: ${(av.threats ?? []).join(', ')}` : 'clean'}`, av.infected ? 'danger' : 'ok');
-      if (av.infected) showNotif(`Defender flagged ${name} — threat actioned`, '🛑');
+      if (av.infected) showNotif(`Defender flagged ${name} — threat actioned`, '⚠');
     }
   };
 
@@ -146,7 +153,7 @@ export function ExeInterceptor() {
     setPgMsg('');
     if (res?.ok) {
       const note = res.msg ?? 'Policy Guard updated';
-      showNotif(note, res.mode === 'enforce' ? '⛔' : '✓');
+      showNotif(note, res.mode === 'enforce' ? '⚠' : '✓');
       addAudit('POLICY GUARD', note, res.mode === 'enforce' ? 'warn' : 'ok');
       if (res.reboot_pending) showNotif('Reboot required for the policy to take effect on this build', '⚠');
     } else if (res?.error) {
@@ -165,25 +172,25 @@ export function ExeInterceptor() {
 
   const glQuickScan = async () => {
     const busy = defenderScanBusy.get();
-    if (busy) { showNotif(`${busy} is already running`, '⏳'); return; }
+    if (busy) { showNotif(`${busy} is already running`, '⚠'); return; }
     defenderScanBusy.set('Headless quick scan');
-    setGlScan({ running: true, color: 'var(--text2)', text: 'Quick scan running headless on the Defender engine (typically 1–5 min)…' });
+    setGlScan({ running: true, tone: '', text: 'Quick scan running headless on the Defender engine (typically 1–5 min)…' });
     addAudit('VIRUS SCAN', 'Headless quick scan started (Defender engine)', 'info');
     const r = await invoke<{ ok: boolean; threats?: string[]; clean?: boolean; msg?: string; error?: string }>('defender_scan', { full: false });
     defenderScanBusy.set(null);
     if (!r?.ok) {
-      setGlScan({ running: false, color: 'var(--orange)', text: r?.msg || r?.error || 'Scan failed.' });
+      setGlScan({ running: false, tone: 'ovt-warn', text: r?.msg || r?.error || 'Scan failed.' });
       addAudit('VIRUS SCAN', r?.msg ?? 'quick scan failed', 'warn');
       return;
     }
     if (r.clean) {
-      setGlScan({ running: false, color: 'var(--green)', text: '✓ Quick scan finished — no threats found.' });
+      setGlScan({ running: false, tone: 'ovt-ok', text: 'Quick scan finished: no threats found.' });
       showNotif('Quick virus scan: clean', '✓');
       addAudit('VIRUS SCAN', 'Quick scan finished — clean', 'ok');
     } else {
       const names = (r.threats ?? []).join(', ');
-      setGlScan({ running: false, color: 'var(--red)', text: `🛑 ${r.threats?.length ?? 0} threat(s) detected & actioned by Defender: ${names}` });
-      showNotif(`Virus scan: ${r.threats?.length ?? 0} threat(s) found`, '🛑');
+      setGlScan({ running: false, tone: 'ovt-danger', text: `${r.threats?.length ?? 0} threat(s) detected & actioned by Defender: ${names}` });
+      showNotif(`Virus scan: ${r.threats?.length ?? 0} threat(s) found`, '⚠');
       addAudit('VIRUS SCAN', `Quick scan: threats — ${names}`, 'danger');
     }
   };
@@ -193,7 +200,7 @@ export function ExeInterceptor() {
     const r = await invoke<{ ok: boolean; msg?: string; error?: string }>('mb_launch_scan');
     setMbMsg('');
     if (r?.ok) {
-      showNotif('Malwarebytes opened — run the Threat Scan there', '🦠');
+      showNotif('Malwarebytes opened — run the Threat Scan there', '✓');
       addAudit('MALWAREBYTES', 'Threat Scan launched via Malwarebytes UI', 'ok');
     } else {
       showNotif(r?.error ?? 'Could not launch Malwarebytes', '✕');
@@ -221,109 +228,117 @@ export function ExeInterceptor() {
     <>
       <div className="page-header">
         <div className="page-title">EXE Interceptor</div>
-        <div className="page-sub">Checks every program you download - who signed it, its fingerprint, and its reputation. It warns you; it does not stop you running anything.</div>
+        <div className="page-sub">Inspects downloaded programs (signer, fingerprint, reputation). It warns; it does not block.</div>
       </div>
 
-      <div className="grid2">
+      <div className="grid2 mb8">
         <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <div className="card-title" style={{ margin: 0 }}>Real-Time Interceptor</div>
-            <span className={`sec-badge ${running ? 'badge-ok' : 'badge-neutral'}`}>{running ? 'ARMED' : 'OFF'}</span>
+          <div className="card-title">
+            Real-time interceptor
+            <div className="card-actions">
+              <span className={`sec-badge ${running ? 'badge-ok' : 'badge-neutral'}`}>{running ? 'armed' : 'off'}</span>
+              <Switch checked={running} disabled={intBusy} label="Real-time interceptor" onChange={() => void toggle()} />
+            </div>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-            Watches <span style={{ color: 'var(--text)' }}>{dirs}</span> for new <b>.exe</b> / <b>.msi</b> files. Each catch is locked
-            against modification (deny-write handle) <i>while it is inspected</i>, its Authenticode signature is validated natively via <b>WinVerifyTrust</b>, then
-            hashed and checked against VirusTotal. Verdicts stream to the Dashboard and the Security audit log instantly.
-            <br /><span style={{ color: 'var(--text3)' }}>This is an <b>advisory inspector</b> — it flags risky downloads but does <b>not</b> stop them from running. To actually block
-            unsigned code from executing, enforce <b>Policy Guard</b> (below).</span>
-          </div>
-          <div className="btn-row" style={{ marginTop: 14 }}>
-            <button className={`btn ${running ? 'btn-danger' : 'btn-success'}`} disabled={intBusy} onClick={() => void toggle()}>
-              {running ? '⏸ Disarm Interceptor' : '🛡 Arm Interceptor'}
+          <p className="ex-copy">
+            Watches <b>{dirs}</b> for new <code>.exe</code> / <code>.msi</code> files. Each catch is locked against writes while it is
+            inspected, its Authenticode signature is validated with <b>WinVerifyTrust</b>, then it is hashed and checked against
+            VirusTotal. Verdicts stream to the Dashboard and the audit log.
+          </p>
+          <p className="ex-copy dim">Advisory only: it flags risky downloads but does not stop them running. To block unsigned code, enforce Policy Guard.</p>
+        </div>
+
+        <div className="card">
+          <div className="card-title">
+            Manual file scan
+            <button type="button" className="btn btn-ghost" onClick={() => void browseScan()}>
+              <FolderOpen size={14} strokeWidth={1.75} aria-hidden /> Browse and scan…
             </button>
           </div>
-        </div>
-
-        <div className="card">
-          <div className="card-title">Manual File Scan</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-            Deep-scan any file on demand: SHA256, digital signature &amp; publisher, entropy (packing indicator), PE header,
-            VirusTotal reputation — plus a real <b>antivirus engine verdict</b> from Windows Defender's built-in signature scanner
-            (MpCmdRun). Works on every Windows box, no third-party AV required.
-          </div>
-          <div className="btn-row" style={{ marginTop: 14 }}>
-            <button className="btn btn-ghost" onClick={() => void browseScan()}>📂 Browse &amp; Scan…</button>
-            <span style={{ fontSize: 12, color: 'var(--text3)', alignSelf: 'center' }}>{scanStatus}</span>
-          </div>
-          <div style={{ marginTop: 12 }}>{scan && <ScanResult r={scan.r} avLine={scan.avLine} />}</div>
+          <p className="ex-copy">
+            SHA256, signature and publisher, entropy, PE header and VirusTotal reputation, plus an antivirus verdict from
+            Defender's built-in scanner (MpCmdRun). No third-party AV required.
+          </p>
+          {scanStatus && <div className="ex-status" role="status">{scanStatus}</div>}
+          {scan && <div className="ex-result"><ScanResult r={scan.r} avLine={scan.avLine} /></div>}
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>PowerShell Policy Guard</div>
-          <span className={`sec-badge ${pgMode === 'enforce' ? 'badge-danger' : pgMode === 'audit' ? 'badge-warn' : 'badge-neutral'}`}>
-            {pgMode === 'enforce' ? 'ENFORCING' : pgMode === 'audit' ? 'AUDIT' : 'OFF'}
-          </span>
+      <div className="card mb8">
+        <div className="card-title">
+          Policy Guard (WDAC)
+          <div className="card-actions">
+            {pgMsg && <span className="meta">{pgMsg}</span>}
+            <span className={`sec-badge ${pgMode === 'enforce' ? 'badge-danger' : pgMode === 'audit' ? 'badge-warn' : 'badge-neutral'}`}>
+              {pgMode === 'enforce' ? 'enforcing' : pgMode === 'audit' ? 'audit' : 'off'}
+            </span>
+          </div>
         </div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          System-wide <b>signed-code-only</b> execution via Windows App Control (WDAC). SRP is deprecated since Windows 11 22H2, so
-          GridLock deploys Microsoft's <i>Signed &amp; Reputable</i> code-integrity policy instead: Windows, Microsoft-signed and
-          reputably-signed apps run; everything else is flagged. <b>Audit mode</b> only logs violations (CodeIntegrity event log) and
-          blocks nothing — start there. <b>Enforce</b> actually blocks unsigned executables and can break legitimate unsigned apps.
-          Rollback is one click (CiTool policy removal, no reboot) and the policy is unsigned, so an administrator can always delete it
-          from CiPolicies\Active even without GridLock.
-        </div>
-        <div className="btn-row" style={{ marginTop: 14 }}>
-          <button className="btn btn-ghost" disabled={pgBusy || pgMode === 'audit'} onClick={() => void pgApply('audit')}>👁 Arm (Audit)</button>
-          <button className="btn btn-danger" disabled={pgBusy || pgMode === 'enforce'} onClick={pgEnforce}>⛔ Enforce</button>
-          <button className="btn btn-ghost" disabled={pgBusy || !(pgMode === 'audit' || pgMode === 'enforce')} onClick={() => void pgApply('disarm')}>↩ Disarm</button>
-          <span style={{ fontSize: 12, color: 'var(--text3)', alignSelf: 'center' }}>{pgMsg}</span>
+        <p className="ex-copy">
+          System-wide signed-code-only execution via Windows App Control. GridLock deploys Microsoft's <i>Signed and Reputable</i>{' '}
+          code-integrity policy (SRP is deprecated since Windows 11 22H2). <b>Audit</b> only logs would-be blocks to the CodeIntegrity
+          event log; start there. <b>Enforce</b> blocks unsigned executables and can break legitimate unsigned apps. Rollback is one
+          click (CiTool, no reboot), and the policy is unsigned so an administrator can always delete it from CiPolicies\Active.
+        </p>
+        <div className="btn-row">
+          <button type="button" className="btn btn-ghost" disabled={pgBusy || pgMode === 'audit'} onClick={() => void pgApply('audit')}>
+            <Eye size={14} strokeWidth={1.75} aria-hidden /> Arm in audit mode
+          </button>
+          <button type="button" className="btn btn-danger" disabled={pgBusy || pgMode === 'enforce'} onClick={pgEnforce}>
+            <Ban size={14} strokeWidth={1.75} aria-hidden /> Enforce
+          </button>
+          <button type="button" className="btn btn-quiet" disabled={pgBusy || !(pgMode === 'audit' || pgMode === 'enforce')} onClick={() => void pgApply('disarm')}>
+            <Undo2 size={14} strokeWidth={1.75} aria-hidden /> Disarm
+          </button>
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>🦠 Malwarebytes Integration</div>
-          <span className={`sec-badge ${!mbInstalled ? 'badge-neutral' : mbState?.service_running ? 'badge-ok' : 'badge-warn'}`}>
-            {!mbInstalled ? 'NOT FOUND' : `${mbState?.service_running ? 'ACTIVE' : 'INSTALLED (service stopped)'}${mbState?.version ? ` · v${mbState.version}` : ''}`}
+      <div className="card mb8">
+        <div className="card-title">
+          Virus scan and Malwarebytes
+          <span className={`meta sec-badge ${!mbInstalled ? 'badge-neutral' : mbState?.service_running ? 'badge-ok' : 'badge-warn'}`}>
+            {!mbInstalled ? 'malwarebytes not found' : `malwarebytes ${mbState?.service_running ? 'active' : 'installed, service stopped'}${mbState?.version ? ` · v${mbState.version}` : ''}`}
           </span>
         </div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          Layered defense: the <b>EXE Interceptor</b> inspects and flags new downloads in real time (advisory — to <i>block</i> unsigned code, enforce <b>Policy Guard</b> above); <b>Quick Virus Scan</b> runs a
-          full signature scan <b>headlessly inside GridLock</b> on the Windows Defender engine — no window opens, nothing extra needs to
-          be installed. <b>Malwarebytes</b> is an optional third layer: GridLock reads its detection logs and quarantine inventory from
-          disk (read-only), but its consumer engine has no API or CLI that other apps may drive — so scanning <i>with MB's engine</i> can
-          only be started from the Malwarebytes window itself.
-        </div>
-        <div className="btn-row" style={{ marginTop: 14 }}>
-          <button className="btn btn-primary" disabled={!!defenderBusy} onClick={() => void glQuickScan()}>{glScan?.running ? '🛡 Scanning…' : '🛡 Quick Virus Scan (headless)'}</button>
-          <button className="btn btn-ghost" disabled={!mbInstalled} onClick={() => void mbLaunchScan()}>🅼 Open Malwarebytes</button>
-          <button className="btn btn-ghost" disabled={!mbInstalled} onClick={() => refreshMbDet()}>🔄 Refresh MB Detections</button>
-          <span style={{ fontSize: 12, color: 'var(--text3)', alignSelf: 'center' }}>{mbMsg}</span>
+        <p className="ex-copy">
+          The quick virus scan runs a signature scan headlessly on the Windows Defender engine; no window opens. Malwarebytes is an
+          optional extra layer: GridLock reads its detection logs and quarantine from disk (read-only), but its consumer engine has
+          no API, so its scans can only be started from the Malwarebytes window.
+        </p>
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" disabled={!!defenderBusy} onClick={() => void glQuickScan()}>
+            <ShieldCheck size={14} strokeWidth={1.75} aria-hidden /> {glScan?.running ? 'Scanning…' : 'Quick virus scan'}
+          </button>
+          <button type="button" className="btn btn-ghost" disabled={!mbInstalled} onClick={() => void mbLaunchScan()}>
+            <ExternalLink size={14} strokeWidth={1.75} aria-hidden /> Open Malwarebytes
+          </button>
+          <button type="button" className="btn btn-quiet" disabled={!mbInstalled} onClick={() => refreshMbDet()}>
+            <RefreshCw size={14} strokeWidth={1.75} aria-hidden /> Refresh detections
+          </button>
+          {mbMsg && <span className="ex-status">{mbMsg}</span>}
         </div>
         <div role="status" aria-live="polite">
-          {glScan && <div style={{ marginTop: 10, fontSize: 12, color: glScan.color }}>{glScan.text}</div>}
-          {!glScan?.running && defenderBusy && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text3)' }}>A Defender scan started from the Security Center is running — wait for it to finish.</div>}
+          {glScan && <div className={`ex-status ${glScan.tone}`}>{glScan.text}</div>}
+          {!glScan?.running && defenderBusy && <div className="ex-status">A Defender scan started from the Security Center is running. Wait for it to finish.</div>}
         </div>
-        <div style={{ marginTop: 12 }}>
+        <div className="ex-mb">
           {!mbInstalled ? (
-            <div style={{ fontSize: 12, color: 'var(--text3)' }}>Malwarebytes not detected — install it from malwarebytes.com to add signature-based detection to GridLock's download inspection.</div>
+            <div className="ex-status">Malwarebytes not detected. Install it from malwarebytes.com to add its detections here.</div>
           ) : !mbDet?.ok ? (
-            <div style={{ fontSize: 12, color: 'var(--orange)' }}>{mbDet?.error ?? 'Could not read Malwarebytes data.'}</div>
+            <div className="ex-status ovt-warn">{mbDet?.error ?? 'Could not read Malwarebytes data.'}</div>
           ) : (
             <>
-              <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 8 }}>
-                <b>{mbDet.quarantine_count ?? 0}</b> item(s) in quarantine · parsed {mbDet.scans_parsed ?? 0} recent scan log(s)
+              <div className="ex-status">
+                <span className="num">{mbDet.quarantine_count ?? 0}</span> item(s) in quarantine · parsed <span className="num">{mbDet.scans_parsed ?? 0}</span> recent scan log(s)
               </div>
               {(mbDet.detections ?? []).length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--text3)' }}>No detections in recent scan logs — clean.</div>
+                <div className="ex-status">No detections in recent scan logs.</div>
               ) : (
                 (mbDet.detections ?? []).map((t, i) => (
                   <div className="audit-row audit-warn" key={i}>
                     <span className="audit-ts">{t.when ?? ''}</span>
-                    <span className="audit-action">{t.name}</span>
-                    <span className="audit-detail" style={{ wordBreak: 'break-all' }}>{t.path ?? ''}</span>
+                    <span className="audit-action" title={t.name}>{t.name}</span>
+                    <span className="audit-detail">{t.path ?? ''}</span>
                   </div>
                 ))
               )}
@@ -332,62 +347,66 @@ export function ExeInterceptor() {
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="card-title">🌐 URL / Website Scanner</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>Checks a URL against VirusTotal using your saved API key — add one in Security Center to enable.</div>
-        <div style={{ display: 'flex', gap: 8 }}>
+      <div className="card mb8">
+        <div className="card-title">
+          URL scanner
+          <span className="meta">VirusTotal · key set in Security Center</span>
+        </div>
+        <div className="ex-url">
           <input
             type="text" placeholder="https://example.com" aria-label="URL to check" value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void scanURL(); }}
-            style={{ flex: 1, background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '8px 12px', color: 'var(--text)', fontFamily: 'var(--mono)', fontSize: 12, outline: 'none' }}
           />
-          <button className="btn btn-primary" onClick={() => void scanURL()}>Scan URL</button>
+          <button type="button" className="btn btn-ghost" onClick={() => void scanURL()}>
+            <Globe size={14} strokeWidth={1.75} aria-hidden /> Scan URL
+          </button>
         </div>
         {urlRes && (
-          <div style={{ marginTop: 12 }}>
+          <div className="ex-result">
             {urlRes === 'pending' ? (
-              <div style={{ color: 'var(--text2)', fontSize: 12 }}>Scanning via GridLock…</div>
+              <div className="ex-status" role="status">Scanning via GridLock…</div>
             ) : urlRes === 'unavailable' ? (
-              <div style={{ color: 'var(--text2)', fontSize: 12 }}>Scanner available in the desktop app.</div>
+              <div className="ex-status">Scanner available in the desktop app.</div>
             ) : urlRes.ok === false || urlRes.status !== 'completed' ? (
-              <div style={{ color: 'var(--orange)', fontSize: 12 }}>{urlRes.error || (urlRes.status === 'queued' ? 'Queued at VirusTotal — re-scan in a moment.' : 'Scan unavailable.')}</div>
+              <div className="ex-status ovt-warn">{urlRes.error || (urlRes.status === 'queued' ? 'Queued at VirusTotal. Re-scan in a moment.' : 'Scan unavailable.')}</div>
             ) : (() => {
               const verdict = urlRes.verdict ?? 'CLEAN';
-              const c = verdict === 'MALICIOUS' ? 'var(--red)' : verdict === 'SUSPICIOUS' ? 'var(--orange)' : 'var(--green)';
+              const b = verdict === 'MALICIOUS' ? 'badge-danger' : verdict === 'SUSPICIOUS' ? 'badge-warn' : 'badge-ok';
               return (
-                <div style={{ border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: 14 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <div style={{ wordBreak: 'break-all', fontSize: 12 }}>{url}</div>
-                    <div className="sec-badge" style={{ background: `color-mix(in srgb, ${c} 13%, transparent)`, color: c, border: `0.5px solid color-mix(in srgb, ${c} 40%, transparent)` }}>{verdict}</div>
+                <>
+                  <div className="flex-between">
+                    <code className="ex-wrap">{url}</code>
+                    <span className={`sec-badge ${b}`}>{verdict.toLowerCase()}</span>
                   </div>
-                  <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text2)', lineHeight: 1.8 }}>
-                    <div style={{ color: 'var(--red)' }}>Malicious: {urlRes.malicious ?? 0}</div>
-                    <div style={{ color: 'var(--orange)' }}>Suspicious: {urlRes.suspicious ?? 0}</div>
-                    <div style={{ color: 'var(--green)' }}>Harmless: {urlRes.harmless ?? 0}</div>
+                  <div className="ex-counts num">
+                    <span>malicious <b className="ovt-danger">{urlRes.malicious ?? 0}</b></span>
+                    <span>suspicious <b className="ovt-warn">{urlRes.suspicious ?? 0}</b></span>
+                    <span>harmless <b className="ovt-ok">{urlRes.harmless ?? 0}</b></span>
                   </div>
-                </div>
+                </>
               );
             })()}
           </div>
         )}
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="card-title">Interceptor Events</div>
-        <div>
-          {intEvents.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--text3)', padding: '8px 0' }}>No intercepts yet — arm the interceptor, then download or drop an .exe/.msi into Downloads or Desktop.</div>
-          ) : (
-            intEvents.map((e, i) => (
-              <div className={`audit-row audit-${e.level}`} key={i}>
-                <span className="audit-ts">{e.ts}</span>
-                <span className="audit-action">{e.action}</span>
-                <span className="audit-detail">{e.detail}</span>
-              </div>
-            ))
-          )}
+      <div className="card">
+        <div className="card-title">
+          Interceptor events
+          {intEvents.length > 0 && <span className="meta">{intEvents.length}</span>}
         </div>
+        {intEvents.length === 0 ? (
+          <div className="empty">No intercepts yet. Arm the interceptor, then download or drop an .exe or .msi into Downloads or Desktop.</div>
+        ) : (
+          intEvents.map((e, i) => (
+            <div className={`audit-row audit-${e.level}`} key={i}>
+              <span className="audit-ts">{e.ts}</span>
+              <span className="audit-action" title={e.action}>{e.action}</span>
+              <span className="audit-detail">{e.detail}</span>
+            </div>
+          ))
+        )}
       </div>
     </>
   );

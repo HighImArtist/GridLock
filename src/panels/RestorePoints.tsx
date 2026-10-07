@@ -162,7 +162,7 @@ export function RestorePoints() {
           <div className="card-title">
             <History size={16} strokeWidth={1.75} aria-hidden className="opt-title-icon" />
             Waiting for a reboot to confirm
-            <span className="sec-badge badge-blue">watchdog armed</span>
+            <span className="sec-badge badge-blue opt-title-badge">watchdog armed</span>
             <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={keepPendingChange}>Keep change now</button>
           </div>
           <div className="opt-body">

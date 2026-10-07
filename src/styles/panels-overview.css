@@ -1,3 +1,103 @@
-/* Panel-specific styles for: Dashboard, System Monitor, Security Center, EXE Interceptor.
-   Tokens and shared components come from system.css — add here only what a
-   panel genuinely needs beyond them. */
+/* Panel-specific styles for: Dashboard, System Monitor, Security Center, EXE Interceptor
+   (+ shared ProofRun / LoadFailed). Tokens and shared components come from
+   system.css — only what these panels genuinely need beyond them lives here. */
+
+/* Text tones (state text only, never decoration). */
+.ovt-ok { color: var(--green); }
+.ovt-warn { color: var(--orange); }
+.ovt-danger { color: var(--red); }
+td.dim { color: var(--text3); }
+
+/* Header actions group: meta + buttons right-aligned together. */
+
+/* ── Dashboard ───────────────────────────────────────────── */
+.dash-specs { margin: -6px 0 14px; }
+.dash-specs .sm-spec-v { font-weight: 400; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
+.dash-strip .stat-v .num small { font: 12px var(--font); color: var(--text3); margin-left: 2px; }
+.dash-uptime { font-size: 18px; }
+.dash-cols { align-items: start; }
+.dash-audit, .sc-audit { max-height: 330px; overflow-y: auto; margin: -10px -14px -12px; padding: 0 14px; }
+.sc-audit { max-height: 260px; }
+.card > .empty { margin: -10px -14px -12px; }
+.card > .audit-row:last-child { margin-bottom: -6px; }
+
+/* ── System Monitor ──────────────────────────────────────── */
+.stat-strip .stat-v .num small { font: 12px var(--font); color: var(--text3); margin-left: 2px; }
+.sm-procs { padding-bottom: 0; }
+.sm-procs .card-title { margin-bottom: 0; }
+.sm-procs .card-actions { gap: 6px; }
+.sm-filter { width: 160px; }
+.sm-table-wrap { margin: 0 -14px; max-height: calc(100vh - 340px); overflow: auto; }
+.sm-table th, .sm-table td { padding: 0 10px; height: 28px; }
+.sm-table th:first-child, .sm-table td:first-child { padding-left: 14px; }
+.sm-table th:last-child, .sm-table td:last-child { padding-right: 10px; width: 40px; }
+.sm-table th { z-index: 1; }
+.sm-table th .btn-reset { display: inline-flex; align-items: center; gap: 3px; }
+.sm-table .r { text-align: right; }
+.sm-table th.r .btn-reset { flex-direction: row; }
+.sm-table td.num { font-size: 12px; }
+.sm-name { color: var(--text); font-weight: 500; white-space: nowrap; max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
+.sm-twisty { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; color: var(--text3); border-radius: var(--radius-sm); }
+button.sm-twisty:hover { color: var(--text); background: var(--surface2); }
+button.sm-twisty svg { transition: transform 0.12s; }
+button.sm-twisty[aria-expanded="true"] svg { transform: rotate(90deg); }
+.sm-count { font: 11px var(--mono); color: var(--text3); font-weight: 400; }
+.sm-child td { background: var(--bg2); }
+.sm-table .sm-child td.sm-name { padding-left: 34px; font-weight: 400; color: var(--text2); }
+.sm-kill {
+  width: 24px; height: 24px; display: inline-grid; place-items: center;
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: none;
+  color: var(--text3); cursor: default; opacity: 0.6;
+}
+tr:hover .sm-kill, .sm-kill:focus-visible { opacity: 1; }
+.sm-kill:hover { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.sm-procs .empty { border-top: 0; }
+
+/* ── Security Center ─────────────────────────────────────── */
+.sc-cols { align-items: start; }
+.sc-note { font-size: 12px; color: var(--text3); line-height: 1.5; }
+.sc-note + .sc-note { margin-top: 6px; }
+.sc-progress { margin-top: 12px; font-size: 12px; color: var(--text2); }
+.sc-progress .num { color: var(--text3); font-size: 11px; }
+.sc-bar { height: 4px; margin-top: 6px; background: var(--bg5); border-radius: 2px; overflow: hidden; }
+.sc-bar > div { height: 100%; background: var(--accent); transition: width 0.25s linear; }
+.sc-result { margin-top: 10px; font-size: 12px; color: var(--text2); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.sc-score { font-size: 12px; }
+.sc-vt { display: flex; gap: 8px; margin-top: 8px; max-width: 520px; }
+.sc-vt input { flex: 1; min-width: 0; font-family: var(--mono); }
+
+/* ── EXE Interceptor ─────────────────────────────────────── */
+.ex-copy { font-size: 12px; color: var(--text2); line-height: 1.55; max-width: 92ch; }
+.ex-copy + .ex-copy { margin-top: 6px; }
+.ex-copy.dim { color: var(--text3); }
+.ex-copy b { color: var(--text); font-weight: 500; }
+.ex-copy code { font-size: 11px; color: var(--text); }
+.ex-status { font-size: 12px; color: var(--text3); margin-top: 8px; }
+.btn-row .ex-status { margin-top: 0; }
+.ex-result { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ex-name { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.ex-facts { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 3px 10px; margin-top: 8px; font-size: 12px; }
+.ex-facts dt { color: var(--text3); }
+.ex-facts dd { color: var(--text2); min-width: 0; }
+.ex-wrap { overflow-wrap: anywhere; word-break: break-all; }
+.ex-findings { margin: 8px 0 0 16px; font-size: 12px; color: var(--text2); line-height: 1.6; }
+.ex-mb { margin-top: 10px; }
+.ex-mb .audit-row:first-of-type { border-top: 1px solid var(--border); margin-top: 8px; }
+.ex-url { display: flex; gap: 8px; }
+.ex-url input { flex: 1; min-width: 0; font-family: var(--mono); }
+.ex-counts { display: flex; gap: 18px; margin-top: 8px; font-size: 11px; color: var(--text3); }
+.ex-counts b { font-weight: 500; }
+
+/* ── ProofRun (shared FPS proof card) ────────────────────── */
+.pr-copy { font-size: 12px; color: var(--text2); line-height: 1.55; margin-bottom: 10px; max-width: 92ch; }
+.pr-fields { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.pr-fields label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text3); }
+.pr-proc { width: 150px; }
+.pr-secs { width: 68px; }
+.pr-next { margin: 10px 0 0; }
+.pr-sub { font-size: 12px; color: var(--text3); margin: 12px 0 0; padding-bottom: 6px; }
+.pr-del { width: 28px; padding: 0; }
+
+/* ── LoadFailed (shared) ─────────────────────────────────── */
+.load-failed { margin-bottom: 0; align-items: center; }
+.load-failed .alert-icon { margin-top: 0; }

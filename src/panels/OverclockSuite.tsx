@@ -11,6 +11,8 @@ import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { ProofRun } from '../components/ProofRun';
 import { LoadFailed } from '../components/LoadFailed';
+import { Stat } from '../components/Controls';
+import { Info, RotateCcw, Save, History } from 'lucide-react';
 import type { GpuTelemetry, OcProfilesResult, OcApplyResult, FanInfo } from '../types';
 
 const ACTIVE_KEY = 'gridlock-oc-active-profile';
@@ -24,15 +26,6 @@ interface ThrottleStatus {
   ok: boolean;
   cpu: { available: boolean; cores?: number; max_mhz?: number; current_mhz?: number; limit_mhz?: number; limited?: boolean };
   gpu: { available: boolean; bits?: number; thermal?: boolean; power_cap?: boolean; hw_slowdown?: boolean; reasons?: string[] };
-}
-
-function Cell({ label, v, unit }: { label: string; v: number | null | undefined; unit: string }) {
-  return (
-    <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
-      <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase' }}>{label}</div>
-      <div style={{ fontFamily: 'var(--mono)', fontSize: 16, color: 'var(--text)' }}>{v == null ? '—' : `${Math.round(v)}${unit}`}</div>
-    </div>
-  );
 }
 
 export function OverclockSuite() {
@@ -229,8 +222,9 @@ export function OverclockSuite() {
     ? `current: boost ${cpu.boost_mode === 2 ? 'Aggressive' : cpu.boost_mode === 0 ? 'Disabled' : 'Enabled'}, max state ${cpu.max_state ?? '—'}%`
     : 'could not read current power plan';
 
-  const inputStyle = { background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '7px 10px', color: 'var(--text)', fontSize: 12, outline: 'none' } as const;
-  const sub = profiles?.ok && profiles.gpu_name ? `${profiles.gpu_name} · ${profiles.gpu_vram} GB — safe envelope scanned` : 'Hardware-scanned safe tuning — clock offsets & power limit only, never voltage';
+  const sub = profiles?.ok && profiles.gpu_name ? `${profiles.gpu_name} · ${profiles.gpu_vram} GB — safe envelope scanned` : 'Hardware-scanned safe tuning — clock offsets and power limit only, never voltage';
+  const fmt = (v: number | null | undefined) => (v == null ? '—' : String(Math.round(v)));
+  const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
 
   return (
     <>
@@ -239,196 +233,192 @@ export function OverclockSuite() {
         <div className="page-sub">{sub}</div>
       </div>
 
-      <div className="card mb8">
-        <div className="card-title">Live Telemetry</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(110px,1fr))', gap: 10, fontSize: 12, color: 'var(--text2)' }}>
-          {telemetry?.ok ? (
-            <>
-              <Cell label="GPU Temp" v={telemetry.temp} unit="°C" />
-              <Cell label="Fan" v={telemetry.fan} unit="%" />
-              <Cell label="Core" v={telemetry.core_clock} unit=" MHz" />
-              <Cell label="Memory" v={telemetry.mem_clock} unit=" MHz" />
-              <Cell label="Power" v={telemetry.power} unit=" W" />
-              <Cell label="Load" v={telemetry.util} unit="%" />
-            </>
-          ) : <div style={{ color: 'var(--text3)' }}>nvidia-smi unavailable — telemetry requires an NVIDIA driver.</div>}
+      {telemetry?.ok ? (
+        <div className="stat-strip" aria-label="Live GPU telemetry">
+          <Stat label="GPU temp" value={fmt(telemetry.temp)} unit="°C" />
+          <Stat label="Fan" value={fmt(telemetry.fan)} unit="%" />
+          <Stat label="Core" value={fmt(telemetry.core_clock)} unit="MHz" />
+          <Stat label="Memory" value={fmt(telemetry.mem_clock)} unit="MHz" />
+          <Stat label="Power" value={fmt(telemetry.power)} unit="W" />
+          <Stat label="Load" value={fmt(telemetry.util)} unit="%" />
         </div>
-      </div>
+      ) : (
+        <div className="alert alert-info">
+          <span className="alert-icon"><Info size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>Live telemetry unavailable — nvidia-smi requires an NVIDIA driver.</div>
+        </div>
+      )}
 
-      <div className="card mb8">
-        <div className="card-title">Throttle Status <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}>LIVE</span></div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
-          Whether the CPU or GPU is being held below its rated clocks by thermal or power limits — the first thing to measure on a
-          thermally-constrained laptop before chasing FPS. Read-only (CPU: native power info; GPU: NVML throttle reasons).
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
-          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
-            <div style={{ fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 4 }}>CPU</div>
-            {throttle?.cpu?.available ? (
-              <>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: 14, color: 'var(--text)' }}>{throttle.cpu.current_mhz} / {throttle.cpu.max_mhz} MHz</div>
-                <span className={`sec-badge ${throttle.cpu.limited ? 'badge-danger' : 'badge-ok'}`} style={{ fontSize: 9, marginTop: 6, display: 'inline-block' }}>
-                  {throttle.cpu.limited ? `LIMITED → ${throttle.cpu.limit_mhz} MHz cap` : 'NOT LIMITED'}
-                </span>
-              </>
-            ) : <div style={{ fontSize: 12, color: 'var(--text3)' }}>unavailable</div>}
+      <div className="grid2 mb8">
+        <div className="card">
+          <div className="card-title">Throttle status <span className="sec-badge badge-neutral hw-tag">live</span></div>
+          <div className="sec-item">
+            <div className="sec-text">
+              <div className="sec-name">CPU</div>
+              <div className="sec-desc">{throttle?.cpu?.available ? <span className="num">{throttle.cpu.current_mhz} / {throttle.cpu.max_mhz} MHz</span> : 'unavailable'}</div>
+            </div>
+            {throttle?.cpu?.available && (
+              <span className={`sec-badge ${throttle.cpu.limited ? 'badge-danger' : 'badge-ok'}`}>
+                {throttle.cpu.limited ? `limited → ${throttle.cpu.limit_mhz} MHz cap` : 'not limited'}
+              </span>
+            )}
           </div>
-          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
-            <div style={{ fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 4 }}>GPU</div>
-            {throttle?.gpu?.available ? (
+          <div className="sec-item">
+            <div className="sec-text">
+              <div className="sec-name">GPU</div>
+              <div className="sec-desc">{throttle?.gpu?.available ? 'NVML throttle reasons' : 'NVML unavailable (non-NVIDIA or old driver)'}</div>
+            </div>
+            {throttle?.gpu?.available && (
               (throttle.gpu.reasons?.filter((r) => r !== 'GPU idle').length ?? 0) === 0 ? (
-                <span className="sec-badge badge-ok" style={{ fontSize: 9 }}>NOT THROTTLING</span>
+                <span className="sec-badge badge-ok">not throttling</span>
               ) : (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                <span className="hw-badges">
                   {throttle.gpu.reasons!.map((r) => (
-                    <span key={r} className={`sec-badge ${/(thermal|power|slowdown)/i.test(r) ? 'badge-danger' : 'badge-neutral'}`} style={{ fontSize: 9 }}>{r}</span>
+                    <span key={r} className={`sec-badge ${/(thermal|power|slowdown)/i.test(r) ? 'badge-danger' : 'badge-neutral'}`}>{r}</span>
                   ))}
-                </div>
+                </span>
               )
-            ) : <div style={{ fontSize: 12, color: 'var(--text3)' }}>NVML unavailable (non-NVIDIA or old driver)</div>}
+            )}
           </div>
+          <p className="hw-para">Whether thermal or power limits hold the CPU/GPU below rated clocks — measure this first on a thermally-constrained laptop. Read-only.</p>
         </div>
-      </div>
 
-      <div className="card mb8">
-        <div className="card-title">Safe Envelope <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>HARDWARE-SCANNED</span></div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
+        <div className="card">
+          <div className="card-title">Safe envelope {profiles?.ok && <span className="sec-badge badge-ok hw-tag">hardware-scanned</span>}</div>
           {!profiles && profilesError ? <LoadFailed what="the GPU envelope" onRetry={refreshProfiles} busy={profilesLoading} />
-            : !profiles ? 'Scanning hardware…' : !profiles.ok ? (profiles.error ?? 'GPU scan failed.') : (
-            <>
-              {profiles.gpu_name && <><b>{profiles.gpu_name}</b>{profiles.gpu_vram ? ` · ${Number(profiles.gpu_vram) || 0} GB VRAM` : ''}<br /></>}
-              {profiles.power_limit_min != null && profiles.power_limit_max != null && <>Power limit range: <span style={{ fontFamily: 'var(--mono)' }}>{profiles.power_limit_min}–{profiles.power_limit_max} W</span><br /></>}
-              {profiles.core_clock_max != null && <>Max core clock: <span style={{ fontFamily: 'var(--mono)' }}>{profiles.core_clock_max} MHz</span><br /></>}
-              {profiles.mem_clock_max != null && <>Max memory clock: <span style={{ fontFamily: 'var(--mono)' }}>{profiles.mem_clock_max} MHz</span></>}
-            </>
+            : !profiles ? <div className="empty">Scanning hardware…</div>
+            : !profiles.ok ? <div className="hw-para">{profiles.error ?? 'GPU scan failed.'}</div> : (
+            <dl className="hw-spec">
+              {profiles.gpu_name && <div><dt>GPU</dt><dd>{profiles.gpu_name}{profiles.gpu_vram ? ` · ${Number(profiles.gpu_vram) || 0} GB VRAM` : ''}</dd></div>}
+              {profiles.power_limit_min != null && profiles.power_limit_max != null && <div><dt>Power limit range</dt><dd className="num">{profiles.power_limit_min}–{profiles.power_limit_max} W</dd></div>}
+              {profiles.core_clock_max != null && <div><dt>Max core clock</dt><dd className="num">{profiles.core_clock_max} MHz</dd></div>}
+              {profiles.mem_clock_max != null && <div><dt>Max memory clock</dt><dd className="num">{profiles.mem_clock_max} MHz</dd></div>}
+            </dl>
           )}
         </div>
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Safe Profiles</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
-          Profiles are generated from <b>your</b> GPU's scanned limits (model, VRAM, hardware power range) and hard-clamped in the
-          backend. Worst case is reduced performance, never damage. Settings reset to stock on reboot unless re-applied.
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {!profiles && profilesError ? <LoadFailed what="the safe profiles" onRetry={refreshProfiles} busy={profilesLoading} />
-            : !profiles?.ok ? <div style={{ color: 'var(--text3)' }}>{profiles?.error ?? 'Scanning hardware…'}</div>
-            : (profiles.profiles ?? []).map((p) => (
-              <div className="sec-item" style={{ alignItems: 'center' }} key={p.id}>
-                <div className="sec-text">
-                  <div className="sec-name">
-                    {p.name}
-                    {p.id === activeId && <span className="sec-badge badge-ok" style={{ fontSize: 9, marginLeft: 6 }}>ACTIVE</span>}
-                    <span style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', marginLeft: 6 }}>core {p.core_offset >= 0 ? '+' : ''}{p.core_offset} · mem {p.mem_offset >= 0 ? '+' : ''}{p.mem_offset} · {p.power_limit}W</span>
-                  </div>
-                  <div className="sec-desc">{p.desc}</div>
-                </div>
-                <button className={`btn ${p.id === activeId ? 'btn-ghost' : 'btn-primary'}`} style={{ fontSize: 11 }} onClick={() => confirmApply(p)}>{p.id === activeId ? 'Re-apply' : 'Apply'}</button>
-              </div>
-            ))}
-        </div>
-        <div className="btn-row" style={{ marginTop: 12 }}>
-          <button className="btn btn-ghost" onClick={() => {
+        <div className="card-title">
+          Safe profiles
+          <button type="button" className="btn btn-quiet" onClick={() => {
             if (stockPower === null) { showNotif('Stock power limit unknown — run a profile scan first', '⚠'); return; }
             showConfirm('Reset to stock?', 'Clears all clock offsets (core +0 / memory +0) and restores the stock power limit.', () => void applyLimits(null, 'Stock', 0, 0, stockPower));
-          }}>↩ Reset to Stock</button>
+          }}><RotateCcw aria-hidden strokeWidth={1.75} /> Reset to stock</button>
         </div>
+        {!profiles && profilesError ? <LoadFailed what="the safe profiles" onRetry={refreshProfiles} busy={profilesLoading} />
+          : !profiles?.ok ? <div className="empty">{profiles?.error ?? 'Scanning hardware…'}</div>
+          : (profiles.profiles ?? []).map((p) => (
+            <div className="sec-item" key={p.id}>
+              <div className="sec-text">
+                <div className="sec-name">
+                  {p.name}
+                  {p.id === activeId && <span className="sec-badge badge-ok">active</span>}
+                </div>
+                <div className="sec-desc">{p.desc}</div>
+              </div>
+              <span className="num hw-mono-meta">core {signed(p.core_offset)} · mem {signed(p.mem_offset)} · {p.power_limit} W</span>
+              <button type="button" className="btn btn-ghost" onClick={() => confirmApply(p)}>{p.id === activeId ? 'Re-apply' : 'Apply'}</button>
+            </div>
+          ))}
+        <p className="hw-para">Generated from your GPU's scanned limits and hard-clamped in the backend: worst case is reduced performance, never damage. Resets to stock on reboot.</p>
       </div>
 
       <ProofRun lever="overclock" label="Overclock" />
 
       <div className="card mb8">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>Precision Overclocking</div>
-          <span className={`sec-badge ${precisionBadge ? 'badge-ok' : 'badge-neutral'}`}>{precisionBadge ?? 'INACTIVE'}</span>
+        <div className="card-title">
+          Precision overclocking
+          <span className={`sec-badge ${precisionBadge ? 'badge-ok' : 'badge-neutral'} hw-title-end`}>{precisionBadge ?? 'inactive'}</span>
         </div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 14 }}>
-          Manual sliders instead of profiles — same hard-clamped safe envelope, your numbers. Clock <b>offsets</b> and power limit only;
-          settings reset to stock on reboot.
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 24px' }}>
-          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
-              <span>CORE CLOCK OFFSET</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text)' }}>{core >= 0 ? '+' : ''}{core} MHz</span>
-            </div>
-            <input type="range" aria-label="Core clock offset (MHz)" min={coreMin} max={env.coreCap} step={5} value={core} onChange={(e) => setCore(Number(e.target.value))} style={{ width: '100%' }} />
-          </div>
-          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
-              <span>MEMORY CLOCK OFFSET</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text)' }}>{mem >= 0 ? '+' : ''}{mem} MHz</span>
-            </div>
-            <input type="range" aria-label="Memory clock offset (MHz)" min={memMin} max={env.memCap} step={10} value={mem} onChange={(e) => setMem(Number(e.target.value))} style={{ width: '100%' }} />
-          </div>
-          <div style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', gridColumn: '1 / -1' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)', marginBottom: 6 }}>
-              <span>POWER LIMIT</span><span style={{ fontFamily: 'var(--mono)', fontSize: 13, color: 'var(--text)' }}>{pwr === null ? '—' : `${pwr} W`}</span>
-            </div>
-            <input type="range" aria-label="Power limit (W)" min={pwrSliderMin} max={pwrSliderMax} step={5} value={pwr ?? pwrSliderMax} disabled={pwr === null} onChange={(e) => setPwr(Number(e.target.value))} style={{ width: '100%' }} />
-          </div>
-        </div>
-        <div className="btn-row" style={{ marginTop: 14 }}>
-          <button className="btn btn-primary" disabled={!envelopeKnown} title={envelopeKnown ? undefined : 'Available once the GPU envelope has been scanned'} onClick={precisionConfirm}>Apply Precision Settings</button>
-          <button className="btn btn-ghost" onClick={() => void precisionReset()}>↩ Reset GPU to Defaults</button>
-        </div>
-
-        <div style={{ borderTop: '0.5px solid var(--border2)', margin: '16px 0 12px' }} />
-        <div style={{ fontSize: 12, color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>CPU Performance <span style={{ color: 'var(--text3)', fontWeight: 400, fontSize: 11 }}>{cpu?.cpu_name ? `— ${cpu.cpu_name}` : ''}</span></div>
-        <div style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.6, marginBottom: 10 }}>
-          The software-safe slice of CPU tuning (Windows power plan): turbo-boost behaviour and max processor state. CPU
-          multiplier/voltage need motherboard-level access — set those in BIOS; software vcore tools use kernel drivers that break
-          anti-cheat compatibility.
-        </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select aria-label="CPU boost mode" value={boost} onChange={(e) => setBoost(Number(e.target.value))} style={inputStyle}>
-            <option value={0}>Boost: Disabled (cool & quiet)</option>
-            <option value={1}>Boost: Enabled (default)</option>
-            <option value={2}>Boost: Aggressive (max clocks)</option>
-          </select>
-          <label style={{ fontSize: 12, color: 'var(--text2)' }}>Max state
-            <input type="number" min={50} max={100} value={maxState} onChange={(e) => setMaxState(Number(e.target.value))} style={{ ...inputStyle, width: 60, padding: '6px 8px', marginLeft: 4 }} />%
+        <p className="hw-para hw-para-top">Manual offsets inside the same hard-clamped envelope. Clock offsets and power limit only; resets to stock on reboot.</p>
+        <div className="hw-sliders">
+          <label className="hw-slider">
+            <span className="hw-slider-k">Core clock offset</span>
+            <span className="hw-slider-v num">{signed(core)} MHz</span>
+            <input type="range" min={coreMin} max={env.coreCap} step={5} value={core} onChange={(e) => setCore(Number(e.target.value))} />
           </label>
-          <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void cpuApply()}>Apply CPU Plan</button>
-          <span style={{ fontSize: 11, color: 'var(--text3)' }}>{cpuState}</span>
-        </div>
-      </div>
-
-      <div className="card mb8">
-        <div className="card-title">Restore &amp; Rollback</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
-          GPU settings already self-revert on every reboot. For belt-and-braces before a tuning session: create a Windows
-          <b> System Restore point</b> (covers registry/power-plan changes too), and roll back any time via System Restore.
+          <label className="hw-slider">
+            <span className="hw-slider-k">Memory clock offset</span>
+            <span className="hw-slider-v num">{signed(mem)} MHz</span>
+            <input type="range" min={memMin} max={env.memCap} step={10} value={mem} onChange={(e) => setMem(Number(e.target.value))} />
+          </label>
+          <label className="hw-slider">
+            <span className="hw-slider-k">Power limit</span>
+            <span className="hw-slider-v num">{pwr === null ? '—' : `${pwr} W`}</span>
+            <input type="range" min={pwrSliderMin} max={pwrSliderMax} step={5} value={pwr ?? pwrSliderMax} disabled={pwr === null} onChange={(e) => setPwr(Number(e.target.value))} />
+          </label>
         </div>
         <div className="btn-row">
-          <button className="btn btn-primary" disabled={restoreBusy} onClick={() => void restoreCreate()}>{restoreBusy ? '💾 Creating… (~30 s)' : '💾 Create Restore Point'}</button>
-          <button className="btn btn-ghost" onClick={() => void invoke<{ ok: boolean; msg?: string; error?: string }>('open_system_restore').then((r) => showNotif(r?.ok ? r.msg ?? 'System Restore opened' : r?.error ?? 'Could not open System Restore', r?.ok ? '⏪' : '✕'))}>⏪ Open System Restore (revert)</button>
+          <button type="button" className="btn btn-primary" disabled={!envelopeKnown} title={envelopeKnown ? undefined : 'Available once the GPU envelope has been scanned'} onClick={precisionConfirm}>Apply precision settings</button>
+          <button type="button" className="btn btn-ghost" onClick={() => void precisionReset()}><RotateCcw aria-hidden strokeWidth={1.75} /> Reset GPU to defaults</button>
         </div>
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Fan Control</div>
-        {fan?.supported ? (
-          <>
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>
-              Fan API active — <b>{fan.coolers}</b> cooler(s), currently <b>{fan.manual ? `manual ${fan.level}%` : 'automatic (driver curve)'}</b>.
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-              <input type="range" aria-label="Fan speed (%)" min={30} max={100} value={fanPct} onChange={(e) => setFanPct(Number(e.target.value))} style={{ flex: 1 }} />
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 13, minWidth: 42, textAlign: 'right' }}>{fanPct}%</span>
-            </div>
-            <div className="btn-row">
-              <button className="btn btn-primary" onClick={() => void setFan(fanPct)}>Pin Fan Speed</button>
-              <button className="btn btn-ghost" onClick={() => void setFan(null)}>↩ Auto (driver curve)</button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 8 }}>
-              Manual speed is floored at 30% so airflow can never stop. "Auto" hands control back to the driver's own curve — also restored automatically on reboot.
-            </div>
-          </>
-        ) : (
-          !fan && fanError
-            ? <LoadFailed what="fan control status" onRetry={refreshFan} busy={fanLoading} />
-            : <div style={{ fontSize: 12, color: 'var(--text2)' }}>{fan?.error ?? 'Probing fan API…'}</div>
-        )}
+        <div className="card-title">CPU performance {cpu?.cpu_name && <span className="meta">{cpu.cpu_name}</span>}</div>
+        <p className="hw-para hw-para-top">
+          The software-safe slice of CPU tuning (Windows power plan). Multiplier and voltage need BIOS — software vcore tools
+          use kernel drivers that break anti-cheat.
+        </p>
+        <div className="hw-fields hw-fields-inline">
+          <label className="hw-field">
+            <span>Boost mode</span>
+            <select value={boost} onChange={(e) => setBoost(Number(e.target.value))}>
+              <option value={0}>Disabled (cool &amp; quiet)</option>
+              <option value={1}>Enabled (default)</option>
+              <option value={2}>Aggressive (max clocks)</option>
+            </select>
+          </label>
+          <label className="hw-field hw-field-num">
+            <span>Max processor state (%)</span>
+            <input type="number" min={50} max={100} value={maxState} onChange={(e) => setMaxState(Number(e.target.value))} />
+          </label>
+          <button type="button" className="btn btn-ghost" onClick={() => void cpuApply()}>Apply CPU plan</button>
+          <span className="hw-mono-meta num">{cpuState}</span>
+        </div>
+      </div>
+
+      <div className="grid2 mb8">
+        <div className="card">
+          <div className="card-title">Fan control {fan?.supported && <span className="meta">{fan.coolers} cooler(s)</span>}</div>
+          {fan?.supported ? (
+            <>
+              <div className="sec-item">
+                <div className="sec-text">
+                  <div className="sec-name">Current mode</div>
+                  <div className="sec-desc">Manual speed is floored at 30% so airflow never stops. Auto is also restored on reboot.</div>
+                </div>
+                <span className={`sec-badge ${fan.manual ? 'badge-blue' : 'badge-neutral'}`}>{fan.manual ? `manual ${fan.level}%` : 'auto (driver curve)'}</span>
+              </div>
+              <label className="hw-slider hw-slider-pad">
+                <span className="hw-slider-k">Fan speed</span>
+                <span className="hw-slider-v num">{fanPct}%</span>
+                <input type="range" min={30} max={100} value={fanPct} onChange={(e) => setFanPct(Number(e.target.value))} />
+              </label>
+              <div className="btn-row">
+                <button type="button" className="btn btn-ghost" onClick={() => void setFan(fanPct)}>Pin fan speed</button>
+                <button type="button" className="btn btn-quiet" onClick={() => void setFan(null)}><RotateCcw aria-hidden strokeWidth={1.75} /> Auto (driver curve)</button>
+              </div>
+            </>
+          ) : (
+            !fan && fanError
+              ? <LoadFailed what="fan control status" onRetry={refreshFan} busy={fanLoading} />
+              : <div className="hw-para">{fan?.error ?? 'Probing fan API…'}</div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="card-title">Restore and rollback</div>
+          <p className="hw-para hw-para-top">
+            GPU settings already revert on reboot. Before a tuning session, create a System Restore point (covers registry and
+            power-plan changes too) and roll back any time.
+          </p>
+          <div className="btn-row">
+            <button type="button" className="btn btn-ghost" disabled={restoreBusy} onClick={() => void restoreCreate()}><Save aria-hidden strokeWidth={1.75} /> {restoreBusy ? 'Creating… (~30 s)' : 'Create restore point'}</button>
+            <button type="button" className="btn btn-quiet" onClick={() => void invoke<{ ok: boolean; msg?: string; error?: string }>('open_system_restore').then((r) => showNotif(r?.ok ? r.msg ?? 'System Restore opened' : r?.error ?? 'Could not open System Restore', r?.ok ? '↩' : '✕'))}><History aria-hidden strokeWidth={1.75} /> Open System Restore</button>
+          </div>
+        </div>
       </div>
     </>
   );
