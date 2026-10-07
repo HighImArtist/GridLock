@@ -9,6 +9,7 @@ mod comsec;
 mod debloat;
 mod defense;
 mod diagnose;
+mod direct;
 mod display;
 mod drivers;
 mod eula;

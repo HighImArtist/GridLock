@@ -441,6 +441,10 @@ pub(crate) const CATALOG: &[(&str, &str, &str, &str, &str)] = &[
     ("thelongdark", "steam:305620", "The Long Dark", SG, "Wilderness survival."),
     ("schedule1", "steam:3164500", "Schedule I", SG, "Co-op business simulation."),
     ("shiftatmidnight", "steam:3722330", "Shift At Midnight", SG, "Horror game."),
+    // Direct downloads (not in winget or the Store)
+    ("explorerblurmica", "github:Maplespe/ExplorerBlurMica", "ExplorerBlurMica", CU, "Mica/blur for File Explorer. Downloads the official GitHub release (scanned first); run its register.cmd as administrator to turn it on."),
+    ("uxthemepatcher", "page:https://mhoefs.eu/software_uxtheme.php?lang=en", "UltraUXThemePatcher", CU, "Lets Windows load third-party themes. It patches system files: make a restore point first, and expect Windows updates to undo it."),
+    ("letsview", "page:https://letsview.com/", "LetsView", MM, "Mirror your phone's screen to the PC."),
     ("aniimo", "steam:4126040", "Aniimo", SG, "Creature-collecting open-world adventure (free to play)."),
 ];
 
@@ -464,6 +468,8 @@ pub fn debloat_catalog() -> serde_json::Value {
             let source = match parse_source(pkg) {
                 Some(Source::Store(_)) => "store",
                 Some(Source::Steam(_)) => "steam",
+                Some(Source::GitHub(..)) => "github",
+                Some(Source::Page(_)) => "web",
                 _ => "winget",
             };
             serde_json::json!({ "id": id, "name": name, "category": cat, "desc": desc, "source": source })
@@ -476,11 +482,15 @@ pub fn debloat_catalog() -> serde_json::Value {
 ///   `Publisher.Name`      → winget community source
 ///   `msstore:9NKSQGP7F2NH` → Microsoft Store through winget (`--source msstore`)
 ///   `steam:1623730`       → Steam's own install dialog (`steam://install/<appid>`)
+///   `github:Owner/Repo`   → latest official GitHub release, scanned before opening (direct.rs)
+///   `page:https://…`      → opens the official download page (the interceptor scans the file)
 #[derive(Debug, PartialEq)]
 pub(crate) enum Source<'a> {
     Winget(&'a str),
     Store(&'a str),
     Steam(u32),
+    GitHub(&'a str, &'a str),
+    Page(&'a str),
 }
 
 pub(crate) fn parse_source(pkg: &str) -> Option<Source<'_>> {
@@ -494,11 +504,20 @@ pub(crate) fn parse_source(pkg: &str) -> Option<Source<'_>> {
         }
         return app.parse().ok().filter(|&n: &u32| n > 0).map(Source::Steam);
     }
+    if let Some(r) = pkg.strip_prefix("github:") {
+        let (owner, repo) = r.split_once('/')?;
+        return crate::direct::valid_repo(owner, repo).then_some(Source::GitHub(owner, repo));
+    }
+    if let Some(url) = pkg.strip_prefix("page:") {
+        let ok = url.starts_with("https://") && url.len() < 300
+            && !url.chars().any(|c| c.is_whitespace() || c == '"' || c.is_control());
+        return ok.then_some(Source::Page(url));
+    }
     is_winget_id(pkg).then_some(Source::Winget(pkg))
 }
 
 #[tauri::command]
-pub async fn debloat_install(id: String) -> serde_json::Value {
+pub async fn debloat_install(id: String, confirm: Option<String>) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
         let (_, pkg, label, _, _) = match CATALOG.iter().find(|(k, _, _, _, _)| *k == id) {
             Some(a) => *a,
@@ -530,6 +549,8 @@ pub async fn debloat_install(id: String) -> serde_json::Value {
                     "error": if ok { String::new() } else { "Couldn't open Steam. Install Steam first.".to_string() },
                 });
             }
+            Some(Source::GitHub(owner, repo)) => return crate::direct::install_github(&id, owner, repo, label, confirm),
+            Some(Source::Page(url)) => return crate::direct::open_page(url, label),
             None => return serde_json::json!({ "ok": false, "error": "Invalid package id in catalog" }),
         };
         let (stdout, stderr, ok) = ps(&cmd);
@@ -569,6 +590,11 @@ mod tests {
         assert_eq!(parse_source("Brave.Brave"), Some(Source::Winget("Brave.Brave")));
         assert_eq!(parse_source("msstore:9NKSQGP7F2NH"), Some(Source::Store("9NKSQGP7F2NH")));
         assert_eq!(parse_source("steam:1623730"), Some(Source::Steam(1623730)));
+        assert_eq!(parse_source("github:Maplespe/ExplorerBlurMica"), Some(Source::GitHub("Maplespe", "ExplorerBlurMica")));
+        assert_eq!(parse_source("page:https://letsview.com/"), Some(Source::Page("https://letsview.com/")));
+        for bad in ["github:a/b/c", "github:a", "github:../x", "page:http://x", "page:https://x y", "page:https://\"\""] {
+            assert_eq!(parse_source(bad), None, "{bad}");
+        }
         for bad in ["msstore:9nksqgp7f2nh", "msstore:9NKSQ", "msstore:9NKSQGP7F2NH;x", "steam:", "steam:0",
                     "steam:12a", "steam:1234567890", "steam:-1", "Foo.Bar baz"] {
             assert_eq!(parse_source(bad), None, "{bad}");

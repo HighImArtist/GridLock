@@ -17,10 +17,11 @@ import { LoadFailed } from '../components/LoadFailed';
 import { showNotif } from '../ui/notify';
 import { showConfirm } from '../ui/confirm';
 import { addAudit } from '../ui/audit';
+import type { FileVerdict } from '../types';
 
 interface RemovableApp { appx: string; name: string; desc: string; auto: boolean; installed: boolean }
 interface RemovableResult { ok: boolean; error?: string; apps?: RemovableApp[] }
-interface CatalogApp { id: string; name: string; category: string; desc?: string; source?: 'winget' | 'store' | 'steam' }
+interface CatalogApp { id: string; name: string; category: string; desc?: string; source?: 'winget' | 'store' | 'steam' | 'github' | 'web' }
 interface CatalogResult { ok: boolean; apps?: CatalogApp[]; categories?: string[] }
 
 type Tab = 'manager' | 'installer';
@@ -120,13 +121,33 @@ function AppManager() {
 // ── App Installer ────────────────────────────────────────────
 function InstallRow({ app }: { app: CatalogApp }) {
   const [busy, setBusy] = useState(false);
-  const install = async () => {
-    setBusy(true);
-    const res = await invoke<{ ok: boolean; msg?: string; error?: string }>('debloat_install', { id: app.id });
-    setBusy(false);
+  type InstallRes = { ok: boolean; msg?: string; error?: string; needs_confirm?: boolean; sha256?: string; verdict?: FileVerdict };
+  const done = (res: InstallRes | null | undefined) => {
     if (res?.ok) { showNotif(res.msg ?? `${app.name} installed`, '✓'); addAudit('APP INSTALL', res.msg ?? app.name, 'ok'); }
     else { showNotif(res?.error || `${app.name} install failed`, '✕'); addAudit('APP INSTALL', `${app.name}: ${res?.error ?? 'failed'}`, 'warn'); }
   };
+  const install = async () => {
+    setBusy(true);
+    const res = await invoke<InstallRes>('debloat_install', { id: app.id });
+    setBusy(false);
+    // A direct download that isn't clean: show GridLock's verdict and let the
+    // user decide. The backend only opens the exact file (by SHA256) it checked.
+    if (res?.needs_confirm && res.verdict && res.sha256) {
+      const v = res.verdict;
+      const why = v.reasons.filter((r) => r.tone === 'bad' || r.tone === 'warn').map((r) => `• ${r.text}`).join('\n');
+      const sha = res.sha256;
+      showConfirm(
+        `${app.name}: ${v.level}`,
+        `${v.headline}.\n\n${why}\n\nThis is the official release from the project's GitHub page. Open it anyway?`,
+        async () => { setBusy(true); const r2 = await invoke<InstallRes>('debloat_install', { id: app.id, confirm: sha }); setBusy(false); done(r2); },
+        undefined,
+        { confirmLabel: 'Open installer', cancelLabel: 'Cancel' },
+      );
+      return;
+    }
+    done(res);
+  };
+  const action = app.source === 'steam' ? 'Install in Steam' : app.source === 'web' ? 'Open download page' : app.source === 'github' ? 'Download' : 'Install';
   return (
     <div className="sec-item">
       <AppIcon id={app.id} />
@@ -135,11 +156,13 @@ function InstallRow({ app }: { app: CatalogApp }) {
           {app.name}
           {app.source === 'store' && <span className="sec-badge badge-neutral" title="Installs from the Microsoft Store">store</span>}
           {app.source === 'steam' && <span className="sec-badge badge-neutral" title="Opens Steam's install dialog; the game downloads in Steam">steam</span>}
+          {app.source === 'github' && <span className="sec-badge badge-neutral" title="Downloads the official GitHub release and scans it before opening">github</span>}
+          {app.source === 'web' && <span className="sec-badge badge-neutral" title="Opens the official download page; the EXE Interceptor scans the file">web</span>}
         </div>
         {app.desc && <div className="sec-desc">{app.desc}</div>}
       </div>
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`${app.source === 'steam' ? 'Install in Steam' : 'Install'} ${app.name}`}>
-        {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : app.source === 'steam' ? 'Install in Steam' : 'Install'}
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`${action} ${app.name}`}>
+        {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? (app.source === 'github' ? 'Downloading & scanning…' : 'Installing…') : action}
       </button>
     </div>
   );
