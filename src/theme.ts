@@ -1,20 +1,22 @@
 // Live accent theming. The whole UI reads its accent from the --accent* CSS
-// custom properties (set in legacy.css). Changing them here re-themes every
+// custom properties (set in styles/system.css). Changing them here re-themes every
 // panel instantly. The choice is persisted to localStorage and re-applied on
 // boot (initTheme is called from main.tsx before render).
 const ACCENT_KEY = 'gl-accent';
 
 export interface ThemePreset { id: string; name: string; hex: string }
 
+// Accents tuned for the graphite surfaces: mid-luminance so text in the accent
+// stays ≥4.5:1 on the panels and a white switch knob still reads on it.
 export const PRESETS: ThemePreset[] = [
-  { id: 'electric', name: 'Electric Blue', hex: '#3498db' },
-  { id: 'crimson', name: 'Crimson', hex: '#ff2740' },
-  { id: 'emerald', name: 'Emerald', hex: '#22c55e' },
-  { id: 'violet', name: 'Violet', hex: '#8b5cf6' },
-  { id: 'amber', name: 'Amber', hex: '#f59e0b' },
-  { id: 'rose', name: 'Rose', hex: '#f43f5e' },
-  { id: 'cyan', name: 'Cyan', hex: '#06b6d4' },
-  { id: 'magenta', name: 'Magenta', hex: '#d946ef' },
+  { id: 'signal', name: 'Signal Blue', hex: '#6ea8fe' },
+  { id: 'teal', name: 'Teal', hex: '#4fc1b6' },
+  { id: 'lime', name: 'Lime', hex: '#9ccc65' },
+  { id: 'amber', name: 'Amber', hex: '#e8b04b' },
+  { id: 'coral', name: 'Coral', hex: '#f08a6c' },
+  { id: 'rose', name: 'Rose', hex: '#ef7aa1' },
+  { id: 'violet', name: 'Violet', hex: '#a99bf5' },
+  { id: 'steel', name: 'Steel', hex: '#a3b1c6' },
 ];
 
 function clampHex(hex: string): string | null {
@@ -44,13 +46,13 @@ export function applyAccent(hex: string): void {
   root.setProperty('--accent2', lighter);
   root.setProperty('--accent3', darker);
   root.setProperty('--accent-blue', base);
-  root.setProperty('--accent-glow', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.45)`);
+  root.setProperty('--accent-soft', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.14)`);
   try { localStorage.setItem(ACCENT_KEY, base); } catch { /* best-effort */ }
 }
 
-/** Current saved accent (or the electric-blue default). */
+/** Current saved accent (or the Signal Blue default). */
 export function currentAccent(): string {
-  try { return clampHex(localStorage.getItem(ACCENT_KEY) || '') || '#3498db'; } catch { return '#3498db'; }
+  try { return clampHex(localStorage.getItem(ACCENT_KEY) || '') || '#6ea8fe'; } catch { return '#6ea8fe'; }
 }
 
 /** Apply the saved accent on startup. No-op if nothing saved (CSS default stands). */

@@ -42,6 +42,9 @@ const CAUTION: RegTweak[] = [
   { id: 'tw-wunotify', name: 'Windows Update: notify before download', desc: 'Windows Update asks your permission before downloading anything, instead of grabbing updates on its own. Turning this back off restores automatic download and install. CAUTION: putting off security updates is a genuine risk — only do this if you will actually approve them promptly.', key: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU', value_name: 'AUOptions', on: { value: '2', kind: 'dword' }, off: { value: '4', kind: 'dword' } },
   { id: 'tw-bgapps', name: 'Disable background apps (Win10)', desc: 'Stops Microsoft Store apps doing anything while you are not using them. Frees up memory and CPU, but apps like Mail and Calendar will stop alerting you to new things until you open them. Windows 11 handles this app-by-app instead, so this mainly matters on Windows 10.', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications', value_name: 'GlobalUserDisabled', on: { value: '1', kind: 'dword' }, off: { value: '0', kind: 'dword' } },
 ];
+// Every tweak on this panel — read by the Ctrl+K command palette.
+export const CATALOG: RegTweak[] = [...SAFE, ...ADVANCED, ...CAUTION];
+
 
 const ACTIONS: { tab: Tab; on: string; off: string; name: string; desc: string }[] = [
   { tab: 'safe', on: 'temp_clean', off: '', name: 'Clean temp files now', desc: 'Deletes the leftover junk that Windows and your programs pile up in the temp folders. Anything still in use is skipped. Safe to run whenever you like.' },

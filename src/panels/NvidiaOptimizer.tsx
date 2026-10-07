@@ -29,6 +29,9 @@ const QUALITY: RegTweak[] = [
   { id: 'transparency', name: 'Turn off see-through window effects', desc: 'Removes the frosted-glass blur behind the Start menu and window bars, giving the graphics card slightly less to do. (ON here means transparency is off.)', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', value_name: 'EnableTransparency', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
   { id: 'visualfx', name: 'Visual effects: best performance', desc: 'Turns off the animations and shadows in windows and menus so the desktop feels snappier. Sign out and back in for the full effect.', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects', value_name: 'VisualFXSetting', on: { value: '2', kind: 'dword' }, off: { value: '0', kind: 'dword' } },
 ];
+// Every tweak on this panel — read by the Ctrl+K command palette.
+export const CATALOG: RegTweak[] = [...PERF_GPU, ...PERF_WIN, ...QUALITY];
+
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'cpl', label: '🎛️ Control Panel' },

@@ -43,3 +43,4 @@ install_out.txt
 
 # Keep the README visible to collaborators (overrides *.md above)
 !README.md
+!DESIGN.md

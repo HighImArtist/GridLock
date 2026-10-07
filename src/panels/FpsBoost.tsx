@@ -39,6 +39,9 @@ const INPUT: RegTweak[] = [
   { id: 'visualfx', name: 'Visual effects: best performance', desc: 'Turns off the animations, shadows and fade effects in windows and menus. Windows looks plainer but feels snappier, and the game gets a little more to work with. Sign out and back in for the full effect.', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects', value_name: 'VisualFXSetting', on: { value: '2', kind: 'dword' }, off: { value: '0', kind: 'dword' }, relog: true },
   { id: 'transparency', name: 'Turn off see-through window effects', desc: 'Removes the frosted-glass blur behind the Start menu and window bars. Small job for the graphics card, but it is one it does constantly. (ON here means transparency is off.)', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', value_name: 'EnableTransparency', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
 ];
+// Every tweak on this panel — read by the Ctrl+K command palette.
+export const CATALOG: RegTweak[] = [...PIPELINE, ...SCHEDULER, ...INPUT];
+
 
 export function FpsBoost() {
   const pipeline = useRef<TweakRowsHandle>(null);

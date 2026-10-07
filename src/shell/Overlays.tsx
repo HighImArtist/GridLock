@@ -1,11 +1,22 @@
 // Shell-level overlays: the transient toast and the confirm modal. Subscribes to
 // the imperative notify/confirm buses so any panel can trigger them without prop
-// drilling. The toast reuses the legacy .notif styling; the confirm dialog is the
+// drilling. The toast is the .notif surface; the confirm dialog is the
 // shared <Modal> (focus handling, Escape, outside-click cancel).
 import { useEffect, useState } from 'react';
 import { onNotif, type NotifPayload } from '../ui/notify';
 import { onConfirmRequest, type ConfirmRequest } from '../ui/confirm';
 import { Modal } from '../components/Modal';
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
+
+// Callers pass a legacy glyph ('✓', '✕', '⚠', …). Map it to a tone and draw a
+// line icon instead of rendering emoji.
+function ToastIcon({ glyph }: { glyph?: string }) {
+  const g = glyph ?? '✓';
+  if (g === '✓' || g === '✔') return <CircleCheck size={15} color="var(--green)" aria-hidden />;
+  if (g === '✕' || g === '✖' || g === '❌') return <CircleAlert size={15} color="var(--red)" aria-hidden />;
+  if (g.startsWith('⚠')) return <TriangleAlert size={15} color="var(--orange)" aria-hidden />;
+  return <Info size={15} color="var(--text3)" aria-hidden />;
+}
 
 export function Overlays() {
   const [toast, setToast] = useState<NotifPayload | null>(null);
@@ -45,7 +56,7 @@ export function Overlays() {
   return (
     <>
       <div className={`notif${show ? ' show' : ''}`} role="status" aria-live="polite">
-        <span>{toast?.icon ?? '✓'}</span>
+        <ToastIcon glyph={toast?.icon} />
         <span>{toast?.text ?? ''}</span>
       </div>
 

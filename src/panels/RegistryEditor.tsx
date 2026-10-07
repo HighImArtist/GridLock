@@ -36,6 +36,9 @@ const CAUTION: RegTweak[] = [
   { id: 'rg-notifcenter', name: 'Disable Notification Center', desc: 'Removes the notifications panel completely. CAUTION: you will stop seeing all notifications, including security warnings. Only worth it if you genuinely want zero interruptions.', key: 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer', value_name: 'DisableNotificationCenter', on: { value: '1', kind: 'dword' }, off: { value: '0', kind: 'dword' }, relog: true },
   { id: 'rg-uacdim', name: 'Skip the screen dimming on permission prompts', desc: 'When Windows asks "do you want to allow this app to make changes?", it normally dims the whole screen first. That dimming is a security measure - it stops other programs drawing over the prompt or clicking it for you. Turning it off makes the prompt appear faster but is genuinely less safe. Leave it alone unless the dimming causes you trouble.', key: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', value_name: 'PromptOnSecureDesktop', on: { value: '0', kind: 'dword' }, off: { value: '1', kind: 'dword' } },
 ];
+// Every tweak on this panel — read by the Ctrl+K command palette.
+export const CATALOG: RegTweak[] = [...SAFE, ...ADVANCED, ...CAUTION];
+
 
 const TABS: { id: Tab; label: string; title: string; data: RegTweak[] }[] = [
   { id: 'safe', label: '✅ Safe', title: 'Safe — how Windows looks and behaves. Every one flips straight back.', data: SAFE },
