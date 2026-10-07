@@ -297,6 +297,8 @@ export interface Capabilities {
   ok: boolean;
   cpu_name: string;
   cpu_is_amd: boolean;
+  /** 3D V-Cache layout from the CPU name (amd.rs x3d_kind). dual_ccd = 7900X3D/7950X3D/9900X3D/9950X3D (+HX3D laptops). */
+  cpu_x3d?: X3dKind;
   /** AMD driver class key + current ULPS state; null when the driver doesn't expose EnableUlps (lever hides). */
   amd_ulps: { key: string; enabled: boolean } | null;
   gpu_count: number;
@@ -309,4 +311,93 @@ export interface Capabilities {
   nvme_present: boolean;
   boot_disk: { number: number; instance: string } | null;
   gpus: CapGpu[];
+}
+
+// ── AMD Optimizer (amd.rs) ───────────────────────────────────
+export type X3dKind = 'none' | 'single_ccd' | 'dual_ccd' | 'dual_cache';
+
+export interface AmdPowerIssue {
+  id: 'boost' | 'idle' | 'balanced' | 'parking';
+  severity: 'bad' | 'warn';
+  title: string;
+  detail: string;
+}
+export interface AmdPowerHealth {
+  ok: boolean;
+  error?: string;
+  scheme_guid?: string;
+  scheme_name?: string;
+  scheme_class?: 'balanced' | 'high' | 'ultimate' | 'ryzen' | 'other';
+  cpmincores?: number | null;
+  cpmincores_default?: number | null;
+  boost_mode?: number | null;
+  idle_disabled?: boolean | null;
+  issues?: AmdPowerIssue[];
+}
+export interface AmdVcacheCheck {
+  id: 'device' | 'service' | 'plan' | 'parking' | 'gamemode' | 'gamebar' | 'chipset';
+  label: string;
+  /** null = couldn't tell */
+  ok: boolean | null;
+  value: string | null;
+  fix: string | null;
+}
+export interface AmdVcacheApp {
+  key_name: string;
+  ends_with: string | null;
+  type: number | null;
+  /** created by GridLock (only these can be removed here) */
+  gridlock: boolean;
+}
+export interface AmdVcache {
+  device_present: boolean;
+  service: string;
+  driver: string;
+  game_mode: boolean;
+  game_bar_version: string | null;
+  prefs_available: boolean;
+  /** 0 = prefer frequency CCD (AMD default), 1 = prefer cache CCD; null = not set */
+  default_type: number | null;
+  apps: AmdVcacheApp[];
+  checks: AmdVcacheCheck[];
+}
+export interface AmdCpuStatus {
+  ok: boolean;
+  cpu_name: string;
+  x3d: X3dKind;
+  zen: number | null;
+  elevated: boolean;
+  chipset_version: string | null;
+  power: AmdPowerHealth;
+  vcache: AmdVcache | null;
+}
+export interface AmdChecks {
+  ok: boolean;
+  cpu_name: string;
+  zen: number | null;
+  os_build: number;
+  os_ubr: number;
+  branch_fix: 'present' | 'missing' | 'win10' | 'not_applicable';
+  memory: { modules: { type: number; rated: number; configured: number }[]; verdict: 'likely_off' | 'on' | 'ok' | 'unknown' };
+  hvci: 'running' | 'configured' | 'off' | 'unknown';
+  chipset_version: string | null;
+  bcd: { readable: boolean; needs_admin?: boolean; error?: string; elements?: { element: string; value: string }[] };
+  elevated: boolean;
+}
+export interface AmdGpuStatus {
+  ok: boolean;
+  gpus: { name: string; vendor: string; largest_bar_mib: number | null; rebar: 'on' | 'off' | 'unknown' }[];
+  radeon_software: boolean;
+}
+export interface AmdActionResult {
+  ok: boolean;
+  msg?: string;
+  error?: string;
+  needs_admin?: boolean;
+  x3d_blocked?: boolean;
+  reboot?: boolean;
+  apps?: AmdVcacheApp[];
+  default_type?: number | null;
+  steps?: { step: string; ok: boolean; msg: string; needs_admin?: boolean }[];
+  game_bar_missing?: boolean;
 }

@@ -3,7 +3,8 @@
 // drivers, so EAC/BattlEye/Vanguard run unaffected. Same registry tweaks and
 // apply_oc_profile power-plan switch as v2.
 import { useRef } from 'react';
-import { Cpu, Gauge, Monitor, MousePointer2, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
+import { Cpu, Gauge, Monitor, MousePointer2, RotateCcw, ShieldCheck, TriangleAlert, Zap } from 'lucide-react';
+import { useCapabilities } from '../capabilities';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -48,6 +49,11 @@ export function FpsBoost() {
   const pipeline = useRef<TweakRowsHandle>(null);
   const scheduler = useRef<TweakRowsHandle>(null);
   const input = useRef<TweakRowsHandle>(null);
+  // Dual-CCD X3D (7900X3D/7950X3D/9900X3D/9950X3D): AMD's V-Cache optimizer
+  // needs the Balanced plan (core parking) and Game Mode, so bulk Boost keeps
+  // Balanced and bulk Revert leaves Game Mode on. Recording-off tweaks are fine.
+  const caps = useCapabilities();
+  const x3d = caps?.cpu_x3d === 'dual_ccd';
 
   // `quiet` suppresses the per-call toast when the bulk apply reports a summary.
   async function setPower(profile: 'performance' | 'balanced', quiet = false): Promise<boolean> {
@@ -68,10 +74,10 @@ export function FpsBoost() {
   async function applyAll(dir: 'on' | 'off') {
     let ok = 0; let failed = 0;
     for (const h of [pipeline, scheduler, input]) {
-      const r = await h.current?.applyAll(dir);
+      const r = await h.current?.applyAll(dir, x3d ? { skip: ['gamemode'] } : undefined);
       if (r) { ok += r.ok; failed += r.failed; }
     }
-    if (await setPower(dir === 'on' ? 'performance' : 'balanced', true)) ok++; else failed++;
+    if (await setPower(dir === 'on' && !x3d ? 'performance' : 'balanced', true)) ok++; else failed++;
     const verb = dir === 'on' ? 'Boost' : 'Revert';
     if (failed === 0) {
       showNotif(dir === 'on' ? 'FPS boost applied — reboot to activate HAGS' : 'All FPS settings reverted to Windows defaults', '✓');
@@ -94,7 +100,7 @@ export function FpsBoost() {
           <button type="button" className="btn btn-ghost" onClick={() => void applyAll('off')} title="Put every setting on this page back exactly as Windows had it, and switch to Balanced">
             <RotateCcw aria-hidden strokeWidth={1.75} /> Revert all
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => void applyAll('on')} title="Flip every switch to its faster setting and use the High Performance power plan">
+          <button type="button" className="btn btn-primary" onClick={() => void applyAll('on')} title={x3d ? 'Flip every switch to its faster setting and keep the Balanced plan (dual-CCD X3D)' : 'Flip every switch to its faster setting and use the High Performance power plan'}>
             <Zap aria-hidden strokeWidth={1.75} /> Boost everything
           </button>
         </div>
@@ -107,6 +113,17 @@ export function FpsBoost() {
           integrity or system drivers. Settings that change how a game itself behaves (like Fullscreen Optimizations) say so.
         </div>
       </div>
+
+      {x3d && (
+        <div className="alert alert-warn">
+          <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>
+            <b>Dual-CCD X3D processor.</b> AMD’s V-Cache optimizer needs the Balanced plan and Game Mode to keep games on the
+            V-Cache CCD, so <b>Boost everything</b> keeps Balanced here and <b>Revert all</b> leaves Game Mode on. Turning off
+            background recording is fine. See <b>AMD Optimizer</b> for the full check.
+          </div>
+        </div>
+      )}
 
       <ProofRun lever="fps-boost" label="FPS Boost" />
 
@@ -131,7 +148,10 @@ export function FpsBoost() {
           <span className="sec-icon"><Gauge size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">High Performance power plan</div>
-            <div className="sec-desc">Stops the processor idling down between frames, so it is always ready for the next one. Balanced puts the normal Windows setting back.</div>
+            <div className="sec-desc">
+              Stops the processor idling down between frames, so it is always ready for the next one. Balanced puts the normal Windows setting back.
+              {x3d && <b> Not recommended on your dual-CCD X3D CPU: it stops the V-Cache optimizer parking the frequency CCD.</b>}
+            </div>
           </div>
           <div className="flex-gap8">
             <button type="button" className="btn btn-ghost" onClick={() => void setPower('performance')}>High Performance</button>
