@@ -51,6 +51,8 @@ function describe(t: RestoreTarget): string {
       return 'Active power plan';
     case 'PowerValueIndex':
       return 'Power-plan value';
+    case 'QosThrottlePolicies':
+      return 'Upload throttle policies (removed on restore, gone after reboot)';
     case 'BcdElement':
       return `Boot config — ${t.element ?? 'element'}`;
     default:
