@@ -305,12 +305,14 @@ pub fn host_capabilities() -> Value {
         let up = cpu_name.to_ascii_uppercase();
         up.contains("AMD") || up.contains("RYZEN")
     };
+    let cpu_x3d = crate::amd::x3d_kind(&cpu_name).as_str();
     let amd_ulps = amd_ulps().map(|(key, enabled)| json!({ "key": key, "enabled": enabled }));
 
     json!({
         "ok": true,
         "cpu_name": cpu_name,
         "cpu_is_amd": cpu_is_amd,
+        "cpu_x3d": cpu_x3d,
         "amd_ulps": amd_ulps,
         "gpu_count": gpu_count,
         "has_nvidia": has_nvidia,

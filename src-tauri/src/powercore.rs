@@ -8,13 +8,13 @@
 //! set of FFI calls, identical between the WebView app and the native app.
 
 // ── Well-known scheme GUIDs (canonical string form) ──────────────────
-const SCHEME_HIGH_PERF: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
-const SCHEME_BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
-const SCHEME_ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+pub(crate) const SCHEME_HIGH_PERF: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+pub(crate) const SCHEME_BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+pub(crate) const SCHEME_ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
 // ── GUID helpers ──────────────────────────────────────────────────────
 #[cfg(target_os = "windows")]
-fn parse_guid(s: &str) -> Option<windows::core::GUID> {
+pub(crate) fn parse_guid(s: &str) -> Option<windows::core::GUID> {
     let hex: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if hex.len() != 32 {
         return None;
@@ -69,7 +69,7 @@ pub fn set_active_scheme(guid: &str) -> Result<(), String> {
 /// GridLock's own copy of the hidden Ultimate Performance template. A fixed
 /// GUID means "ultra" reuses one plan instead of adding a new duplicate to the
 /// power options list on every click.
-const SCHEME_GRIDLOCK_ULTIMATE: &str = "6f6b1f96-3a54-4c2e-9b8d-a0c1d2e3f5a1";
+pub(crate) const SCHEME_GRIDLOCK_ULTIMATE: &str = "6f6b1f96-3a54-4c2e-9b8d-a0c1d2e3f5a1";
 
 /// Duplicate `src` into the scheme GUID `dst` (PowerDuplicateScheme uses a
 /// caller-supplied destination GUID when the pointer is non-null).

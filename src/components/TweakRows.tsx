@@ -18,7 +18,7 @@ import { Undo2 } from 'lucide-react';
 
 export interface TweakRowsHandle {
   /** Apply every row in order; resolves with how many writes stuck vs failed. */
-  applyAll: (dir: 'on' | 'off') => Promise<{ ok: number; failed: number }>;
+  applyAll: (dir: 'on' | 'off', opts?: { skip?: string[] }) => Promise<{ ok: number; failed: number }>;
 }
 
 async function readState(s: RegTweak): Promise<TweakState> {
@@ -124,9 +124,12 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
     }
 
     useImperativeHandle(ref, () => ({
-      applyAll: async (dir) => {
+      applyAll: async (dir, opts) => {
         let ok = 0; let failed = 0;
-        for (const s of tweaks) { if (await applyOne(s, dir)) ok++; else failed++; }
+        for (const s of tweaks) {
+          if (opts?.skip?.includes(s.id)) continue;
+          if (await applyOne(s, dir)) ok++; else failed++;
+        }
         return { ok, failed };
       },
     }), [tweaks]);

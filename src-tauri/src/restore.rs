@@ -259,8 +259,11 @@ fn revert_entry(e: &ManifestEntry) -> Result<(), String> {
             reg_apply(&aff, "AssignmentSetOverride",
                 assignment_set_override_original.as_ref().map(|b| RegValue::Raw { ty: REG_BINARY.0, bytes: b.clone() }).as_ref())
         }
-        // Filled in as the bcd lever lands.
-        _ => Err("restoring this change type is not supported in this build yet".to_string()),
+        // Only the BCD timer overrides the AMD panel removes (amd::bcd_restore
+        // refuses any other element).
+        RestoreTarget::BcdElement { element, original } => {
+            crate::amd::bcd_restore(element, original.as_deref())
+        }
     }
 }
 

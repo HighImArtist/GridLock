@@ -502,7 +502,12 @@ pub fn is_protected_reg_write(key: &str, name: &str) -> bool {
     // Any service's binary / start-type config is the generic AC- & Defender-disable
     // and SYSTEM-code-exec vector — services are managed via tweak_action, never a
     // raw registry write.
+    // Carve-out: AMD's V-Cache optimizer keeps per-app preferences as a value
+    // literally named "Type" under its own Preferences\App\<name> subkeys. That
+    // is preference data, not the driver's service type (which stays protected).
+    let vcache_app_pref = n == "type" && k.contains("\\services\\amd3dvcache\\preferences\\app\\");
     if k.contains("\\services\\")
+        && !vcache_app_pref
         && matches!(
             n.as_str(),
             "start" | "imagepath" | "type" | "delayedautostart"
