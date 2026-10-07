@@ -170,20 +170,25 @@ pub async fn debloat_auto() -> serde_json::Value {
 // Rainmeter, Windhawk) are long-standing winget packages. A wrong id fails
 // gracefully (winget reports "No package found"), it is never dangerous.
 //
-// Left out on purpose: remote-control tools often used in support scams
-// (AnyDesk, TeamViewer, VNC), auto-clickers (anti-cheat bans), RGB suites that
+// Microsoft Store-only apps use `msstore:<product id>`; Steam games use
+// `steam:<appid>` and open Steam's own install dialog (see `parse_source`).
+//
+// Left out on purpose: AnyDesk and VNC (remote-control tools often used in
+// support scams — TeamViewer is included with that warning), auto-clickers (anti-cheat bans), RGB suites that
 // load the WinRing0 driver, driver-updater tools, VirtualBox (its kernel drivers
-// upset some anti-cheats), Edge and OneDrive (already part of Windows).
+// upset some anti-cheats) and OneDrive (already part of Windows).
 pub(crate) const CATEGORIES: &[&str] = &[
     "Browsers",
     "Communication",
     "Gaming",
+    "Steam games",
     "Security & Privacy",
     "Utilities",
     "Hardware & Diagnostics",
     "Multimedia",
     "Documents",
     "Development",
+    "AI",
     "Microsoft & Runtimes",
     "Customization",
 ];
@@ -197,6 +202,8 @@ const HW: &str = "Hardware & Diagnostics";
 const MM: &str = "Multimedia";
 const DO: &str = "Documents";
 const DE: &str = "Development";
+const AI: &str = "AI";
+const SG: &str = "Steam games";
 const MS: &str = "Microsoft & Runtimes";
 const CU: &str = "Customization";
 
@@ -385,11 +392,41 @@ pub(crate) fn is_winget_id(s: &str) -> bool {
 pub fn debloat_catalog() -> serde_json::Value {
     let apps: Vec<serde_json::Value> = CATALOG
         .iter()
-        .map(|(id, _pkg, name, cat, desc)| {
-            serde_json::json!({ "id": id, "name": name, "category": cat, "desc": desc })
+        .map(|(id, pkg, name, cat, desc)| {
+            let source = match parse_source(pkg) {
+                Some(Source::Store(_)) => "store",
+                Some(Source::Steam(_)) => "steam",
+                _ => "winget",
+            };
+            serde_json::json!({ "id": id, "name": name, "category": cat, "desc": desc, "source": source })
         })
         .collect();
     serde_json::json!({ "ok": true, "apps": apps, "categories": CATEGORIES })
+}
+
+/// Where a catalog entry installs from. Catalog strings:
+///   `Publisher.Name`      → winget community source
+///   `msstore:9NKSQGP7F2NH` → Microsoft Store through winget (`--source msstore`)
+///   `steam:1623730`       → Steam's own install dialog (`steam://install/<appid>`)
+#[derive(Debug, PartialEq)]
+pub(crate) enum Source<'a> {
+    Winget(&'a str),
+    Store(&'a str),
+    Steam(u32),
+}
+
+pub(crate) fn parse_source(pkg: &str) -> Option<Source<'_>> {
+    if let Some(id) = pkg.strip_prefix("msstore:") {
+        let ok = id.len() == 12 && id.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        return ok.then_some(Source::Store(id));
+    }
+    if let Some(app) = pkg.strip_prefix("steam:") {
+        if app.is_empty() || app.len() > 9 || !app.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        return app.parse().ok().filter(|&n: &u32| n > 0).map(Source::Steam);
+    }
+    is_winget_id(pkg).then_some(Source::Winget(pkg))
 }
 
 #[tauri::command]
@@ -400,22 +437,42 @@ pub async fn debloat_install(id: String) -> serde_json::Value {
             None => return serde_json::json!({ "ok": false, "error": "App not in the curated catalog" }),
         };
         // Defence in depth: the id is a literal, but it is spliced into a command
-        // line, so refuse anything that isn't a plain winget id (unit-tested too).
-        if !is_winget_id(pkg) {
-            return serde_json::json!({ "ok": false, "error": "Invalid package id in catalog" });
-        }
-        let cmd = format!(
-            "winget install --id {pkg} -e --silent \
-             --accept-source-agreements --accept-package-agreements"
-        );
+        // line, so refuse anything that isn't a validated source (unit-tested too).
+        let cmd = match parse_source(pkg) {
+            Some(Source::Winget(w)) => format!(
+                "winget install --id {w} -e --silent --source winget \
+                 --accept-source-agreements --accept-package-agreements"
+            ),
+            Some(Source::Store(s)) => format!(
+                "winget install --id {s} -e --source msstore \
+                 --accept-source-agreements --accept-package-agreements"
+            ),
+            Some(Source::Steam(app)) => {
+                // Steam shows its own install dialog (library folder, size); the
+                // game downloads inside Steam. Requires Steam to be installed.
+                use std::os::windows::process::CommandExt;
+                let ok = std::process::Command::new("explorer.exe")
+                    .arg(format!("steam://install/{app}"))
+                    .creation_flags(crate::util::NO_WINDOW)
+                    .spawn()
+                    .is_ok();
+                return serde_json::json!({
+                    "ok": ok,
+                    "msg": if ok { format!("Opened Steam to install {label} — confirm in Steam") } else { String::new() },
+                    "error": if ok { String::new() } else { "Couldn't open Steam. Install Steam first.".to_string() },
+                });
+            }
+            None => return serde_json::json!({ "ok": false, "error": "Invalid package id in catalog" }),
+        };
         let (stdout, stderr, ok) = ps(&cmd);
-        let already = stdout.contains("already installed") || stderr.contains("already installed");
+        let already = stdout.contains("already installed") || stderr.contains("already installed")
+            || stdout.contains("No available upgrade found");
         serde_json::json!({
             "ok": ok || already,
             "msg": if already { format!("{label} is already installed") }
                    else if ok { format!("{label} installed successfully") }
                    else { format!("{label} install failed") },
-            "error": if ok || already { String::new() } else { stderr },
+            "error": if ok || already { String::new() } else if stderr.trim().is_empty() { stdout } else { stderr },
         })
     })
     .await
@@ -440,13 +497,24 @@ mod tests {
     }
 
     #[test]
+    fn sources_parse_strictly() {
+        assert_eq!(parse_source("Brave.Brave"), Some(Source::Winget("Brave.Brave")));
+        assert_eq!(parse_source("msstore:9NKSQGP7F2NH"), Some(Source::Store("9NKSQGP7F2NH")));
+        assert_eq!(parse_source("steam:1623730"), Some(Source::Steam(1623730)));
+        for bad in ["msstore:9nksqgp7f2nh", "msstore:9NKSQ", "msstore:9NKSQGP7F2NH;x", "steam:", "steam:0",
+                    "steam:12a", "steam:1234567890", "steam:-1", "Foo.Bar baz"] {
+            assert_eq!(parse_source(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn catalog_is_well_formed() {
         let mut ids = HashSet::new();
         let mut pkgs = HashSet::new();
         for (id, pkg, name, cat, desc) in CATALOG {
             assert!(ids.insert(*id), "duplicate id {id}");
             assert!(pkgs.insert(pkg.to_ascii_lowercase()), "duplicate winget id {pkg}");
-            assert!(is_winget_id(pkg), "bad winget id {pkg}");
+            assert!(parse_source(pkg).is_some(), "bad package source {pkg}");
             assert!(id.chars().all(|c| c.is_ascii_alphanumeric()), "id {id} must be plain alphanumeric");
             assert!(!name.trim().is_empty() && !desc.trim().is_empty(), "{id} needs a name and description");
             assert!(CATEGORIES.contains(cat), "{id} has unknown category {cat}");
@@ -465,8 +533,8 @@ mod tests {
         assert_eq!(pkg("vesktop"), Some("Vencord.Vesktop"));
         assert_eq!(pkg("vencord"), None);
         let lower: Vec<String> = CATALOG.iter().map(|a| a.1.to_ascii_lowercase()).collect();
-        for banned in ["guru3d.displaydriveruninstaller", "vencord.vencord", "microsoft.edge",
-                       "microsoft.onedrive", "anydesk.anydesk", "teamviewer.teamviewer",
+        for banned in ["guru3d.displaydriveruninstaller", "vencord.vencord",
+                       "microsoft.onedrive", "anydesk.anydesk",
                        "openrgb.openrgb", "whirlwindfx.signalrgb", "oracle.virtualbox",
                        "blur009.blurautoclicker", "opautoclicker.opautoclicker"] {
             assert!(!lower.iter().any(|p| p == banned), "{banned} must not be in the catalog");

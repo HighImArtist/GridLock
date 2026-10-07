@@ -20,7 +20,7 @@ import { addAudit } from '../ui/audit';
 
 interface RemovableApp { appx: string; name: string; desc: string; auto: boolean; installed: boolean }
 interface RemovableResult { ok: boolean; error?: string; apps?: RemovableApp[] }
-interface CatalogApp { id: string; name: string; category: string; desc?: string }
+interface CatalogApp { id: string; name: string; category: string; desc?: string; source?: 'winget' | 'store' | 'steam' }
 interface CatalogResult { ok: boolean; apps?: CatalogApp[]; categories?: string[] }
 
 type Tab = 'manager' | 'installer';
@@ -131,11 +131,15 @@ function InstallRow({ app }: { app: CatalogApp }) {
     <div className="sec-item">
       <AppIcon id={app.id} />
       <div className="sec-text">
-        <div className="sec-name">{app.name}</div>
+        <div className="sec-name">
+          {app.name}
+          {app.source === 'store' && <span className="sec-badge badge-neutral" title="Installs from the Microsoft Store">store</span>}
+          {app.source === 'steam' && <span className="sec-badge badge-neutral" title="Opens Steam's install dialog; the game downloads in Steam">steam</span>}
+        </div>
         {app.desc && <div className="sec-desc">{app.desc}</div>}
       </div>
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`Install ${app.name}`}>
-        {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : 'Install'}
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`${app.source === 'steam' ? 'Install in Steam' : 'Install'} ${app.name}`}>
+        {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : app.source === 'steam' ? 'Install in Steam' : 'Install'}
       </button>
     </div>
   );
