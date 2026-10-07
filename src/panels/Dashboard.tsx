@@ -3,7 +3,7 @@
 // shared audit event bus, the VPN killswitch store and hardware info.
 // Nothing here is fabricated; anything not yet known reads as "—".
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy, ShieldCheck } from 'lucide-react';
+import { BrickWall, Copy, Cpu, Lock, Network, ScrollText, Shield, ShieldCheck, UserCheck, type LucideIcon } from 'lucide-react';
 import { Stat } from '../components/Controls';
 import { Sparkline } from '../components/Sparkline';
 import { useMetrics } from '../hooks/useMetrics';
@@ -112,12 +112,12 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
       ? <span className="sec-badge badge-neutral">—</span>
       : <span className={`sec-badge ${ok ? 'badge-ok' : 'badge-warn'}`}>{ok ? okText : badText}</span>
   );
-  const checks: { name: string; desc: string; state: ReactNode }[] = [
-    { name: 'Defender real-time', desc: 'Microsoft Defender scans files as they open', state: tag(!!sec?.realtime, 'on', 'off') },
-    { name: 'Firewall', desc: 'Domain, private and public profiles', state: tag(fwOn === 3, '3/3', `${fwOn}/3`) },
-    { name: 'Tamper protection', desc: 'Blocks changes to Defender settings', state: tag(!!sec?.tamper, 'on', 'off') },
-    { name: 'User Account Control', desc: 'Prompts before elevation', state: tag(!!sec?.uac, 'on', 'off') },
-    { name: 'Memory integrity', desc: 'Core isolation (HVCI)', state: tag(!!sec?.memory_integrity, 'on', 'off') },
+  const checks: { icon: LucideIcon; name: string; desc: string; state: ReactNode }[] = [
+    { icon: Shield, name: 'Defender real-time', desc: 'Microsoft Defender scans files as they open', state: tag(!!sec?.realtime, 'on', 'off') },
+    { icon: BrickWall, name: 'Firewall', desc: 'Domain, private and public profiles', state: tag(fwOn === 3, '3/3', `${fwOn}/3`) },
+    { icon: Lock, name: 'Tamper protection', desc: 'Blocks changes to Defender settings', state: tag(!!sec?.tamper, 'on', 'off') },
+    { icon: UserCheck, name: 'User Account Control', desc: 'Prompts before elevation', state: tag(!!sec?.uac, 'on', 'off') },
+    { icon: Cpu, name: 'Memory integrity', desc: 'Core isolation (HVCI)', state: tag(!!sec?.memory_integrity, 'on', 'off') },
   ];
 
   const specs: { k: string; v: string }[] = [
@@ -169,7 +169,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
 
       <div className="grid2 dash-cols">
         <div className="card">
-          <div className="card-title">
+          <div className="card-title"><ShieldCheck aria-hidden strokeWidth={1.75} />
             Protection
             <div className="card-actions">
               <span className="meta">{total ? `${active} of ${total} on` : '—'}</span>
@@ -180,6 +180,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
           </div>
           {checks.map((c) => (
             <div className="sec-item" key={c.name}>
+              <span className="sec-icon"><c.icon size={16} strokeWidth={1.75} aria-hidden /></span>
               <div className="sec-text">
                 <div className="sec-name">{c.name}</div>
                 <div className="sec-desc">{c.desc}</div>
@@ -188,6 +189,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
             </div>
           ))}
           <div className="sec-item">
+            <span className="sec-icon"><Network size={16} strokeWidth={1.75} aria-hidden /></span>
             <div className="sec-text">
               <div className="sec-name">VPN</div>
               <div className="sec-desc">
@@ -199,7 +201,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: string) => void }) 
         </div>
 
         <div className="card">
-          <div className="card-title">
+          <div className="card-title"><ScrollText aria-hidden strokeWidth={1.75} />
             Recent events
             <div className="card-actions">
             <span className="meta">{events.length ? `${events.length} logged` : ''}</span>

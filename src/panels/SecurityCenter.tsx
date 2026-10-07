@@ -5,8 +5,8 @@
 // in Windows Credential Manager (set/cleared here), never embedded or shown back.
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle, BrickWall, Bug, Cloud, Cpu, Database, FileLock, KeyRound, Lock, PackageCheck,
-  RefreshCw, ScanSearch, Shield, ShieldCheck, UserCheck, Zap, type LucideIcon,
+  AlertTriangle, BrickWall, Bug, ClipboardCheck, Cloud, Cpu, Database, FileLock, KeyRound, Lock, PackageCheck,
+  RefreshCw, ScanSearch, ScrollText, Share2, Shield, ShieldCheck, UserCheck, Zap, type LucideIcon,
 } from 'lucide-react';
 import { Switch } from '../components/Controls';
 import { invoke } from '../ipc';
@@ -240,7 +240,7 @@ export function SecurityCenter() {
       )}
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><ShieldCheck aria-hidden strokeWidth={1.75} />
           Windows Security
           <div className="card-actions">
             <span className="meta">{unavailable ? 'unavailable' : `checked ${fmtAgo(securityFetchedAt())}`}</span>
@@ -262,7 +262,7 @@ export function SecurityCenter() {
 
       <div className="grid2 mb8 sc-cols">
         <div className="card">
-          <div className="card-title">
+          <div className="card-title"><ScanSearch aria-hidden strokeWidth={1.75} />
             Defender scan
             <div className="card-actions">
               <button type="button" className="btn btn-ghost" disabled={scanning} onClick={() => void defenderScan(false)}>
@@ -296,21 +296,21 @@ export function SecurityCenter() {
         </div>
 
         <div className="card">
-          <div className="card-title">
+          <div className="card-title"><ClipboardCheck aria-hidden strokeWidth={1.75} />
             Health check
             <span className={`meta sc-score ${audit ? (audit.score > 80 ? 'badge-ok' : audit.score > 60 ? 'badge-warn' : 'badge-danger') : ''}`}>
               {audit ? `${audit.score}/100` : 'not run'}
             </span>
           </div>
-          <div className="sec-item"><div className="sec-text"><div className="sec-name">Defender real-time</div></div><Badge {...(audit ? onOff(audit.defender, 'active', 'off') : na)} /></div>
-          <div className="sec-item"><div className="sec-text"><div className="sec-name">Firewall profiles</div></div><Badge {...(audit ? onOff(audit.firewall, 'all on', 'gaps') : na)} /></div>
-          <div className="sec-item"><div className="sec-text"><div className="sec-name">SMBv1 disabled</div></div><Badge {...(audit ? onOff(!audit.smb1, 'disabled', 'enabled') : na)} /></div>
-          <div className="sec-item"><div className="sec-text"><div className="sec-name">UAC enabled</div></div><Badge {...(audit ? onOff(audit.uac, 'enabled', 'off') : na)} /></div>
+          <div className="sec-item"><span className="sec-icon"><Shield size={16} strokeWidth={1.75} aria-hidden /></span><div className="sec-text"><div className="sec-name">Defender real-time</div></div><Badge {...(audit ? onOff(audit.defender, 'active', 'off') : na)} /></div>
+          <div className="sec-item"><span className="sec-icon"><BrickWall size={16} strokeWidth={1.75} aria-hidden /></span><div className="sec-text"><div className="sec-name">Firewall profiles</div></div><Badge {...(audit ? onOff(audit.firewall, 'all on', 'gaps') : na)} /></div>
+          <div className="sec-item"><span className="sec-icon"><Share2 size={16} strokeWidth={1.75} aria-hidden /></span><div className="sec-text"><div className="sec-name">SMBv1 disabled</div></div><Badge {...(audit ? onOff(!audit.smb1, 'disabled', 'enabled') : na)} /></div>
+          <div className="sec-item"><span className="sec-icon"><UserCheck size={16} strokeWidth={1.75} aria-hidden /></span><div className="sec-text"><div className="sec-name">UAC enabled</div></div><Badge {...(audit ? onOff(audit.uac, 'enabled', 'off') : na)} /></div>
         </div>
       </div>
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><ShieldCheck aria-hidden strokeWidth={1.75} />
           GridLock protections
           <span className="meta">real implementation state</span>
         </div>
@@ -361,7 +361,7 @@ export function SecurityCenter() {
       </div>
 
       <div className="card">
-        <div className="card-title">
+        <div className="card-title"><ScrollText aria-hidden strokeWidth={1.75} />
           Audit log
           <span className="meta">{events.length ? `${Math.min(50, events.length)} of ${events.length}` : ''}</span>
         </div>

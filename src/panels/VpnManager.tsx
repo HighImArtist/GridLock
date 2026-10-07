@@ -18,7 +18,7 @@ import { Modal } from '../components/Modal';
 import { COUNTRIES, flagEmoji, countryName, deriveCountryCode } from '../ui/countries';
 import type { KillswitchStatus } from '../types';
 import { Switch } from '../components/Controls';
-import { Plug, Unplug, RefreshCw, MapPin, Download, Globe, Info, ShieldCheck } from 'lucide-react';
+import { Plug, Unplug, RefreshCw, MapPin, Download, Globe, Info, ShieldCheck, Network, Ban } from 'lucide-react';
 
 interface VpnConfig { name: string; host: string; location: string; country?: string }
 
@@ -272,7 +272,7 @@ export function VpnManager() {
 
       {/* Connection + traffic */}
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><Network aria-hidden strokeWidth={1.75} />
           Connection
           <span className={`sec-badge ${connected ? 'badge-ok' : 'badge-neutral'} hw-title-end`} role="status">
             {!ks && !connected ? 'status unknown' : connected ? 'tunnel up' : 'disconnected'}
@@ -299,7 +299,7 @@ export function VpnManager() {
 
       {/* Server locations, ranked by latency */}
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><MapPin aria-hidden strokeWidth={1.75} />
           Locations <span className="hw-title-sub">fastest first</span>
           <button type="button" className="btn btn-quiet" disabled={pinging || configs.length === 0} onClick={() => void pingAll()}><RefreshCw aria-hidden strokeWidth={1.75} /> {pinging ? 'Pinging…' : 'Refresh pings'}</button>
         </div>
@@ -336,7 +336,7 @@ export function VpnManager() {
 
       {/* WFP kill switch */}
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><Ban aria-hidden strokeWidth={1.75} />
           WFP kill switch <span className="sec-badge badge-neutral hw-tag">kernel-enforced</span>
           <button type="button" className="btn btn-quiet" onClick={() => void refreshKs()}><RefreshCw aria-hidden strokeWidth={1.75} /> Refresh</button>
         </div>
@@ -362,7 +362,7 @@ export function VpnManager() {
 
       {/* Import */}
       <div className="card mb8">
-        <div className="card-title">Import WireGuard config</div>
+        <div className="card-title"><Download aria-hidden strokeWidth={1.75} />Import WireGuard config</div>
         <p className="hw-para hw-para-top">
           Paste a <span className="mono">.conf</span> from your provider (Mullvad, ProtonVPN, a self-hosted peer…). It is
           checked for <span className="mono">[Interface]</span>/<span className="mono">[Peer]</span> and stored locally — keys never

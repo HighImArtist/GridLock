@@ -17,7 +17,7 @@ import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { ProofRun } from '../components/ProofRun';
-import { RefreshCw, ShieldAlert, MonitorPlay, HardDrive, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { RefreshCw, ShieldAlert, MonitorPlay, HardDrive, ChevronUp, SlidersHorizontal, Info, Cpu, Zap, ShieldCheck } from 'lucide-react';
 
 interface Device {
   index: number;
@@ -128,20 +128,23 @@ export function MsiMode() {
       ))}
 
       <div className="card mb8">
-        <div className="card-title">What this does</div>
+        <div className="card-title"><Info aria-hidden strokeWidth={1.75} />What this does</div>
         <div className="sec-item">
+          <span className="sec-icon"><Zap size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">MSI mode</div>
             <div className="sec-desc">Instead of taking turns on a shared interrupt wire, the device leaves a message in memory, so it never waits its turn — fewer momentary stalls, felt as less stutter rather than higher FPS.</div>
           </div>
         </div>
         <div className="sec-item">
+          <span className="sec-icon"><Cpu size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">Affinity pinning <span className="sec-badge badge-neutral">advanced</span></div>
             <div className="sec-desc">Sends a device's interrupts to chosen cores, so they stop landing on the core running your game.</div>
           </div>
         </div>
         <div className="sec-item">
+          <span className="sec-icon"><ShieldCheck size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">Safety</div>
             <div className="sec-desc">Nothing applies without a click. Originals are captured to Restore Points first, and changes take effect after a restart. Use the before/after measurement below to confirm a gain.</div>
@@ -152,7 +155,7 @@ export function MsiMode() {
       <ProofRun lever="msi_mode" label="MSI Mode" />
 
       <div className="card mb8">
-        <div className="card-title">Devices {devices.length ? <span className="meta">{devices.length}</span> : null}</div>
+        <div className="card-title"><Cpu aria-hidden strokeWidth={1.75} />Devices {devices.length ? <span className="meta">{devices.length}</span> : null}</div>
         {list === null ? (
           <div className="empty">Enumerating devices…</div>
         ) : !list.ok ? (

@@ -53,16 +53,23 @@ const GLYPHS: Record<string, Glyph> = {
   'Microsoft.Windows.DevHome': { line: CodeXml }, 'MicrosoftCorporationII.QuickAssist': { line: Headset },
 };
 
-// Brand colour, or ink when the brand colour would vanish on the dark tile
-// (Steam, EA, Ubisoft and Epic are near-black marks).
+// Brand colour on the tile (#1b1d22): near-black/very deep marks (Steam, EA,
+// Ubisoft, Epic, .NET, Mullvad) are drawn in ink; mid-dark ones are lightened
+// to ≥4.5:1 so no logo vanishes on graphite.
+const lum = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const TILE = lum([0x1b, 0x1d, 0x22]);
 function legible(hex: string): string {
   const n = parseInt(hex, 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum < 0.06 ? 'var(--text)' : `#${hex}`;
+  let rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  // Near-black marks read best as ink, the way dark-mode stores draw them.
+  if ((lum(rgb) + 0.05) / (TILE + 0.05) < 2) return 'var(--text)';
+  for (let i = 0; i < 12 && (lum(rgb) + 0.05) / (TILE + 0.05) < 4.5; i++) {
+    rgb = rgb.map((v) => v + (255 - v) * 0.15);
+  }
+  return `rgb(${rgb.map(Math.round).join(',')})`;
 }
 
 /** 28px tile with the app's logo (or a line icon). Decorative: the row names the app. */

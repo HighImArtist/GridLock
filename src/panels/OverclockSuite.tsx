@@ -12,7 +12,7 @@ import { showConfirm } from '../ui/confirm';
 import { ProofRun } from '../components/ProofRun';
 import { LoadFailed } from '../components/LoadFailed';
 import { Stat } from '../components/Controls';
-import { Info, RotateCcw, Save, History } from 'lucide-react';
+import { Info, RotateCcw, Save, History, Thermometer, CircuitBoard, Layers, Gauge, Cpu, Fan } from 'lucide-react';
 import type { GpuTelemetry, OcProfilesResult, OcApplyResult, FanInfo } from '../types';
 
 const ACTIVE_KEY = 'gridlock-oc-active-profile';
@@ -251,8 +251,9 @@ export function OverclockSuite() {
 
       <div className="grid2 mb8">
         <div className="card">
-          <div className="card-title">Throttle status <span className="sec-badge badge-neutral hw-tag">live</span></div>
+          <div className="card-title"><Thermometer aria-hidden strokeWidth={1.75} />Throttle status <span className="sec-badge badge-neutral hw-tag">live</span></div>
           <div className="sec-item">
+            <span className="sec-icon"><Cpu size={16} strokeWidth={1.75} aria-hidden /></span>
             <div className="sec-text">
               <div className="sec-name">CPU</div>
               <div className="sec-desc">{throttle?.cpu?.available ? <span className="num">{throttle.cpu.current_mhz} / {throttle.cpu.max_mhz} MHz</span> : 'unavailable'}</div>
@@ -264,6 +265,7 @@ export function OverclockSuite() {
             )}
           </div>
           <div className="sec-item">
+            <span className="sec-icon"><CircuitBoard size={16} strokeWidth={1.75} aria-hidden /></span>
             <div className="sec-text">
               <div className="sec-name">GPU</div>
               <div className="sec-desc">{throttle?.gpu?.available ? 'NVML throttle reasons' : 'NVML unavailable (non-NVIDIA or old driver)'}</div>
@@ -284,7 +286,7 @@ export function OverclockSuite() {
         </div>
 
         <div className="card">
-          <div className="card-title">Safe envelope {profiles?.ok && <span className="sec-badge badge-ok hw-tag">hardware-scanned</span>}</div>
+          <div className="card-title"><CircuitBoard aria-hidden strokeWidth={1.75} />Safe envelope {profiles?.ok && <span className="sec-badge badge-ok hw-tag">hardware-scanned</span>}</div>
           {!profiles && profilesError ? <LoadFailed what="the GPU envelope" onRetry={refreshProfiles} busy={profilesLoading} />
             : !profiles ? <div className="empty">Scanning hardware…</div>
             : !profiles.ok ? <div className="hw-para">{profiles.error ?? 'GPU scan failed.'}</div> : (
@@ -299,7 +301,7 @@ export function OverclockSuite() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><Layers aria-hidden strokeWidth={1.75} />
           Safe profiles
           <button type="button" className="btn btn-quiet" onClick={() => {
             if (stockPower === null) { showNotif('Stock power limit unknown — run a profile scan first', '⚠'); return; }
@@ -310,6 +312,7 @@ export function OverclockSuite() {
           : !profiles?.ok ? <div className="empty">{profiles?.error ?? 'Scanning hardware…'}</div>
           : (profiles.profiles ?? []).map((p) => (
             <div className="sec-item" key={p.id}>
+              <span className="sec-icon"><Layers size={16} strokeWidth={1.75} aria-hidden /></span>
               <div className="sec-text">
                 <div className="sec-name">
                   {p.name}
@@ -327,7 +330,7 @@ export function OverclockSuite() {
       <ProofRun lever="overclock" label="Overclock" />
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><Gauge aria-hidden strokeWidth={1.75} />
           Precision overclocking
           <span className={`sec-badge ${precisionBadge ? 'badge-ok' : 'badge-neutral'} hw-title-end`}>{precisionBadge ?? 'inactive'}</span>
         </div>
@@ -356,7 +359,7 @@ export function OverclockSuite() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">CPU performance {cpu?.cpu_name && <span className="meta">{cpu.cpu_name}</span>}</div>
+        <div className="card-title"><Cpu aria-hidden strokeWidth={1.75} />CPU performance {cpu?.cpu_name && <span className="meta">{cpu.cpu_name}</span>}</div>
         <p className="hw-para hw-para-top">
           The software-safe slice of CPU tuning (Windows power plan). Multiplier and voltage need BIOS — software vcore tools
           use kernel drivers that break anti-cheat.
@@ -381,10 +384,11 @@ export function OverclockSuite() {
 
       <div className="grid2 mb8">
         <div className="card">
-          <div className="card-title">Fan control {fan?.supported && <span className="meta">{fan.coolers} cooler(s)</span>}</div>
+          <div className="card-title"><Fan aria-hidden strokeWidth={1.75} />Fan control {fan?.supported && <span className="meta">{fan.coolers} cooler(s)</span>}</div>
           {fan?.supported ? (
             <>
               <div className="sec-item">
+                <span className="sec-icon"><Fan size={16} strokeWidth={1.75} aria-hidden /></span>
                 <div className="sec-text">
                   <div className="sec-name">Current mode</div>
                   <div className="sec-desc">Manual speed is floored at 30% so airflow never stops. Auto is also restored on reboot.</div>
@@ -409,7 +413,7 @@ export function OverclockSuite() {
         </div>
 
         <div className="card">
-          <div className="card-title">Restore and rollback</div>
+          <div className="card-title"><History aria-hidden strokeWidth={1.75} />Restore and rollback</div>
           <p className="hw-para hw-para-top">
             GPU settings already revert on reboot. Before a tuning session, create a System Restore point (covers registry and
             power-plan changes too) and roll back any time.

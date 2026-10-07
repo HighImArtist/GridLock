@@ -10,16 +10,16 @@ import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { useSwr } from '../hooks/useSwr';
-import { Seg, Switch } from '../components/Controls';
-import { Star, RotateCcw, Columns2, Copy, Monitor, Info } from 'lucide-react';
+import { Seg, Switch, type SegOption } from '../components/Controls';
+import { Columns2, Copy, Info, Monitor, Palette, RotateCcw, Star, SunMedium } from 'lucide-react';
 import type { DisplayInfo, DisplayListResult, DisplayActionResult } from '../types';
 
 type Tab = 'monitors' | 'dual' | 'hdr' | 'color';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'monitors', label: 'Per monitor' },
-  { id: 'dual', label: 'Dual monitor' },
-  { id: 'hdr', label: 'HDR' },
-  { id: 'color', label: 'Color' },
+const TABS: SegOption<Tab>[] = [
+  { id: 'monitors', label: 'Per monitor', icon: Monitor },
+  { id: 'dual', label: 'Dual monitor', icon: Columns2 },
+  { id: 'hdr', label: 'HDR', icon: SunMedium },
+  { id: 'color', label: 'Color', icon: Palette },
 ];
 
 type Act = (cmd: string, args: Record<string, unknown>, audit: string) => Promise<void>;
@@ -39,7 +39,7 @@ function MonitorCard({ d, i, act }: { d: DisplayInfo; i: number; act: Act }) {
 
   return (
     <div className="card mb8">
-      <div className="card-title">
+      <div className="card-title"><Monitor aria-hidden strokeWidth={1.75} />
         Monitor {i + 1} — {d.name}
         {d.primary && <span className="sec-badge badge-ok hw-tag">primary</span>}
         {d.hdr_supported && <span className="sec-badge badge-neutral hw-tag">hdr capable</span>}
@@ -82,7 +82,7 @@ function ColorCard({ d, i, act }: { d: DisplayInfo; i: number; act: Act }) {
   );
   return (
     <div className="card mb8">
-      <div className="card-title">
+      <div className="card-title"><Palette aria-hidden strokeWidth={1.75} />
         Monitor {i + 1} — {d.name}
         <button type="button" className="btn btn-quiet" onClick={() => void act('display_gamma_reset', { device: d.device }, `color reset ${d.device}`)}><RotateCcw aria-hidden strokeWidth={1.75} /> Reset neutral</button>
       </div>
@@ -151,7 +151,7 @@ export function DisplayMonitor() {
       {tab === 'dual' && (
         <>
           <div className="card mb8">
-            <div className="card-title">Multi-monitor topology <span className="hw-title-sub">same as Win+P</span></div>
+            <div className="card-title"><Columns2 aria-hidden strokeWidth={1.75} />Multi-monitor topology <span className="hw-title-sub">same as Win+P</span></div>
             <p className="hw-para hw-para-top">
               Extend spans the desktop across monitors, Duplicate mirrors the primary, and the single-screen modes blank the other display.
             </p>
@@ -163,9 +163,10 @@ export function DisplayMonitor() {
             </div>
           </div>
           <div className="card mb8">
-            <div className="card-title">Primary monitor <span className="hw-title-sub">owns the taskbar, new windows and most game launches</span></div>
+            <div className="card-title"><Star aria-hidden strokeWidth={1.75} />Primary monitor <span className="hw-title-sub">owns the taskbar, new windows and most game launches</span></div>
             {displays.length ? displays.map((d, i) => (
               <div className="sec-item" key={d.device}>
+                <span className="sec-icon"><Monitor size={16} strokeWidth={1.75} aria-hidden /></span>
                 <div className="sec-text"><div className="sec-name">Monitor {i + 1} — {d.name}</div><div className="sec-desc mono">{d.device} · {d.width}×{d.height} @ {d.hz} Hz</div></div>
                 {d.primary ? <span className="sec-badge badge-ok">primary</span> : <button type="button" className="btn btn-ghost" onClick={() => void act('display_set_primary', { device: d.device }, `primary → ${d.device}`)}><Star aria-hidden strokeWidth={1.75} /> Make primary</button>}
               </div>
@@ -176,11 +177,12 @@ export function DisplayMonitor() {
 
       {tab === 'hdr' && (
         <div className="card mb8">
-          <div className="card-title">HDR (high dynamic range)</div>
+          <div className="card-title"><SunMedium aria-hidden strokeWidth={1.75} />HDR (high dynamic range)</div>
           {displays.length ? displays.map((d, i) => {
             const state = d.hdr_supported ? (d.hdr_enabled ? 'on' : 'off') : 'not supported';
             return (
               <div className="sec-item" key={d.device}>
+                <span className="sec-icon"><Monitor size={16} strokeWidth={1.75} aria-hidden /></span>
                 <div className="sec-text">
                   <div className="sec-name">Monitor {i + 1} — {d.name}</div>
                   <div className="sec-desc mono">{d.device}</div>
