@@ -18,7 +18,7 @@ import {
   siFfmpeg, siWhatsapp, siIcloud, siTeamviewer, siMalwarebytes, siKde, type SimpleIcon,
 } from 'simple-icons';
 import {
-  Activity, AlarmClock, AudioLines, Bot, BrainCircuit, Download, Joystick, Layers, Mountain, Wand2, Wallpaper, AppWindow, ArrowUpWideNarrow, BookOpen, BrickWall, Box, Calculator, CalendarDays,
+  Activity, AlarmClock, AudioLines, Bot, BrainCircuit, Download, Joystick, Layers, Wand2, Wallpaper, AppWindow, ArrowUpWideNarrow, BookOpen, BrickWall, Box, Calculator, CalendarDays,
   Camera, Cast, ChartPie, CircuitBoard, Clapperboard, CloudSun, CodeXml, Cpu, Eraser, EyeOff, FileArchive,
   FileStack, FileText, Film, FolderOpen, Gamepad2, Gauge, Glasses, Globe, HardDrive, Headset, Image, Images,
   LayoutDashboard, LayoutGrid, LayoutPanelLeft, Library, LifeBuoy, Lightbulb, ListTodo, ListTree, Mail, Map,
@@ -50,10 +50,7 @@ const GLYPHS: Record<string, Glyph> = {
   whatsapp: B(siWhatsapp), outlook: L(Mail), icloud: B(siIcloud), teamviewer: B(siTeamviewer),
   malwarebytes: B(siMalwarebytes), edge: L(Globe), fdm: L(Download), filelight: B(siKde),
   wallpaperengine: L(Wallpaper), mydockfinder: L(PanelBottom), dsx: B(siPlaystation),
-  palworld: L(Gamepad2), enshrouded: L(Mountain), fallout76: L(Gamepad2), zomboid: L(Gamepad2),
-  deadisland2: L(Gamepad2), conanexiles: L(Gamepad2), lordsofthefallen: L(Gamepad2), chernobylite: L(Gamepad2),
-  sonsoftheforest: L(Gamepad2), thelongdark: L(Gamepad2), schedule1: L(Gamepad2), shiftatmidnight: L(Gamepad2),
-  aniimo: L(Gamepad2), explorerblurmica: L(Layers), uxthemepatcher: L(Palette), letsview: L(Cast),
+  explorerblurmica: L(Layers), uxthemepatcher: L(Palette), letsview: L(Cast),
   // Browsers
   brave: B(siBrave), chrome: B(siGooglechrome), firefox: B(siFirefoxbrowser), librewolf: B(siLibrewolf),
   vivaldi: B(siVivaldi), waterfox: L(Globe), zen: L(Globe), torbrowser: B(siTorbrowser),
