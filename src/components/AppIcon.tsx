@@ -5,52 +5,111 @@
 // Logos render in their brand colour unless it's too dark to read on graphite.
 import type { ComponentType } from 'react';
 import {
-  siBitwarden, siBrave, siDiscord, siDotnet, siEa, siEpicgames, siFirefoxbrowser, siGooglechrome,
-  siMullvad, siNotepadplusplus, siQbittorrent, siRainmeter, siSignal, siSpotify, siSteam,
-  siUbisoft, siVencord, siWireguard, type SimpleIcon,
+  si1password, si7zip, siAdobeacrobatreader, siAudacity, siAutohotkey, siBattledotnet, siBitwarden, siBlender,
+  siBrave, siBruno, siCloudflare, siCmake, siDiscord, siDocker, siDotnet, siDropbox, siEa, siElement, siEpicgames,
+  siFirefoxbrowser, siFoobar2000, siGimp, siGit, siGithub, siGo, siGogdotcom, siGooglechrome, siGoogledrive,
+  siItchdotio, siJellyfin, siJetbrains, siJoplin, siKeepassxc, siKodi, siLibreoffice, siLibrewolf, siModrinth,
+  siMpv, siMsi, siMullvad, siNeovim, siNextcloud, siNodedotjs, siNotepadplusplus, siNvidia, siObsidian,
+  siObsstudio, siOnlyoffice, siOpenvpn, siPlex, siPnpm, siPostman, siProton, siProtondrive, siProtonmail,
+  siProtonvpn, siPython, siQbittorrent, siRainmeter, siRoblox, siRust, siSharex, siSignal, siSlack, siSpotify,
+  siSteam, siSublimetext, siTailscale, siTeamspeak, siTelegram, siThunderbird, siTorbrowser, siUbisoft,
+  siUnity, siUv, siVencord, siVivaldi, siVlcmediaplayer, siVscodium, siWireguard, siWireshark, siZedindustries,
+  siZoom, siZotero, type SimpleIcon,
 } from 'simple-icons';
 import {
-  AppWindow, BrickWall, Box, CalendarDays, Camera, Clapperboard, CloudSun, CodeXml, Eraser, EyeOff,
-  Film, Gamepad2, Glasses, Headset, LayoutGrid, LifeBuoy, Lightbulb, ListTodo, Mail, Map,
-  MessageSquareWarning, MessagesSquare, Mic, Music, Newspaper, Package, Paintbrush, Phone, Puzzle,
-  Smartphone, Spade, StickyNote, Users, Workflow, type LucideProps,
+  Activity, AlarmClock, AppWindow, ArrowUpWideNarrow, BookOpen, BrickWall, Box, Calculator, CalendarDays,
+  Camera, Cast, ChartPie, CircuitBoard, Clapperboard, CloudSun, CodeXml, Cpu, Eraser, EyeOff, FileArchive,
+  FileStack, FileText, Film, FolderOpen, Gamepad2, Gauge, Glasses, Globe, HardDrive, Headset, Image, Images,
+  LayoutDashboard, LayoutGrid, LayoutPanelLeft, Library, LifeBuoy, Lightbulb, ListTodo, ListTree, Mail, Map,
+  MessageSquareWarning, MessagesSquare, Mic, MicVocal, MonitorPlay, MonitorSmartphone, Music, Network, Newspaper,
+  Package, PackageCheck, PackageMinus, PackageSearch, Paintbrush, Palette, PanelBottom, Phone, Pickaxe, Play,
+  Puzzle, Rocket, ScanEye, ScanLine, ScanSearch, ScrollText, Search, Send, Smartphone, Spade, SquareMenu,
+  SquareTerminal, StickyNote, Sun, SunMoon, Terminal, Thermometer, Timer, Usb, Users, Volume2, Workflow, Wrench,
+  type LucideProps,
 } from 'lucide-react';
 
 type Glyph = { brand: SimpleIcon } | { line: ComponentType<LucideProps> };
+const B = (brand: SimpleIcon): Glyph => ({ brand });
+const L = (line: ComponentType<LucideProps>): Glyph => ({ line });
 
 // Keys: installer ids (debloat CATALOG + System Tweaks APPS) and the Appx
-// package names of the removable catalog.
+// package names of the removable catalog (a Rust unit test in debloat.rs checks
+// every catalog entry has one). A brand logo only where simple-icons
+// ships that exact brand (no look-alikes); everything else gets a line icon.
 const GLYPHS: Record<string, Glyph> = {
-  // Installer — brands
-  discord: { brand: siDiscord }, vencord: { brand: siVencord }, signal: { brand: siSignal },
-  epic: { brand: siEpicgames }, ubisoft: { brand: siUbisoft }, ea: { brand: siEa },
-  qbittorrent: { brand: siQbittorrent }, firefox: { brand: siFirefoxbrowser }, chrome: { brand: siGooglechrome },
-  wireguard: { brand: siWireguard }, notepadpp: { brand: siNotepadplusplus }, rainmeter: { brand: siRainmeter },
-  brave: { brand: siBrave }, mullvad: { brand: siMullvad }, steam: { brand: siSteam },
-  spotify: { brand: siSpotify }, bitwarden: { brand: siBitwarden },
-  dotnet8: { brand: siDotnet }, dotnet6: { brand: siDotnet },
-  // Installer — no distributable logo
-  vs2022community: { line: CodeXml }, vs2022pro: { line: CodeXml }, vs2022ent: { line: CodeXml },
-  vs2019community: { line: CodeXml }, vscode: { line: CodeXml },
-  vcredist64: { line: Package }, vcredist86: { line: Package }, vcredist2013: { line: Package },
-  vcredist2012: { line: Package }, vcredist2010: { line: Package }, vcredist2008: { line: Package },
-  ddu: { line: Eraser }, windhawk: { line: Puzzle }, simplewall: { line: BrickWall }, shutup10: { line: EyeOff },
+  // Browsers
+  brave: B(siBrave), chrome: B(siGooglechrome), firefox: B(siFirefoxbrowser), librewolf: B(siLibrewolf),
+  vivaldi: B(siVivaldi), waterfox: L(Globe), zen: L(Globe), torbrowser: B(siTorbrowser),
+  mullvadbrowser: B(siMullvad), ungoogled: L(Globe),
+  // Communication
+  discord: B(siDiscord), vesktop: B(siVencord), signal: B(siSignal), telegram: B(siTelegram),
+  element: B(siElement), slack: B(siSlack), teams: L(MessagesSquare), zoom: B(siZoom),
+  teamspeak: B(siTeamspeak), thunderbird: B(siThunderbird), protonmail: B(siProtonmail),
+  // Gaming
+  steam: B(siSteam), epic: B(siEpicgames), ubisoft: B(siUbisoft), ea: B(siEa), battlenet: B(siBattledotnet),
+  gog: B(siGogdotcom), heroic: L(Gamepad2), playnite: L(Library), itch: B(siItchdotio), prism: L(Pickaxe),
+  modrinth: B(siModrinth), roblox: B(siRoblox), geforcenow: B(siNvidia), moonlight: L(MonitorPlay),
+  sunshine: L(Sun), parsec: L(Cast),
+  // Security & Privacy
+  bitwarden: B(siBitwarden), keepassxc: B(siKeepassxc), onepassword: B(si1password), protonpass: B(siProton),
+  mullvad: B(siMullvad), protonvpn: B(siProtonvpn), wireguard: B(siWireguard), openvpn: B(siOpenvpn),
+  warp: B(siCloudflare), tailscale: B(siTailscale), simplewall: L(BrickWall), wireshark: B(siWireshark),
+  shutup10: L(EyeOff),
+  // Utilities
+  '7zip': B(si7zip), nanazip: L(FileArchive), everything: L(Search), files: L(FolderOpen), wiztree: L(ChartPie),
+  bcuninstaller: L(PackageMinus), unigetui: L(PackageSearch), autohotkey: B(siAutohotkey), flux: L(SunMoon),
+  localsend: L(Send), dropbox: B(siDropbox), googledrive: B(siGoogledrive), nextcloud: B(siNextcloud),
+  protondrive: B(siProtondrive), rufus: L(Usb), ventoy: L(Usb), glazewm: L(LayoutPanelLeft),
+  policyplus: L(ScrollText), qbittorrent: B(siQbittorrent), notepadpp: B(siNotepadplusplus),
+  // Hardware & Diagnostics
+  cpuz: L(Cpu), gpuz: L(CircuitBoard), hwinfo: L(Activity), hwmonitor: L(Thermometer),
+  crystaldiskinfo: L(HardDrive), crystaldiskmark: L(Gauge), cinebench: L(Timer), afterburner: B(siMsi),
+  ddu: L(Eraser), nvcleanstall: L(PackageCheck), processlasso: L(ArrowUpWideNarrow), systeminformer: L(ScanSearch),
+  // Multimedia
+  vlc: B(siVlcmediaplayer), mpv: B(siMpv), mpchc: L(Play), obs: B(siObsstudio), sharex: B(siSharex),
+  audacity: B(siAudacity), handbrake: L(Clapperboard), gimp: B(siGimp), paintnet: L(Palette),
+  blender: B(siBlender), imageglass: L(Image), irfanview: L(Images), foobar2000: B(siFoobar2000),
+  eartrumpet: L(Volume2), calibre: L(BookOpen), jellyfinmp: B(siJellyfin), kodi: B(siKodi), plex: B(siPlex),
+  spotify: B(siSpotify),
+  // Documents
+  libreoffice: B(siLibreoffice), onlyoffice: B(siOnlyoffice), acrobat: B(siAdobeacrobatreader),
+  sumatrapdf: L(FileText), pdf24: L(FileText), pdfsam: L(FileStack), obsidian: B(siObsidian),
+  joplin: B(siJoplin), zotero: B(siZotero), naps2: L(ScanLine),
+  // Development
+  vscode: L(CodeXml), vscodium: B(siVscodium), vs2026community: L(CodeXml), vs2022community: L(CodeXml),
+  vs2022pro: L(CodeXml), vs2022ent: L(CodeXml), vs2019community: L(CodeXml), git: B(siGit),
+  githubdesktop: B(siGithub), githubcli: B(siGithub), nodelts: B(siNodedotjs), pnpm: B(siPnpm),
+  python: B(siPython), uv: B(siUv), rust: B(siRust), go: B(siGo), docker: B(siDocker), postman: B(siPostman),
+  bruno: B(siBruno), neovim: B(siNeovim), zed: B(siZedindustries), sublime: B(siSublimetext),
+  jetbrains: B(siJetbrains), cmake: B(siCmake), unityhub: B(siUnity),
+  // Microsoft & Runtimes (Microsoft logos aren't in simple-icons' distributable set)
+  vcredist64: L(Package), vcredist86: L(Package), vcredist2013: L(Package), vcredist2012: L(Package),
+  vcredist2010: L(Package), vcredist2008: L(Package),
+  dotnet10: B(siDotnet), dotnet9: B(siDotnet), dotnet8: B(siDotnet), dotnet6: B(siDotnet),
+  powershell: L(SquareTerminal), terminal: L(Terminal), powertoys: L(Wrench), autoruns: L(Rocket),
+  procexp: L(ListTree), procmon: L(ScanEye), tcpview: L(Network),
+  // Customization
+  rainmeter: B(siRainmeter), windhawk: L(Puzzle), translucenttb: L(PanelBottom), nilesoft: L(SquareMenu),
   // Removable Microsoft apps
-  MSTeams: { line: MessagesSquare }, MicrosoftTeams: { line: MessagesSquare },
-  'Microsoft.MicrosoftSolitaireCollection': { line: Spade },
-  'Microsoft.BingNews': { line: Newspaper }, 'Microsoft.BingWeather': { line: CloudSun },
-  'Microsoft.SkypeApp': { line: Phone }, 'Microsoft.WindowsMaps': { line: Map },
-  'Microsoft.People': { line: Users }, 'Microsoft.GetHelp': { line: LifeBuoy },
-  'Microsoft.Getstarted': { line: Lightbulb }, 'Microsoft.Todos': { line: ListTodo },
-  'Microsoft.PowerAutomateDesktop': { line: Workflow }, 'Microsoft.WindowsFeedbackHub': { line: MessageSquareWarning },
-  'Microsoft.Microsoft3DViewer': { line: Box }, 'Microsoft.MixedReality.Portal': { line: Glasses },
-  'Clipchamp.Clipchamp': { line: Clapperboard }, 'Microsoft.MicrosoftOfficeHub': { line: LayoutGrid },
-  'Microsoft.OutlookForWindows': { line: Mail }, 'Microsoft.549981C3F5F10': { line: Mic },
-  'Microsoft.Paint': { line: Paintbrush }, 'Microsoft.WindowsCamera': { line: Camera },
-  'Microsoft.ZuneMusic': { line: Music }, 'Microsoft.ZuneVideo': { line: Film },
-  'microsoft.windowscommunicationsapps': { line: CalendarDays }, 'Microsoft.YourPhone': { line: Smartphone },
-  'Microsoft.MicrosoftStickyNotes': { line: StickyNote }, 'Microsoft.GamingApp': { line: Gamepad2 },
-  'Microsoft.Windows.DevHome': { line: CodeXml }, 'MicrosoftCorporationII.QuickAssist': { line: Headset },
+  MSTeams: L(MessagesSquare), MicrosoftTeams: L(MessagesSquare),
+  'Microsoft.MicrosoftSolitaireCollection': L(Spade),
+  'Microsoft.BingNews': L(Newspaper), 'Microsoft.BingWeather': L(CloudSun), 'Microsoft.BingSearch': L(Search),
+  'Microsoft.Copilot': L(MicVocal),
+  'Microsoft.SkypeApp': L(Phone), 'Microsoft.WindowsMaps': L(Map),
+  'Microsoft.People': L(Users), 'Microsoft.GetHelp': L(LifeBuoy),
+  'Microsoft.Getstarted': L(Lightbulb), 'Microsoft.Todos': L(ListTodo),
+  'Microsoft.PowerAutomateDesktop': L(Workflow), 'Microsoft.WindowsFeedbackHub': L(MessageSquareWarning),
+  'Microsoft.Microsoft3DViewer': L(Box), 'Microsoft.MixedReality.Portal': L(Glasses),
+  'Clipchamp.Clipchamp': L(Clapperboard), 'Microsoft.MicrosoftOfficeHub': L(LayoutGrid),
+  'Microsoft.OutlookForWindows': L(Mail), 'Microsoft.549981C3F5F10': L(Mic),
+  'Microsoft.Paint': L(Paintbrush), 'Microsoft.WindowsCamera': L(Camera),
+  'Microsoft.WindowsCalculator': L(Calculator), 'Microsoft.WindowsAlarms': L(AlarmClock),
+  'Microsoft.WindowsSoundRecorder': L(Mic),
+  'Microsoft.ZuneMusic': L(Music), 'Microsoft.ZuneVideo': L(Film),
+  'microsoft.windowscommunicationsapps': L(CalendarDays), 'Microsoft.YourPhone': L(Smartphone),
+  'MicrosoftWindows.CrossDevice': L(MonitorSmartphone), 'Microsoft.StartExperiencesApp': L(LayoutDashboard),
+  'Microsoft.MicrosoftStickyNotes': L(StickyNote), 'Microsoft.GamingApp': L(Gamepad2),
+  'Microsoft.Windows.DevHome': L(CodeXml), 'MicrosoftCorporationII.QuickAssist': L(Headset),
 };
 
 // Brand colour on the tile (#1b1d22): near-black/very deep marks (Steam, EA,

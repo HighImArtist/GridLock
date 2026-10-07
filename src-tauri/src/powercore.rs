@@ -88,6 +88,43 @@ fn duplicate_scheme_as(src: &str, dst: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// True when the active scheme is Ultimate Performance (the well-known GUID or
+/// GridLock's own copy of it).
+#[cfg(target_os = "windows")]
+#[allow(dead_code)] // Tauri bin only (System Tweaks)
+pub fn ultimate_active() -> bool {
+    matches!(get_active_scheme().as_deref(), Some(SCHEME_ULTIMATE) | Some(SCHEME_GRIDLOCK_ULTIMATE))
+}
+
+/// Switch to Balanced. Used when leaving Ultimate Performance without a
+/// captured original to go back to.
+#[cfg(target_os = "windows")]
+#[allow(dead_code)] // Tauri bin only (System Tweaks)
+pub fn set_balanced() -> Result<(), String> {
+    set_active_scheme(SCHEME_BALANCED)
+}
+
+/// Delete ONLY GridLock's own Ultimate Performance copy (fixed GUID). Never the
+/// well-known template, never any other plan — and never
+/// `powercfg /restoredefaultschemes`, which wipes every custom plan. Refuses
+/// while that copy is the active scheme. Absent already ⇒ success.
+#[cfg(target_os = "windows")]
+#[allow(dead_code)] // Tauri bin only (System Tweaks)
+pub fn delete_gridlock_ultimate() -> Result<(), String> {
+    use windows::Win32::System::Power::PowerDeleteScheme;
+    if get_active_scheme().as_deref() == Some(SCHEME_GRIDLOCK_ULTIMATE) {
+        return Err("GridLock's Ultimate Performance plan is still active".into());
+    }
+    let g = parse_guid(SCHEME_GRIDLOCK_ULTIMATE).ok_or("invalid scheme GUID")?;
+    // 2 = ERROR_FILE_NOT_FOUND: the copy was never created (or already removed).
+    let rc = unsafe { PowerDeleteScheme(None, &g) };
+    if rc.0 == 0 || rc.0 == 2 {
+        Ok(())
+    } else {
+        Err(format!("PowerDeleteScheme failed (code {})", rc.0))
+    }
+}
+
 // ── Value indices ─────────────────────────────────────────────
 // `read_index` acts on the CURRENT active scheme (like powercfg's
 // "scheme_current"); `read_index_in`/`write_index_in` name the scheme explicitly. Restore uses

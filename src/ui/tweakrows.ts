@@ -9,6 +9,8 @@ export interface RegWrite {
   value_name: string;
   value: string;
   kind: 'dword' | 'string';
+  /** Delete the value instead of writing it (policy "not configured"). */
+  remove?: boolean;
 }
 
 export interface RegTweak {
@@ -18,7 +20,9 @@ export interface RegTweak {
   key: string;
   value_name: string;
   on: { value: string; kind: 'dword' | 'string' };
-  off: { value: string; kind: 'dword' | 'string' };
+  /** `remove: true` = "off" deletes the value (the policy's Windows default);
+   *  an absent value then reads back as off rather than "not set". */
+  off: { value: string; kind: 'dword' | 'string'; remove?: boolean };
   also_on?: RegWrite[];   // companion values written alongside the primary
   also_off?: RegWrite[];
   reboot?: boolean;

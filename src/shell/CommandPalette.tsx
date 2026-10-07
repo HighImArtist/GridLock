@@ -9,13 +9,16 @@ import { requestTweakFocus } from '../ui/focus';
 import type { RegTweak } from '../ui/tweakrows';
 import { PANEL_LIST, titleOf, type NavPanel } from './nav';
 
-interface TweakHit { tweak: RegTweak; panel: string }
+// Registry tweaks plus a panel's other jumpable rows (actions, special switches).
+type PaletteTweak = Pick<RegTweak, 'id' | 'name' | 'desc'>;
+interface TweakHit { tweak: PaletteTweak; panel: string }
 type Item =
   | { kind: 'panel'; key: string; panel: NavPanel; hay: string }
   | { kind: 'tweak'; key: string; hit: TweakHit; hay: string };
 
-// Panels whose module exports a CATALOG of registry tweaks.
-const CATALOG_SOURCES: { panel: string; load: () => Promise<{ CATALOG: RegTweak[] }> }[] = [
+// Panels whose module exports a CATALOG of registry tweaks (and optionally a
+// PALETTE_EXTRA of non-registry rows the panel can also scroll to).
+const CATALOG_SOURCES: { panel: string; load: () => Promise<{ CATALOG: RegTweak[]; PALETTE_EXTRA?: PaletteTweak[] }> }[] = [
   { panel: 'tweaks', load: () => import('../panels/SystemTweaks') },
   { panel: 'fps', load: () => import('../panels/FpsBoost') },
   { panel: 'registry', load: () => import('../panels/RegistryEditor') },
@@ -27,7 +30,10 @@ async function loadTweaks(): Promise<TweakHit[]> {
   if (tweakCache) return tweakCache;
   const lists = await Promise.all(
     CATALOG_SOURCES.map(async (s) => {
-      try { return (await s.load()).CATALOG.map((tweak) => ({ tweak, panel: s.panel })); } catch { return []; }
+      try {
+        const m = await s.load();
+        return [...m.CATALOG, ...(m.PALETTE_EXTRA ?? [])].map((tweak) => ({ tweak, panel: s.panel }));
+      } catch { return []; }
     }),
   );
   // One entry per tweak id: the same switch can appear on two panels.

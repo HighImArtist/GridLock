@@ -46,6 +46,10 @@
   color: var(--text3);
 }
 .opt-search input { flex: 1; min-width: 0; }
+/* Search + category filter on one line (App installer). */
+.opt-filter { margin: 0 -14px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.opt-filter .opt-search { flex: 1; min-width: 0; margin: 0; padding: 0; border-bottom: 0; }
+.opt-filter select { width: 210px; flex-shrink: 0; }
 .opt-scroll { max-height: 52vh; overflow-y: auto; margin: 0 -14px -12px; padding: 0 14px; }
 .opt-scroll > .empty, .opt-scroll > [role="status"] { padding: 16px 0; }
 .opt-cat {
