@@ -7,7 +7,9 @@ mod capability;
 mod comsec;
 mod debloat;
 mod defense;
+mod diagnose;
 mod display;
+mod drivers;
 mod eula;
 mod gpu;
 mod interceptor;
@@ -1280,6 +1282,11 @@ fn main() {
             troubleshoot::ts_driver_scan,
             troubleshoot::ts_launch_pack,
             troubleshoot::ts_anticheat_check,
+            drivers::drv_inventory,
+            drivers::drv_wu_search,
+            drivers::drv_wu_install,
+            diagnose::diag_report,
+            diagnose::diag_memory_test,
             scanner::scan_file,
             scanner::scan_url,
             scanner::vt_key_status,

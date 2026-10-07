@@ -38,9 +38,115 @@ fn repair_cmd(target: &str) -> Option<(&'static str, &'static str)> {
              if (-not $ok) { exit 1 }",
             "Windows Update reset",
         ),
+        "dism_cleanup" => (
+            "DISM /Online /Cleanup-Image /StartComponentCleanup",
+            "DISM component cleanup",
+        ),
+        // wsreset clears the Store cache, then opens the Store; it is waited
+        // on for at most two minutes so a lingering window can't hang the job.
+        "store_reset" => (
+            "$p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\WSReset.exe') -PassThru; \
+             if (-not $p.WaitForExit(120000)) { 'WSReset is still running - the Store opens when it finishes.' } \
+             else { 'Microsoft Store cache cleared.' }",
+            "Microsoft Store cache reset",
+        ),
+        "temp_clean" => (TEMP_CLEAN_PS, "Clear temp files"),
+        // Restarting AudioEndpointBuilder with -Force also stops its dependent
+        // Audiosrv; both are started again explicitly.
+        "audio_restart" => (
+            "$ErrorActionPreference='Stop'; \
+             Restart-Service -Name AudioEndpointBuilder -Force; Start-Service -Name Audiosrv; \
+             Get-Service AudioEndpointBuilder, Audiosrv | ForEach-Object { \"$($_.Name): $($_.Status)\" }",
+            "Restart audio services",
+        ),
+        "spooler_reset" => (
+            "$ok = $true; Stop-Service -Name Spooler -Force -ErrorAction SilentlyContinue; \
+             try { $q = Join-Path $env:SystemRoot 'System32\\spool\\PRINTERS'; $n = 0; \
+                   Get-ChildItem -LiteralPath $q -File -Force -ErrorAction Stop | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $n++ }; \
+                   \"Removed $n stuck print job file(s).\" } \
+             catch { $ok = $false; Write-Error $_ } \
+             finally { Start-Service -Name Spooler }; \
+             \"Spooler: $((Get-Service Spooler).Status)\"; if (-not $ok) { exit 1 }",
+            "Reset print spooler",
+        ),
+        // Renew only (no /release) so the connection doesn't drop first.
+        // A disconnected or static-IP adapter makes /renew exit non-zero even
+        // when the active one renewed, so that is reported, not failed.
+        "dns_renew" => (
+            "ipconfig /flushdns; if ($LASTEXITCODE -ne 0) { exit 1 }; ipconfig /renew; \
+             if ($LASTEXITCODE -ne 0) { 'Note: some adapters could not renew (disconnected or static IP) - see above.' }; exit 0",
+            "Flush DNS and renew DHCP",
+        ),
+        // Current user only, the two shell packages only, from their own
+        // installed manifests — never the "re-register every app for all users"
+        // one-liner that can break other apps.
+        "shell_reregister" => (
+            "$ok = $true; foreach ($n in 'Microsoft.Windows.StartMenuExperienceHost','Microsoft.Windows.ShellExperienceHost') { \
+               $pkg = Get-AppxPackage -Name $n; if (-not $pkg) { \"$n not installed - skipped\"; continue }; \
+               try { Add-AppxPackage -DisableDevelopmentMode -Register (Join-Path $pkg.InstallLocation 'AppxManifest.xml') -ErrorAction Stop; \"$n re-registered\" } \
+               catch { $ok = $false; \"$n failed: $($_.Exception.Message)\" } }; if (-not $ok) { exit 1 }",
+            "Re-register Start menu",
+        ),
+        "icon_cache" => (ICON_CACHE_PS, "Rebuild icon and thumbnail cache"),
         _ => return None,
     })
 }
+
+/// Repairs that need an elevated token. Checked up front so the user gets the
+/// Restart-as-Administrator prompt instead of a cryptic tool error.
+pub fn repair_needs_admin(target: &str) -> bool {
+    matches!(
+        target,
+        "sfc" | "dism_check" | "dism_scan" | "dism_restore" | "dism_cleanup" | "chkdsk" | "net_reset"
+            | "wu_reset" | "audio_restart" | "spooler_reset" | "dns_renew"
+    )
+}
+
+// Deletes files older than a day from the user temp folder and Windows\Temp.
+// Walks the tree itself and never descends into reparse points (junctions /
+// symlinks), so a link planted in %TEMP% can't redirect deletion elsewhere.
+// Files in use or protected are skipped and counted.
+const TEMP_CLEAN_PS: &str = r#"
+$cut = (Get-Date).AddDays(-1); $st = @{ freed = [int64]0; n = 0; skip = 0 }
+function Clean([string]$dir) {
+  foreach ($it in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+    if ($it.PSIsContainer) {
+      Clean $it.FullName
+      if (-not (Get-ChildItem -LiteralPath $it.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 1) -and $it.LastWriteTime -lt $cut) {
+        Remove-Item -LiteralPath $it.FullName -Force -ErrorAction SilentlyContinue
+      }
+    } elseif ($it.LastWriteTime -lt $cut) {
+      $len = $it.Length
+      try { Remove-Item -LiteralPath $it.FullName -Force -ErrorAction Stop; $st.freed += $len; $st.n++ } catch { $st.skip++ }
+    }
+  }
+}
+$roots = @([IO.Path]::GetTempPath(), (Join-Path $env:SystemRoot 'Temp')) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+foreach ($r in $roots) { Clean $r }
+"Folders: $($roots -join ', ')"
+"Removed $($st.n) file(s), freed {0:N1} MB. Skipped $($st.skip) in use or protected (normal)." -f ($st.freed / 1MB)
+"#;
+
+// Kills Explorer, deletes the per-user icon/thumbnail cache databases, then
+// lets Windows restart the shell (AutoRestartShell) — only starting it
+// ourselves if it hasn't come back, so it never ends up running elevated
+// unless there was no other way.
+const ICON_CACHE_PS: &str = r#"
+$dir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer'
+Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+$n = 0; $skip = 0
+$files = @(Get-ChildItem -LiteralPath $dir -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'iconcache_*.db' -or $_.Name -like 'thumbcache_*.db' })
+$legacy = Join-Path $env:LOCALAPPDATA 'IconCache.db'
+if (Test-Path -LiteralPath $legacy) { $files += Get-Item -LiteralPath $legacy -Force }
+foreach ($f in $files) { try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $n++ } catch { $skip++ } }
+$back = $false
+for ($i = 0; $i -lt 20; $i++) { if (Get-Process -Name explorer -ErrorAction SilentlyContinue) { $back = $true; break }; Start-Sleep -Milliseconds 500 }
+if (-not $back) { Start-Process explorer.exe }
+"Deleted $n cache file(s); $skip locked (rebuilt on next sign-in)."
+"Explorer restarted."
+"#;
 
 #[tauri::command]
 pub async fn ts_repair(target: String) -> Value {
@@ -48,6 +154,10 @@ pub async fn ts_repair(target: String) -> Value {
         let Some((cmd, label)) = repair_cmd(&target) else {
             return serde_json::json!({ "ok": false, "error": "Unknown repair target" });
         };
+        if repair_needs_admin(&target) && !crate::regcore::is_elevated() {
+            return serde_json::json!({ "ok": false, "needs_admin": true, "label": label,
+                "error": "This repair needs administrator rights. Restart GridLock as administrator." });
+        }
         let (stdout, stderr, ok) = ps(cmd);
         // sfc/dism write progress junk; keep the last ~40 meaningful lines.
         let tail = |s: &str| -> String {
@@ -170,4 +280,34 @@ pub async fn ts_anticheat_check() -> Value {
     tauri::async_runtime::spawn_blocking(crate::anticheat::anticheat_detect)
         .await
         .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TARGETS: &[&str] = &[
+        "sfc", "dism_check", "dism_scan", "dism_restore", "dism_cleanup", "chkdsk", "net_reset", "wu_reset",
+        "store_reset", "temp_clean", "audio_restart", "spooler_reset", "dns_renew", "shell_reregister", "icon_cache",
+    ];
+
+    #[test]
+    fn every_repair_target_resolves() {
+        for t in TARGETS {
+            let (cmd, label) = repair_cmd(t).unwrap_or_else(|| panic!("{t}"));
+            assert!(!cmd.trim().is_empty() && !label.is_empty(), "{t}");
+        }
+        assert!(repair_cmd("rm -rf").is_none());
+        // Per-user repairs must not demand admin.
+        for t in ["store_reset", "temp_clean", "shell_reregister", "icon_cache"] {
+            assert!(!repair_needs_admin(t), "{t}");
+        }
+        assert!(repair_needs_admin("dism_cleanup") && repair_needs_admin("spooler_reset"));
+    }
+
+    #[test]
+    fn temp_clean_skips_reparse_points() {
+        assert!(TEMP_CLEAN_PS.contains("ReparsePoint"));
+        assert!(!TEMP_CLEAN_PS.contains("-Recurse"));
+    }
 }
