@@ -170,7 +170,7 @@ pub async fn debloat_auto() -> serde_json::Value {
 // Rainmeter, Windhawk) are long-standing winget packages. A wrong id fails
 // gracefully (winget reports "No package found"), it is never dangerous.
 //
-// Microsoft Store-only apps use `msstore:<product id>`; Steam games use
+// Microsoft Store-only apps use `msstore:<product id>`; apps sold on Steam use
 // `steam:<appid>` and open Steam's own install dialog (see `parse_source`).
 //
 // Left out on purpose: AnyDesk and VNC (remote-control tools often used in
@@ -181,7 +181,6 @@ pub(crate) const CATEGORIES: &[&str] = &[
     "Browsers",
     "Communication",
     "Gaming",
-    "Steam games",
     "Security & Privacy",
     "Utilities",
     "Hardware & Diagnostics",
@@ -203,7 +202,6 @@ const MM: &str = "Multimedia";
 const DO: &str = "Documents";
 const DE: &str = "Development";
 const AI: &str = "AI";
-const SG: &str = "Steam games";
 const MS: &str = "Microsoft & Runtimes";
 const CU: &str = "Customization";
 
@@ -425,27 +423,14 @@ pub(crate) const CATALOG: &[(&str, &str, &str, &str, &str)] = &[
     ("edge", "Microsoft.Edge", "Microsoft Edge", BR, "Microsoft's browser (reinstall or repair)."),
     ("fdm", "SoftDeluxe.FreeDownloadManager", "Free Download Manager", UT, "Download accelerator and manager."),
     ("filelight", "KDE.Filelight", "Filelight", UT, "Shows what's using your disk space as a ring chart."),
-    // Steam games — opens Steam's own install dialog
-    ("wallpaperengine", "steam:431960", "Wallpaper Engine", SG, "Animated wallpapers (paid)."),
-    ("mydockfinder", "steam:1787090", "MyDockFinder", SG, "macOS-style dock and taskbar (paid)."),
-    ("dsx", "steam:1812620", "DSX", SG, "Use a PlayStation DualSense controller in PC games (paid)."),
-    ("palworld", "steam:1623730", "Palworld", SG, "Monster-catching survival crafting."),
-    ("enshrouded", "steam:1203620", "Enshrouded", SG, "Co-op survival action RPG."),
-    ("fallout76", "steam:1151340", "Fallout 76", SG, "Online post-apocalyptic RPG."),
-    ("zomboid", "steam:108600", "Project Zomboid", SG, "Zombie survival sandbox."),
-    ("deadisland2", "steam:934700", "Dead Island 2", SG, "Zombie action game set in Los Angeles."),
-    ("conanexiles", "steam:440900", "Conan Exiles", SG, "Open-world survival (Enhanced is the same game)."),
-    ("lordsofthefallen", "steam:1501750", "Lords of the Fallen", SG, "Dark-fantasy action RPG (2023)."),
-    ("chernobylite", "steam:1016800", "Chernobylite", SG, "Sci-fi survival horror in the Chernobyl zone (Complete Edition)."),
-    ("sonsoftheforest", "steam:1326470", "Sons Of The Forest", SG, "Survival horror on a cannibal island."),
-    ("thelongdark", "steam:305620", "The Long Dark", SG, "Wilderness survival."),
-    ("schedule1", "steam:3164500", "Schedule I", SG, "Co-op business simulation."),
-    ("shiftatmidnight", "steam:3722330", "Shift At Midnight", SG, "Horror game."),
+    // Sold on Steam — opens Steam's own install dialog
+    ("wallpaperengine", "steam:431960", "Wallpaper Engine", CU, "Animated wallpapers (paid)."),
+    ("mydockfinder", "steam:1787090", "MyDockFinder", CU, "macOS-style dock and taskbar (paid)."),
+    ("dsx", "steam:1812620", "DSX", HW, "Use a PlayStation DualSense controller in PC games (paid)."),
     // Direct downloads (not in winget or the Store)
     ("explorerblurmica", "github:Maplespe/ExplorerBlurMica", "ExplorerBlurMica", CU, "Mica/blur for File Explorer. Downloads the official GitHub release (scanned first); run its register.cmd as administrator to turn it on."),
     ("uxthemepatcher", "page:https://mhoefs.eu/software_uxtheme.php?lang=en", "UltraUXThemePatcher", CU, "Lets Windows load third-party themes. It patches system files: make a restore point first, and expect Windows updates to undo it."),
     ("letsview", "page:https://letsview.com/", "LetsView", MM, "Mirror your phone's screen to the PC."),
-    ("aniimo", "steam:4126040", "Aniimo", SG, "Creature-collecting open-world adventure (free to play)."),
 ];
 
 /// winget package-id shape: `Publisher.Name[.More]` — dot-separated segments of
