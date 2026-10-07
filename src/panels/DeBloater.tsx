@@ -6,8 +6,9 @@
 //   • App Installer — live-filtered, scrollable, categorized winget catalog;
 //     installs run silently via the allowlisted debloat_install command.
 // All system actions live in the Rust `debloat` module; this panel only selects.
+import { AppIcon } from '../components/AppIcon';
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, RefreshCw, Search, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, PackageMinus, RefreshCw, Search, Trash2, TriangleAlert } from 'lucide-react';
 import { Seg } from '../components/Controls';
 import { invoke } from '../ipc';
 import { useSwr } from '../hooks/useSwr';
@@ -41,6 +42,7 @@ function ManagerRow({ app, onRemoved }: { app: RemovableApp; onRemoved: () => vo
     );
   return (
     <div className="sec-item">
+      <AppIcon id={app.appx} />
       <div className="sec-text">
         <div className="sec-name">{app.name}</div>
         <div className="sec-desc">{app.desc}</div>
@@ -83,6 +85,7 @@ function AppManager() {
 
       <div className="card">
         <div className="card-title">
+          <PackageMinus aria-hidden strokeWidth={1.75} />
           Removable apps
           {apps.length > 0 && <span className="opt-title-meta">{installedCount} of {apps.length} installed</span>}
           <div className="card-actions flex-gap8">
@@ -119,6 +122,7 @@ function InstallRow({ app }: { app: CatalogApp }) {
   };
   return (
     <div className="sec-item">
+      <AppIcon id={app.id} />
       <div className="sec-text"><div className="sec-name">{app.name}</div></div>
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`Install ${app.name}`}>
         {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : 'Install'}
@@ -156,6 +160,7 @@ function AppInstaller() {
   return (
     <div className="card">
       <div className="card-title">
+        <Download aria-hidden strokeWidth={1.75} />
         App installer
         {apps.length > 0 && <span className="opt-title-meta">{apps.length} packages</span>}
       </div>
@@ -217,7 +222,7 @@ export function DeBloater() {
         label="DeBloater section"
         value={tab}
         onChange={setTab}
-        options={[{ id: 'manager', label: 'App manager' }, { id: 'installer', label: 'App installer' }]}
+        options={[{ id: 'manager', label: 'App manager', icon: PackageMinus }, { id: 'installer', label: 'App installer', icon: Download }]}
       />
 
       {tab === 'manager' ? <AppManager /> : <AppInstaller />}

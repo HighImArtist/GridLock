@@ -13,8 +13,8 @@ import { TweakRows } from '../components/TweakRows';
 import { ProofRun } from '../components/ProofRun';
 import type { RegTweak } from '../ui/tweakrows';
 import { pendingTweak } from '../ui/focus';
-import { Seg } from '../components/Controls';
-import { Info, Zap, RotateCcw, Gauge, BatteryMedium } from 'lucide-react';
+import { Seg, type SegOption } from '../components/Controls';
+import { AppWindow, BatteryMedium, Box, CircuitBoard, Gamepad2, Gauge, Images, Info, Layers, Package, RotateCcw, Settings2, Zap } from 'lucide-react';
 import type { NvidiaInfo, NvcplResult, NvcplSetting } from '../types';
 
 type Tab = 'cpl' | 'perf' | 'quality' | 'selector' | 'driver';
@@ -36,12 +36,12 @@ const QUALITY: RegTweak[] = [
 export const CATALOG: RegTweak[] = [...PERF_GPU, ...PERF_WIN, ...QUALITY];
 
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'cpl', label: 'Control Panel' },
-  { id: 'perf', label: 'Performance' },
-  { id: 'quality', label: 'Image quality' },
-  { id: 'selector', label: 'GPU selector' },
-  { id: 'driver', label: 'Driver' },
+const TABS: SegOption<Tab>[] = [
+  { id: 'cpl', label: 'Control Panel', icon: Settings2 },
+  { id: 'perf', label: 'Performance', icon: Gauge },
+  { id: 'quality', label: 'Image quality', icon: Images },
+  { id: 'selector', label: 'GPU selector', icon: Layers },
+  { id: 'driver', label: 'Driver', icon: Package },
 ];
 
 // Which tab holds a given registry tweak (palette jump → open on that tab).
@@ -174,7 +174,7 @@ export function NvidiaOptimizer() {
       {tab === 'cpl' && (
         <>
         <div className="card mb8">
-          <div className="card-title">
+          <div className="card-title"><Zap aria-hidden strokeWidth={1.75} />
             One-click performance
             <button type="button" className="btn btn-quiet" onClick={() => void revertPerfLevers()}><RotateCcw aria-hidden strokeWidth={1.75} /> Revert</button>
           </div>
@@ -191,7 +191,7 @@ export function NvidiaOptimizer() {
           </div>
         </div>
         <div className="card mb8">
-          <div className="card-title">3D settings <span className="hw-title-sub">NVAPI · global profile</span></div>
+          <div className="card-title"><Box aria-hidden strokeWidth={1.75} />3D settings <span className="hw-title-sub">NVAPI · global profile</span></div>
           {!cpl && cplError ? <LoadFailed what="NVIDIA 3D settings" onRetry={refreshCpl} busy={cplLoading} />
             : !cpl ? <div className="empty">Loading NVAPI…</div>
             : !cpl.ok ? <div className="empty">{cpl.error ?? 'NVAPI unavailable — NVIDIA GPU + driver required.'}</div>
@@ -223,22 +223,23 @@ export function NvidiaOptimizer() {
 
       {tab === 'perf' && (
         <>
-          <div className="card mb8"><div className="card-title">GPU scheduling</div><TweakRows tweaks={PERF_GPU} auditTag="NVIDIA TWEAK" /></div>
-          <div className="card mb8"><div className="card-title">Windows gaming settings</div><TweakRows tweaks={PERF_WIN} auditTag="NVIDIA TWEAK" /></div>
+          <div className="card mb8"><div className="card-title"><CircuitBoard aria-hidden strokeWidth={1.75} />GPU scheduling</div><TweakRows tweaks={PERF_GPU} auditTag="NVIDIA TWEAK" /></div>
+          <div className="card mb8"><div className="card-title"><Gamepad2 aria-hidden strokeWidth={1.75} />Windows gaming settings</div><TweakRows tweaks={PERF_WIN} auditTag="NVIDIA TWEAK" /></div>
         </>
       )}
 
       {tab === 'quality' && (
-        <div className="card mb8"><div className="card-title">How games are drawn on screen</div><TweakRows tweaks={QUALITY} auditTag="NVIDIA TWEAK" /></div>
+        <div className="card mb8"><div className="card-title"><Images aria-hidden strokeWidth={1.75} />How games are drawn on screen</div><TweakRows tweaks={QUALITY} auditTag="NVIDIA TWEAK" /></div>
       )}
 
       {tab === 'selector' && (
         <>
           <div className="card mb8">
-            <div className="card-title">Detected GPUs</div>
+            <div className="card-title"><CircuitBoard aria-hidden strokeWidth={1.75} />Detected GPUs</div>
             {info?.gpus?.length
               ? info.gpus.map((g, i) => (
                 <div className="sec-item" key={i}>
+                  <span className="sec-icon"><CircuitBoard size={16} strokeWidth={1.75} aria-hidden /></span>
                   <div className="sec-text"><div className="sec-name">{g.name}</div></div>
                   <span className="num hw-mono-meta">{Number(g.vram) || 0} GB VRAM</span>
                 </div>
@@ -246,7 +247,7 @@ export function NvidiaOptimizer() {
               : <div className="empty">No GPU detected.</div>}
           </div>
           <div className="card mb8">
-            <div className="card-title">Per-app GPU preference</div>
+            <div className="card-title"><AppWindow aria-hidden strokeWidth={1.75} />Per-app GPU preference</div>
             <p className="hw-para hw-para-top">
               Pin an app to the high-performance or power-saving GPU — the same DirectX\UserGpuPreferences switch Windows' Graphics
               settings page writes.
@@ -266,8 +267,9 @@ export function NvidiaOptimizer() {
 
       {tab === 'driver' && (
         <div className="card mb8">
-          <div className="card-title">Driver status</div>
+          <div className="card-title"><Package aria-hidden strokeWidth={1.75} />Driver status</div>
           <div className="sec-item">
+            <span className="sec-icon"><Package size={16} strokeWidth={1.75} aria-hidden /></span>
             <div className="sec-text"><div className="sec-name">Installed NVIDIA driver</div><div className="sec-desc">{info?.driver ? `Driver version ${info.driver}` : 'No NVIDIA driver detected on this PC'}</div></div>
             <span className={`sec-badge ${info?.driver ? 'badge-ok' : 'badge-neutral'}`}>{info?.driver || 'n/a'}</span>
           </div>

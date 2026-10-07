@@ -2,7 +2,7 @@
 // risk tiers (Safe · Advanced · Caution). All writes go through the allowlisted
 // apply_registry and read live state via read_registry (see <TweakRows>).
 import { useState } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { ShieldCheck, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import { Seg } from '../components/Controls';
 import { pendingTweak } from '../ui/focus';
 import { TweakRows } from '../components/TweakRows';
@@ -70,12 +70,13 @@ export function RegistryEditor() {
         onChange={setTab}
         options={TABS.map((t) => ({
           id: t.id,
-          label: t.id === 'caution' ? <><TriangleAlert aria-hidden strokeWidth={1.75} /> {t.name}</> : t.name,
+          label: t.name,
+          icon: t.id === 'caution' ? TriangleAlert : t.id === 'advanced' ? SlidersHorizontal : ShieldCheck,
         }))}
       />
 
       <div className="card">
-        <div className="card-title">{current.name}<span className="meta">{current.data.length} settings</span></div>
+        <div className="card-title">{tab === 'caution' ? <TriangleAlert aria-hidden strokeWidth={1.75} /> : tab === 'advanced' ? <SlidersHorizontal aria-hidden strokeWidth={1.75} /> : <ShieldCheck aria-hidden strokeWidth={1.75} />}{current.name}<span className="meta">{current.data.length} settings</span></div>
         <div className="opt-card-sub">{current.sub}</div>
         <TweakRows key={tab} tweaks={current.data} auditTag="REGISTRY" />
       </div>

@@ -4,7 +4,7 @@
 // VirusTotal-backed URL scanner (blind proxy — key stays in Rust). Same backend
 // contract as v2; nothing here exposes a key or fabricates a verdict.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Ban, ExternalLink, Eye, FolderOpen, Globe, RefreshCw, ShieldCheck, Undo2 } from 'lucide-react';
+import { Ban, ExternalLink, Eye, FileLock2, FileSearch, FolderOpen, Globe, Link2, RefreshCw, ScanSearch, ScrollText, ShieldCheck, Undo2 } from 'lucide-react';
 import { Switch } from '../components/Controls';
 import { invoke, pickFile } from '../ipc';
 import { useSwr } from '../hooks/useSwr';
@@ -233,7 +233,7 @@ export function ExeInterceptor() {
 
       <div className="grid2 mb8">
         <div className="card">
-          <div className="card-title">
+          <div className="card-title"><ShieldCheck aria-hidden strokeWidth={1.75} />
             Real-time interceptor
             <div className="card-actions">
               <span className={`sec-badge ${running ? 'badge-ok' : 'badge-neutral'}`}>{running ? 'armed' : 'off'}</span>
@@ -249,7 +249,7 @@ export function ExeInterceptor() {
         </div>
 
         <div className="card">
-          <div className="card-title">
+          <div className="card-title"><FileSearch aria-hidden strokeWidth={1.75} />
             Manual file scan
             <button type="button" className="btn btn-ghost" onClick={() => void browseScan()}>
               <FolderOpen size={14} strokeWidth={1.75} aria-hidden /> Browse and scan…
@@ -265,7 +265,7 @@ export function ExeInterceptor() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><FileLock2 aria-hidden strokeWidth={1.75} />
           Policy Guard (WDAC)
           <div className="card-actions">
             {pgMsg && <span className="meta">{pgMsg}</span>}
@@ -294,7 +294,7 @@ export function ExeInterceptor() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><ScanSearch aria-hidden strokeWidth={1.75} />
           Virus scan and Malwarebytes
           <span className={`meta sec-badge ${!mbInstalled ? 'badge-neutral' : mbState?.service_running ? 'badge-ok' : 'badge-warn'}`}>
             {!mbInstalled ? 'malwarebytes not found' : `malwarebytes ${mbState?.service_running ? 'active' : 'installed, service stopped'}${mbState?.version ? ` · v${mbState.version}` : ''}`}
@@ -348,7 +348,7 @@ export function ExeInterceptor() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">
+        <div className="card-title"><Link2 aria-hidden strokeWidth={1.75} />
           URL scanner
           <span className="meta">VirusTotal · key set in Security Center</span>
         </div>
@@ -392,7 +392,7 @@ export function ExeInterceptor() {
       </div>
 
       <div className="card">
-        <div className="card-title">
+        <div className="card-title"><ScrollText aria-hidden strokeWidth={1.75} />
           Interceptor events
           {intEvents.length > 0 && <span className="meta">{intEvents.length}</span>}
         </div>

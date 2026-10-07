@@ -4,7 +4,7 @@
 // saves it. Reusable: drop <ProofRun lever="fps-boost" label="FPS Boost" /> into
 // any lever panel. Hides itself when PresentMon isn't bundled (no proof = no card).
 import { useEffect, useState } from 'react';
-import { Info, X } from 'lucide-react';
+import { Activity, Info, X } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -97,7 +97,7 @@ export function ProofRun({ lever, label }: { lever: string; label: string }) {
 
   return (
     <div className="card mb8">
-      <div className="card-title">
+      <div className="card-title"><Activity aria-hidden strokeWidth={1.75} />
         Before / after FPS proof
         <span className="meta">PresentMon</span>
       </div>

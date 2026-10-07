@@ -1,6 +1,7 @@
 // Small shared controls of the design system (see DESIGN.md): a real switch,
 // segmented tabs and a stat cell. Styling lives in styles/system.css.
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import type { LucideProps } from 'lucide-react';
 
 /** Accessible on/off switch (native checkbox with role=switch). */
 export function Switch({ checked, onChange, label, disabled, id }: {
@@ -26,7 +27,7 @@ export function Switch({ checked, onChange, label, disabled, id }: {
   );
 }
 
-export interface SegOption<T extends string> { id: T; label: ReactNode; title?: string }
+export interface SegOption<T extends string> { id: T; label: ReactNode; title?: string; icon?: ComponentType<LucideProps> }
 
 /** Segmented tabs. Arrow keys move between options (roving focus). */
 export function Seg<T extends string>({ options, value, onChange, label }: {
@@ -58,6 +59,7 @@ export function Seg<T extends string>({ options, value, onChange, label }: {
           tabIndex={o.id === value ? 0 : -1}
           onClick={() => onChange(o.id)}
         >
+          {o.icon && <o.icon aria-hidden strokeWidth={1.75} />}
           {o.label}
         </button>
       ))}

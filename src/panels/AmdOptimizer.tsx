@@ -12,7 +12,7 @@ import { useCapabilities } from '../capabilities';
 import { TweakRows } from '../components/TweakRows';
 import type { RegTweak } from '../ui/tweakrows';
 import { Switch } from '../components/Controls';
-import { Info, ShieldCheck } from 'lucide-react';
+import { CircuitBoard, Cpu, Info, ShieldCheck } from 'lucide-react';
 
 interface ParkingStatus {
   ok: boolean;
@@ -81,7 +81,7 @@ export function AmdOptimizer() {
 
       {showCpu && (
         <div className="card mb8">
-          <div className="card-title">Ryzen CPU — core parking</div>
+          <div className="card-title"><Cpu aria-hidden strokeWidth={1.75} />Ryzen CPU — core parking</div>
           <div className="sec-item">
             <div className="sec-text">
               <div className="sec-name">Keep all cores unparked</div>
@@ -104,7 +104,7 @@ export function AmdOptimizer() {
 
       {showGpu && (
         <div className="card mb8">
-          <div className="card-title">Radeon GPU</div>
+          <div className="card-title"><CircuitBoard aria-hidden strokeWidth={1.75} />Radeon GPU</div>
           {ulpsTweaks.length > 0 ? (
             <TweakRows tweaks={ulpsTweaks} auditTag="AMD" />
           ) : (

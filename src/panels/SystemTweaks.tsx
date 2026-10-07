@@ -3,8 +3,9 @@
 // the shared <TweakRows> (real allowlisted writes + live badges); service/task/
 // powercfg switches go through the fixed-allowlist tweak_action; apps install via
 // winget_install. Nothing touches TPM/Secure Boot/VBS/HVCI/kernel drivers.
+import { AppIcon } from '../components/AppIcon';
 import { useState } from 'react';
-import { Download, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Download, ShieldCheck, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -102,6 +103,7 @@ function AppRow({ a }: { a: { id: string; name: string; desc: string } }) {
   };
   return (
     <div className="sec-item">
+      <AppIcon id={a.id} />
       <div className="sec-text"><div className="sec-name">{a.name}</div><div className="sec-desc">{a.desc}</div></div>
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`Install ${a.name}`}>
         {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : 'Install'}
@@ -149,16 +151,16 @@ export function SystemTweaks() {
         value={tab}
         onChange={setTab}
         options={[
-          { id: 'safe', label: 'Safe' },
-          { id: 'advanced', label: 'Advanced' },
-          { id: 'caution', label: <><TriangleAlert aria-hidden strokeWidth={1.75} /> Caution</> },
-          { id: 'apps', label: 'App installer' },
+          { id: 'safe', label: 'Safe', icon: ShieldCheck },
+          { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
+          { id: 'caution', label: 'Caution', icon: TriangleAlert },
+          { id: 'apps', label: 'App installer', icon: Download },
         ]}
       />
 
       {tab !== 'apps' && (
         <div className="card">
-          <div className="card-title">{TIERS[tab].name}<span className="meta">{count(tab)}</span></div>
+          <div className="card-title">{tab === 'caution' ? <TriangleAlert aria-hidden strokeWidth={1.75} /> : tab === 'advanced' ? <SlidersHorizontal aria-hidden strokeWidth={1.75} /> : <ShieldCheck aria-hidden strokeWidth={1.75} />}{TIERS[tab].name}<span className="meta">{count(tab)}</span></div>
           <div className="opt-card-sub">{TIERS[tab].sub}</div>
           <TweakRows key={tab} tweaks={TIERS[tab].data} auditTag="TWEAK" />
           {ACTIONS.filter((a) => a.tab === tab).map((a) => <ActionRow key={a.on} a={a} />)}
@@ -166,7 +168,7 @@ export function SystemTweaks() {
       )}
       {tab === 'apps' && (
         <div className="card">
-          <div className="card-title">App installer<span className="meta">{APPS.length} apps</span></div>
+          <div className="card-title"><Download aria-hidden strokeWidth={1.75} />App installer<span className="meta">{APPS.length} apps</span></div>
           <div className="opt-card-sub">
             Installed with <code>winget</code>, the package manager built into Windows — straight from the official source, no bundled extras.
           </div>

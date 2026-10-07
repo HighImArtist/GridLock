@@ -1,7 +1,7 @@
 // System Monitor. Hardware spec line, a stat strip with live SVG sparklines
 // (CPU / RAM / GPU load / GPU temp / disk) and the collapsible Task-Manager
 // process table — metrics are pushed, nothing here polls them.
-import { ChevronDown, ChevronRight, ChevronUp, Pause, Play, RefreshCw, X } from 'lucide-react';
+import { AppWindow, ChevronDown, ChevronRight, ChevronUp, Pause, Play, RefreshCw, X } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../ipc';
 import { useMetrics } from '../hooks/useMetrics';
@@ -153,7 +153,7 @@ export function SystemMonitor() {
       </div>
 
       <div className="card sm-procs">
-        <div className="card-title">
+        <div className="card-title"><AppWindow aria-hidden strokeWidth={1.75} />
           Processes
           <div className="card-actions">
             <span className="meta">{visible.length}{filter ? ` of ${procs.length}` : ''}{paused ? ' · paused' : ''}</span>
