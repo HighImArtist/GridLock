@@ -11,6 +11,7 @@ mod display;
 mod eula;
 mod gpu;
 mod interceptor;
+mod latency;
 mod malwarebytes;
 mod metrics;
 mod msimode;
@@ -1316,6 +1317,11 @@ fn main() {
             debloat::debloat_auto,
             debloat::debloat_catalog,
             debloat::debloat_install,
+            latency::latency_run,
+            latency::latency_cancel,
+            latency::latency_running,
+            latency::latency_detect,
+            latency::latency_apply,
         ])
         .build(tauri::generate_context!())
         .expect("GridLock failed to start")

@@ -5,7 +5,7 @@ import type { ComponentType } from 'react';
 import {
   Activity, CircuitBoard, Cpu, FileCode2, FileSearch, Gamepad2, Gauge, History,
   LayoutGrid, Monitor, Network, PackageMinus, Palette, ShieldCheck, SlidersHorizontal,
-  Waypoints, Wrench, type LucideProps,
+  Waypoints, Wifi, Wrench, type LucideProps,
 } from 'lucide-react';
 import type { Capabilities } from '../types';
 
@@ -53,6 +53,7 @@ export const NAV: NavGroup[] = [
       { id: 'tweaks', title: 'System Tweaks', icon: SlidersHorizontal, keywords: 'privacy windows settings' },
       { id: 'restore', title: 'Restore Points', icon: History, keywords: 'undo revert backup watchdog' },
       { id: 'registry', title: 'Registry Editor', icon: FileCode2, keywords: 'registry keys' },
+      { id: 'latency', title: 'Network & Latency', icon: Wifi, keywords: 'ping bufferbloat lag sqm wifi ethernet speed test jitter' },
       { id: 'fps', title: 'Game FPS Boost', icon: Gamepad2, keywords: 'gaming performance game mode hags' },
       { id: 'debloat', title: 'DeBloater', icon: PackageMinus, keywords: 'remove apps uninstall winget' },
     ],

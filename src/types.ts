@@ -372,3 +372,97 @@ export interface Capabilities {
   boot_disk: { number: number; instance: string } | null;
   gpus: CapGpu[];
 }
+
+// Network & Latency (`latency_*`, latency.rs). Bufferbloat test against
+// Cloudflare's public speed-test endpoints + connection detection.
+export interface LatencyPhaseStats {
+  samples: number;
+  lost: number;
+  loss_pct: number;
+  p50: number | null;
+  p90: number | null;
+  p99: number | null;
+  min: number | null;
+  mean: number | null;
+  jitter: number | null;
+}
+export type LatencyPhaseName = 'idle' | 'download' | 'cooldown' | 'upload';
+export interface LatencyPhaseMark { name: LatencyPhaseName; start_ms: number; measure_ms: number; end_ms: number }
+export type LatencyBottleneck = 'none' | 'router' | 'lan' | 'both' | 'unknown';
+export interface LatencyResult {
+  ok: boolean;
+  error?: string;
+  busy?: boolean;
+  cancelled?: boolean;
+  finished_at: number;
+  duration_ms: number;
+  server: string;
+  server_ip: string;
+  colo: string | null;
+  gateway: string | null;
+  idle: LatencyPhaseStats;
+  download: LatencyPhaseStats;
+  upload: LatencyPhaseStats;
+  gw_idle: LatencyPhaseStats | null;
+  gw_download: LatencyPhaseStats | null;
+  gw_upload: LatencyPhaseStats | null;
+  down_mbps: number | null;
+  up_mbps: number | null;
+  down_added_ms: number | null;
+  up_added_ms: number | null;
+  down_added_p90_ms: number | null;
+  up_added_p90_ms: number | null;
+  gw_added_ms: number | null;
+  grade: string | null;
+  grade_capped_by_loss: boolean;
+  bottleneck: LatencyBottleneck;
+  bytes_down: number;
+  bytes_up: number;
+  /** [t_ms, rtt_ms | null (lost)] */
+  timeline: [number, number | null][];
+  phases: LatencyPhaseMark[];
+  warnings: string[];
+}
+export interface LatencyProgress {
+  phase: LatencyPhaseName | 'done';
+  elapsed_ms: number;
+  phase_ms: number;
+  phase_total_ms: number;
+  rtt_ms: number | null;
+  gw_ms: number | null;
+  mbps: number | null;
+}
+export interface WlanIface {
+  name: string;
+  description: string;
+  state: string;
+  connected: boolean;
+  radio_type: string | null;
+  band: string | null;
+  channel: number | null;
+  signal_pct: number | null;
+  rx_mbps: number | null;
+  tx_mbps: number | null;
+}
+export interface LatencyDetect {
+  ok: boolean;
+  elevated: boolean;
+  adapter: {
+    name: string; desc: string; media: string; physical: string; ndis: number;
+    link: string; driver: string; driver_date: string;
+  } | null;
+  gateway: string | null;
+  rx_bps: number | null;
+  tx_bps: number | null;
+  autotuning: string | null;
+  ecn: string | null;
+  do_active: number | null;
+  /** null = couldn't be read (usually needs admin). */
+  qos: { count: number; bps: number | null } | null;
+  wifi: WlanIface | null;
+  wifi_blocked_by_location: boolean;
+  wifi_power: { ac: number | null; dc: number | null };
+  do_caps: { background_kbps: number | null; foreground_kbps: number | null };
+  bulk_apps: string[];
+}
+export interface LatencyApplyResult { ok: boolean; msg?: string; error?: string; needs_admin?: boolean }
