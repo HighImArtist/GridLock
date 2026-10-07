@@ -12,9 +12,13 @@ import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { isElevated, tweakNeedsAdmin } from '../ui/elevation';
 import type { RegTweak, RegWrite, TweakState } from '../ui/tweakrows';
+import { takeFocus } from '../ui/focus';
+import { Switch } from './Controls';
+import { Undo2 } from 'lucide-react';
 
 export interface TweakRowsHandle {
-  applyAll: (dir: 'on' | 'off') => Promise<void>;
+  /** Apply every row in order; resolves with how many writes stuck vs failed. */
+  applyAll: (dir: 'on' | 'off') => Promise<{ ok: number; failed: number }>;
 }
 
 async function readState(s: RegTweak): Promise<TweakState> {
@@ -116,9 +120,31 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
 
     useImperativeHandle(ref, () => ({
       applyAll: async (dir) => {
-        for (const s of tweaks) await applyOne(s, dir);
+        let ok = 0; let failed = 0;
+        for (const s of tweaks) { if (await applyOne(s, dir)) ok++; else failed++; }
+        return { ok, failed };
       },
     }), [tweaks]);
+
+    // Ctrl+K jump: if the palette asked for one of these tweaks, scroll it into
+    // view, flash the row and focus its switch.
+    useEffect(() => {
+      const id = takeFocus(tweaks.map((t) => t.id));
+      if (!id) return;
+      requestAnimationFrame(() => {
+        const row = document.getElementById(`tweak-${id}`);
+        row?.scrollIntoView({ block: 'center' });
+        row?.classList.add('flash');
+        row?.querySelector<HTMLInputElement>('input[role="switch"]')?.focus();
+      });
+    }, [tweaks]);
+
+    const [busy, setBusy] = useState<string | null>(null);
+    const toggle = async (s: RegTweak, on: boolean) => {
+      setBusy(s.id);
+      await apply(s, on ? 'on' : 'off');
+      setBusy(null);
+    };
 
     return (
       <>
@@ -129,34 +155,37 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
             ...(s.also_on ?? []).map((w) => w.key),
             ...(s.also_off ?? []).map((w) => w.key),
           ]);
+          const stateText = st === 'on' ? 'on' : st === 'off' ? 'off' : st === 'default' ? 'not set' : '…';
           return (
-            <div className="sec-item" key={s.id}>
+            <div className="sec-item" key={s.id} id={`tweak-${s.id}`}>
               <div className="sec-text">
                 <div className="sec-name">
                   {s.name}
-                  <span
-                    className={`sec-badge ${st === 'on' ? 'badge-ok' : st === 'off' ? 'badge-danger' : 'badge-neutral'}`}
-                    style={{ fontSize: 9, marginLeft: 6 }}
-                  >
-                    {st === 'on' ? 'ON' : st === 'off' ? 'OFF' : st === 'default' ? 'NOT SET' : '…'}
-                  </span>
                   {needsAdmin && (
-                    <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}
-                      title="System-wide setting — restart as administrator to change it">
-                      🔒 ADMIN
+                    <span className="sec-badge badge-warn" title="System-wide setting — restart as administrator to change it">needs admin</span>
+                  )}
+                  {(s.reboot || s.relog) && (
+                    <span className="sec-badge badge-neutral" title={s.reboot ? 'Takes effect after a restart' : 'Takes effect after signing out and back in'}>
+                      {s.reboot ? 'restart' : 'sign out'}
                     </span>
                   )}
                 </div>
                 <div className="sec-desc">{s.desc}</div>
               </div>
-              <div className="btn-row" style={{ margin: 0 }}>
-                {/* Enabled = green, Disabled = red. Active state filled; the other stays a quiet outline. */}
-                <button className={`btn ${st === 'on' ? 'btn-success' : 'btn-ghost'}`} style={{ fontSize: 11 }} onClick={() => void apply(s, 'on')}>Enable</button>
-                <button className={`btn ${st === 'off' ? 'btn-danger' : 'btn-ghost'}`} style={{ fontSize: 11 }} onClick={() => void apply(s, 'off')}>Disable</button>
-                {undoable.has(s.id) && (
-                  <button className="btn btn-ghost" style={{ fontSize: 11 }} title="Restore this tweak's original value" onClick={() => void restoreOne(s)}>↩ Undo</button>
-                )}
-              </div>
+              {undoable.has(s.id) && (
+                <button type="button" className="btn btn-quiet" title="Restore this setting's original value" onClick={() => void restoreOne(s)}>
+                  <Undo2 aria-hidden /> Undo
+                </button>
+              )}
+              <span className={`sec-badge ${st === 'on' ? 'badge-ok' : 'badge-neutral'}`} style={{ minWidth: 58, justifyContent: 'flex-end' }} aria-hidden>
+                {busy === s.id ? 'saving' : stateText}
+              </span>
+              <Switch
+                label={`${s.name}: ${stateText}`}
+                checked={st === 'on'}
+                disabled={busy === s.id || st === undefined}
+                onChange={(next) => void toggle(s, next)}
+              />
             </div>
           );
         })}

@@ -2,11 +2,14 @@
 // React owns the titlebar, sidebar, and the active-panel viewport. Navigation is
 // plain state (no history/URL needed in a desktop webview). Panels are lazy so
 // each stays its own code-split chunk, exactly like the v2 dynamic import()s.
-import { Suspense, lazy, useState, type ComponentType } from 'react';
+import { Suspense, lazy, useEffect, useState, type ComponentType } from 'react';
 import { Titlebar } from './shell/Titlebar';
 import { Sidebar } from './shell/Sidebar';
 import { Overlays } from './shell/Overlays';
 import { AdminBanner } from './shell/AdminBanner';
+import { PanelBoundary } from './shell/PanelBoundary';
+import { CommandPalette } from './shell/CommandPalette';
+import { titleOf } from './shell/nav';
 
 type PanelProps = { onNavigate: (id: string) => void };
 
@@ -32,19 +35,11 @@ const PANELS: Record<string, () => Promise<{ default: ComponentType<PanelProps> 
   theme: () => import('./panels/ThemeBuilder').then((m) => ({ default: m.ThemeBuilder })),
 };
 
-const TITLES: Record<string, string> = {
-  dashboard: 'Dashboard', sysmon: 'System Monitor', security: 'Security Center',
-  exe: 'EXE Interceptor', vpn: 'VPN Manager', overclock: 'Overclock Suite',
-  nvidia: 'NVIDIA Optimizer', amd: 'AMD Optimizer', display: 'Display & Monitors',
-  tweaks: 'System Tweaks', registry: 'Registry Editor', fps: 'Game FPS Boost',
-  troubleshoot: 'Troubleshooter', debloat: 'DeBloater', theme: 'Theme Builder',
-  restore: 'Restore Points', msimode: 'MSI Mode & IRQ Affinity',
-};
 
 function Placeholder({ id }: { id: string }) {
   return (
     <div className="page-header">
-      <div className="page-title">{TITLES[id] ?? id}</div>
+      <div className="page-title">{titleOf(id)}</div>
       <div className="page-sub">This panel isn't available in this build.</div>
     </div>
   );
@@ -61,26 +56,43 @@ function panelFor(id: string): ComponentType<PanelProps> {
 
 export function App() {
   const [active, setActive] = useState('dashboard');
+  // Bumped by "Try again" so the panel remounts with a freshly-built lazy loader.
+  const [attempt, setAttempt] = useState(0);
   const Panel = panelFor(active);
+  const retry = () => {
+    cache.delete(active);
+    setAttempt((n) => n + 1);
+  };
+
+  // Ctrl+K (or Ctrl+P) opens the command palette from anywhere.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.key === 'p' || e.key === 'P')) {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <>
-      <div className="starfield" aria-hidden="true">
-        <div className="star-layer s1" />
-        <div className="star-layer s2" />
-        <div className="star-layer s3" />
-      </div>
-      <Titlebar />
+      <Titlebar active={active} onOpenPalette={() => setPaletteOpen(true)} />
       <Sidebar active={active} onNavigate={setActive} />
-      <div className="main" id="main-viewport">
+      <main className="main" id="main-viewport">
         <AdminBanner />
-        {/* key={active} remounts on navigation so the panel fades in smoothly. */}
-        <div className="panel active panel-enter" key={active}>
-          <Suspense fallback={<div className="page-header"><div className="page-sub">Loading…</div></div>}>
-            <Panel onNavigate={setActive} />
-          </Suspense>
+        {/* Keyed by panel (+ retry count) so navigation remounts the panel. */}
+        <div className="panel active" key={`${active}:${attempt}`}>
+          <PanelBoundary title={titleOf(active)} onRetry={retry}>
+            <Suspense fallback={<div className="page-header"><div className="page-sub">Loading…</div></div>}>
+              <Panel onNavigate={setActive} />
+            </Suspense>
+          </PanelBoundary>
         </div>
-      </div>
+      </main>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={setActive} />
       <Overlays />
     </>
   );

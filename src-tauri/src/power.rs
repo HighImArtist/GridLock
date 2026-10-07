@@ -14,10 +14,12 @@ use serde_json::Value;
 // The powrprof primitives (scheme switch + AC/DC value indices) now live in the
 // tauri-free `powercore` core, shared with the native (egui) bin. Re-export them
 // so existing call sites keep their paths — `power::set_active_scheme`,
-// `power::read_index`, `power::write_index` (restore.rs revert arms, precision.rs
+// `power::read_index`, `power::write_index_in` (restore.rs revert arms, precision.rs
 // cpu_tune). `apply_oc_profile` below layers restore-manifest capture on top of
 // the core's pure `apply_profile` switch.
-pub use crate::powercore::{get_active_scheme, read_index, set_active_scheme, write_index};
+pub use crate::powercore::{
+    get_active_scheme, read_index, read_index_in, set_active_scheme, write_index_in,
+};
 
 // ── Timeout settings kept awake under the Performance profile ─────────
 const SUB_VIDEO: &str = "7516b95f-f776-4464-8c53-06167f40cc99";
@@ -43,7 +45,11 @@ pub fn cpu_name() -> String {
 
 // ── apply_oc_profile (native, reversible) ─────────────────────────────
 #[tauri::command]
-pub fn apply_oc_profile(profile: String) -> Value {
+pub async fn apply_oc_profile(profile: String) -> Value {
+    crate::util::blocking(move || apply_oc_profile_sync(profile)).await
+}
+
+fn apply_oc_profile_sync(profile: String) -> Value {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = profile;
@@ -80,12 +86,20 @@ pub fn apply_oc_profile(profile: String) -> Value {
                         (SUB_DISK, DISKIDLE, 0),         // never
                         (SUB_SLEEP, STANDBYIDLE, 0),     // never
                     ] {
-                        let ac = read_index(sub, setting, true).unwrap_or(0);
-                        let dc = read_index(sub, setting, false).unwrap_or(0);
+                        // An unreadable original is never recorded as 0 — that
+                        // "restore" would set the timeout to "never". Skip it.
+                        let Some(scheme) = get_active_scheme() else { continue };
+                        let (Some(ac), Some(dc)) = (
+                            read_index_in(&scheme, sub, setting, true),
+                            read_index_in(&scheme, sub, setting, false),
+                        ) else {
+                            continue;
+                        };
                         let _ = crate::restore::capture(
                             ID,
                             LABEL,
                             crate::restore::RestoreTarget::PowerValueIndex {
+                                scheme_guid: Some(scheme.clone()),
                                 sub_guid: sub.into(),
                                 setting_guid: setting.into(),
                                 original_ac: ac,
@@ -93,7 +107,7 @@ pub fn apply_oc_profile(profile: String) -> Value {
                             },
                             false,
                         );
-                        let _ = write_index(sub, setting, true, secs);
+                        let _ = write_index_in(&scheme, sub, setting, true, secs);
                     }
                 }
                 serde_json::json!({ "ok": true, "msg": format!("{name} power profile applied") })
@@ -112,7 +126,7 @@ const SUB_PROCESSOR: &str = "54533251-82be-4824-96c1-47b60b740d00";
 const CPMINCORES: &str = "0cc5b647-c1df-4637-891a-dec35c318583";
 
 /// Read-only core-parking status for the AMD panel (AC index of the active scheme).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn core_parking_status() -> Value {
     #[cfg(not(target_os = "windows"))]
     {
@@ -130,7 +144,7 @@ pub fn core_parking_status() -> Value {
 /// Disable core parking (min unparked = 100%) or hand it back to Windows (0%).
 /// Reversible (S5): the true original AC+DC indices are captured to the restore
 /// manifest first (first-write-wins), so Restore Points can revert exactly.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_core_parking(disable: bool) -> Value {
     #[cfg(not(target_os = "windows"))]
     {
@@ -139,12 +153,21 @@ pub fn set_core_parking(disable: bool) -> Value {
     }
     #[cfg(target_os = "windows")]
     {
-        let ac = read_index(SUB_PROCESSOR, CPMINCORES, true).unwrap_or(0);
-        let dc = read_index(SUB_PROCESSOR, CPMINCORES, false).unwrap_or(0);
+        let Some(scheme) = get_active_scheme() else {
+            return serde_json::json!({ "ok": false, "error": "No active power scheme" });
+        };
+        // Refuse rather than record a guessed original we couldn't read.
+        let (Some(ac), Some(dc)) = (
+            read_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, true),
+            read_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, false),
+        ) else {
+            return serde_json::json!({ "ok": false, "error": "Couldn't read the current core-parking setting to back it up — nothing changed." });
+        };
         let _ = crate::restore::capture(
             "amd_core_parking",
             "CPU core parking floor",
             crate::restore::RestoreTarget::PowerValueIndex {
+                scheme_guid: Some(scheme.clone()),
                 sub_guid: SUB_PROCESSOR.into(),
                 setting_guid: CPMINCORES.into(),
                 original_ac: ac,
@@ -153,10 +176,10 @@ pub fn set_core_parking(disable: bool) -> Value {
             false,
         );
         let v: u32 = if disable { 100 } else { 0 };
-        if let Err(e) = write_index(SUB_PROCESSOR, CPMINCORES, true, v) {
+        if let Err(e) = write_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, true, v) {
             return serde_json::json!({ "ok": false, "error": e });
         }
-        let _ = write_index(SUB_PROCESSOR, CPMINCORES, false, v); // DC best-effort (desktops have no battery rail)
+        let _ = write_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, false, v); // DC best-effort (desktops have no battery rail)
         serde_json::json!({ "ok": true, "min_unparked_pct": v })
     }
 }
@@ -234,7 +257,7 @@ fn gpu_throttle() -> Value {
 }
 
 /// CPU + GPU throttle snapshot. Read-only; nothing here changes hardware state.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn power_throttle_status() -> Value {
     serde_json::json!({ "ok": true, "cpu": cpu_throttle(), "gpu": gpu_throttle() })
 }

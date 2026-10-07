@@ -27,20 +27,24 @@ function setCached(cmd: string, args: Record<string, unknown> | undefined, value
 
 /// Invoke with cache: `onData` fires immediately with the cached result (if
 /// any), then again with the live result. `fromCache` lets callers show a
-/// subtle "refreshing…" state if they care.
+/// subtle "refreshing…" state if they care. `onError` fires when the live
+/// read fails (IPC error / not running in Tauri) — the cached frame, if any,
+/// stays on screen, but callers can now say the refresh failed instead of
+/// spinning forever. Resolves true when live data arrived.
 export async function swr<T>(
   cmd: string,
   args: Record<string, unknown> | undefined,
   onData: (value: T, fromCache: boolean) => void,
-): Promise<void> {
+  onError?: (hadCache: boolean) => void,
+): Promise<boolean> {
   const cached = getCached<T>(cmd, args);
   if (cached !== null) onData(cached, true);
   const fresh = await invoke<T>(cmd, args);
   if (fresh !== null && fresh !== undefined) {
     setCached(cmd, args, fresh);
     onData(fresh, false);
-  } else if (cached === null) {
-    // Surface the failure instead of leaving a permanent spinner.
-    onData(fresh as T, false);
+    return true;
   }
+  onError?.(cached !== null);
+  return false;
 }

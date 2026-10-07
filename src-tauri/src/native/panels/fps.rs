@@ -1,8 +1,9 @@
 //! Reference panel: Game FPS Boost — mirrors src/panels/FpsBoost.tsx (incl. the
 //! fps-gamedvr-policy + fps-powerthrottle tweaks). This is the shape every other
 //! native panel copies: catalog data → section cards → ON/OFF rows → one-click
-//! apply/revert → status via `app.toast`. Backend calls go through the dry-run
-//! `backend` bridge until wired to the real tauri-free core.
+//! apply/revert → status via `app.toast`. Backend calls are REAL (registry +
+//! power plan via the `backend` bridge, which restores captured originals).
+//! Ids match the React panels so both UIs name the same tweak the same way.
 use crate::{backend, theme, GridLockApp};
 use eframe::egui;
 use std::collections::HashMap;
@@ -21,40 +22,71 @@ pub struct RegTweak {
 const MMPROF: &str = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile";
 
 const PIPELINE: &[RegTweak] = &[
-    RegTweak { id: "fps-gamemode", name: "Windows Game Mode", desc: "Prioritizes the foreground game; parks background activity. Microsoft's own switch — anti-cheat safe.", key: "HKCU:\\Software\\Microsoft\\GameBar", vname: "AutoGameModeEnabled", on: "1", off: "0", kind: "dword" },
-    RegTweak { id: "fps-gamedvr", name: "Disable Game DVR / background capture", desc: "Stops the Xbox capture pipeline recording in the background — frees GPU encode + RAM.", key: "HKCU:\\System\\GameConfigStore", vname: "GameDVR_Enabled", on: "0", off: "1", kind: "dword" },
-    RegTweak { id: "fps-fse", name: "Disable Fullscreen Optimizations", desc: "Forces classic exclusive fullscreen — lower latency in some titles; loses fast alt-tab.", key: "HKCU:\\System\\GameConfigStore", vname: "GameDVR_FSEBehaviorMode", on: "2", off: "0", kind: "dword" },
-    RegTweak { id: "fps-hags", name: "Hardware-Accelerated GPU Scheduling", desc: "GPU manages its own scheduling queue — lower latency on RTX-class cards. Requires reboot.", key: "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", vname: "HwSchMode", on: "2", off: "1", kind: "dword" },
+    RegTweak { id: "gamemode", name: "Windows Game Mode", desc: "Prioritizes the foreground game; parks background activity. Microsoft's own switch — anti-cheat safe.", key: "HKCU:\\Software\\Microsoft\\GameBar", vname: "AutoGameModeEnabled", on: "1", off: "0", kind: "dword" },
+    RegTweak { id: "gamedvr", name: "Disable Game DVR / background capture", desc: "Stops the Xbox capture pipeline recording in the background — frees GPU encode + RAM.", key: "HKCU:\\System\\GameConfigStore", vname: "GameDVR_Enabled", on: "0", off: "1", kind: "dword" },
+    RegTweak { id: "fse", name: "Disable Fullscreen Optimizations", desc: "Forces classic exclusive fullscreen — lower latency in some titles; loses fast alt-tab.", key: "HKCU:\\System\\GameConfigStore", vname: "GameDVR_FSEBehaviorMode", on: "2", off: "0", kind: "dword" },
+    RegTweak { id: "hags", name: "Hardware-Accelerated GPU Scheduling", desc: "GPU manages its own scheduling queue — lower latency on RTX-class cards. Requires reboot.", key: "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", vname: "HwSchMode", on: "2", off: "1", kind: "dword" },
     RegTweak { id: "fps-gamedvr-policy", name: "Force-disable Game DVR (machine policy)", desc: "System-wide policy that keeps Game DVR off even when a Windows update flips the per-user switch.", key: "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR", vname: "AllowGameDVR", on: "0", off: "1", kind: "dword" },
 ];
 const SCHEDULER: &[RegTweak] = &[
     RegTweak { id: "fps-sysresp", name: "System responsiveness: favor games", desc: "Lowers the CPU share reserved for background multimedia from 20% to 10%.", key: MMPROF, vname: "SystemResponsiveness", on: "10", off: "20", kind: "dword" },
     RegTweak { id: "fps-netthrottle", name: "Disable network throttling", desc: "Removes the ~10-packets/ms cap Windows applies during multimedia — fewer latency spikes online.", key: MMPROF, vname: "NetworkThrottlingIndex", on: "4294967295", off: "10", kind: "dword" },
     RegTweak { id: "fps-prisep", name: "Foreground app CPU boost", desc: "Win32PrioritySeparation 0x26 — longer, weighted timeslices for the focused game.", key: "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl", vname: "Win32PrioritySeparation", on: "38", off: "2", kind: "dword" },
-    RegTweak { id: "fps-powerthrottle", name: "Disable power throttling (foreground)", desc: "Turns off EcoQoS throttling so the game's threads keep full clocks — better 1% lows, esp. on laptops.", key: "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling", vname: "PowerThrottlingOff", on: "1", off: "0", kind: "dword" },
+    RegTweak { id: "tw-powerthrottle", name: "Disable power throttling (foreground)", desc: "Turns off EcoQoS throttling so the game's threads keep full clocks — better 1% lows, esp. on laptops.", key: "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling", vname: "PowerThrottlingOff", on: "1", off: "0", kind: "dword" },
 ];
 const INPUT: &[RegTweak] = &[
     RegTweak { id: "fps-mouseaccel", name: "Disable mouse acceleration", desc: "Raw 1:1 mouse input — the first thing every FPS player turns off.", key: "HKCU:\\Control Panel\\Mouse", vname: "MouseSpeed", on: "0", off: "1", kind: "string" },
-    RegTweak { id: "fps-visualfx", name: "Visual effects: best performance", desc: "Explorer animations/shadows to the performance preset. Sign out/in to fully apply.", key: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects", vname: "VisualFXSetting", on: "2", off: "0", kind: "dword" },
-    RegTweak { id: "fps-transparency", name: "Disable window transparency", desc: "Removes acrylic/blur compositing cost — a little GPU headroom back.", key: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", vname: "EnableTransparency", on: "0", off: "1", kind: "dword" },
+    RegTweak { id: "visualfx", name: "Visual effects: best performance", desc: "Explorer animations/shadows to the performance preset. Sign out/in to fully apply.", key: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects", vname: "VisualFXSetting", on: "2", off: "0", kind: "dword" },
+    RegTweak { id: "transparency", name: "Disable window transparency", desc: "Removes acrylic/blur compositing cost — a little GPU headroom back.", key: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", vname: "EnableTransparency", on: "0", off: "1", kind: "dword" },
 ];
 
 #[derive(Default)]
-pub struct FpsState { pub on: HashMap<&'static str, bool> }
+pub struct FpsState {
+    pub on: HashMap<&'static str, bool>,
+    loaded: bool,
+}
+
+fn all_tweaks() -> impl Iterator<Item = &'static RegTweak> {
+    PIPELINE.iter().chain(SCHEDULER.iter()).chain(INPUT.iter())
+}
+
+// Show the machine's real state, not an assumed all-OFF: a row is ON only when
+// the registry currently holds the tweak's ON value.
+fn load_state(app: &mut GridLockApp) {
+    for tw in all_tweaks() {
+        let on = backend::read_reg(tw.key, tw.vname).as_deref() == Some(tw.on);
+        app.fps.on.insert(tw.id, on);
+    }
+    app.fps.loaded = true;
+}
+
+fn set_one(tw: &RegTweak, on: bool) -> backend::Outcome {
+    if on {
+        backend::apply_reg(tw.key, tw.vname, tw.on, tw.kind)
+    } else {
+        backend::revert_reg(tw.key, tw.vname, tw.off, tw.kind)
+    }
+}
 
 fn toggle(app: &mut GridLockApp, tw: &RegTweak, on: bool) {
-    app.fps.on.insert(tw.id, on);
-    let r = backend::apply_reg(tw.key, tw.vname, if on { tw.on } else { tw.off }, tw.kind);
+    let r = set_one(tw, on);
+    if r.ok {
+        app.fps.on.insert(tw.id, on);
+    }
     app.toast(if r.ok { "✓" } else { "✕" }, r.msg);
 }
 
 fn boost_all(app: &mut GridLockApp, on: bool) {
     let (mut ok, mut fail) = (0u32, 0u32);
-    for tw in PIPELINE.iter().chain(SCHEDULER.iter()).chain(INPUT.iter()) {
-        app.fps.on.insert(tw.id, on);
-        if backend::apply_reg(tw.key, tw.vname, if on { tw.on } else { tw.off }, tw.kind).ok { ok += 1; } else { fail += 1; }
+    for tw in all_tweaks() {
+        if set_one(tw, on).ok {
+            app.fps.on.insert(tw.id, on);
+            ok += 1;
+        } else {
+            fail += 1;
+        }
     }
-    let p = backend::set_power(on);
+    let p = if on { backend::boost_power() } else { backend::revert_power() };
     let verb = if on { "Boost" } else { "Revert" };
     let blocked = if fail > 0 { format!(", {fail} need admin/blocked") } else { String::new() };
     app.toast(if fail == 0 { "🚀" } else { "⚠" }, format!("{verb}: {ok} applied{blocked}; {}", p.msg));
@@ -85,6 +117,9 @@ fn group(ui: &mut egui::Ui, app: &mut GridLockApp, title: &str, tweaks: &'static
 }
 
 pub fn render(app: &mut GridLockApp, ui: &mut egui::Ui) {
+    if !app.fps.loaded {
+        load_state(app);
+    }
     ui.add_space(8.0);
     card(ui, |ui| {
         ui.label(egui::RichText::new("🛡  Anti-cheat safe").color(theme::OK).strong());

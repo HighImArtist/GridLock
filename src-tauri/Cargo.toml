@@ -6,14 +6,17 @@ authors = ["Con-Ctrl-OS"]
 license = "MIT"
 repository = "https://github.com/Con-ctrl-OS/GridLock"
 edition = "2021"
-rust-version = "1.70"
+rust-version = "1.96"
 
 [lints.rust]
 dead_code = "warn"
 unused = "warn"
 
 [features]
-default = ["custom-protocol"]
+# NOT a default feature. Tauri v2's CLI enables `tauri/custom-protocol` itself on
+# `tauri build` (embedded assets) and leaves it off on `tauri dev` (so devUrl /
+# Vite HMR is used). Enabling it unconditionally made `tauri dev` load the stale
+# bundled dist instead. Kept only as an explicit opt-in for plain `cargo build`.
 custom-protocol = ["tauri/custom-protocol"]
 # Builds the gridlock-svc boot-watchdog service binary. Kept out of the default
 # (and out of `tauri build`) so the app build stays lean; built explicitly via
@@ -41,8 +44,7 @@ required-features = ["native"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [
-  "custom-protocol", "tray-icon"] }
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = "0.32"
@@ -58,7 +60,7 @@ windows = { version = "0.62", features = [
   "Win32_NetworkManagement_WindowsFilteringPlatform",
   "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
   "Win32_NetworkManagement_WindowsFirewall",
-  "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Credentials",
+  "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials",
   "Win32_System_Rpc",
   "Win32_System_LibraryLoader", "Win32_System_Threading",
   "Win32_System_Com", "Win32_System_Wmi", "Win32_System_Variant",

@@ -20,6 +20,7 @@ mod power;
 mod powercore;
 mod precision;
 mod presentmon;
+mod regcore;
 mod restore;
 mod scanner;
 mod troubleshoot;
@@ -33,41 +34,16 @@ use tauri::{
     tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState},
     Manager, WindowEvent,
 };
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use util::{nvidia_smi, nvidia_smi_exe, ps};
 
 // ── Elevation ────────────────────────────────────────────────
 // True when the current process token is elevated (running as admin). HKCU
-// tweaks never need this; HKLM tweaks / WFP / WDAC do.
-#[cfg(target_os = "windows")]
+// tweaks never need this; HKLM tweaks / WFP / WDAC do. One implementation,
+// shared with the registry gate in `regcore`.
 fn process_is_elevated() -> bool {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{
-        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
-    };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    unsafe {
-        let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-            return false;
-        }
-        let mut elevation = TOKEN_ELEVATION::default();
-        let mut ret_len = 0u32;
-        let ok = GetTokenInformation(
-            token,
-            TokenElevation,
-            Some(&mut elevation as *mut _ as *mut core::ffi::c_void),
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut ret_len,
-        )
-        .is_ok();
-        let _ = CloseHandle(token);
-        ok && elevation.TokenIsElevated != 0
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn process_is_elevated() -> bool {
-    true
+    regcore::is_elevated()
 }
 
 #[tauri::command]
@@ -81,7 +57,11 @@ fn elevation_status() -> serde_json::Value {
 // this PID to exit, then starts GridLock — so the elevated copy comes up as the
 // sole instance. One UAC prompt; if the user declines, nothing changes.
 #[tauri::command]
-fn relaunch_as_admin() -> serde_json::Value {
+async fn relaunch_as_admin() -> serde_json::Value {
+    crate::util::blocking(move || relaunch_as_admin_sync()).await
+}
+
+fn relaunch_as_admin_sync() -> serde_json::Value {
     if process_is_elevated() {
         return serde_json::json!({ "ok": true, "already": true });
     }
@@ -89,10 +69,17 @@ fn relaunch_as_admin() -> serde_json::Value {
         Ok(p) => p.display().to_string(),
         Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
     };
-    let safe_exe = exe.replace('\'', "''");
     let pid = std::process::id();
+    // Two quoting levels: the exe path is a literal inside the inner -Command
+    // script, which is itself a literal in the outer -ArgumentList. ps_quote
+    // escapes every PowerShell quote variant at each level.
+    let inner = format!(
+        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath {}",
+        util::ps_quote(&exe)
+    );
     let cmd = format!(
-        "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command','Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath ''{safe_exe}'''"
+        "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command',{}",
+        util::ps_quote(&inner)
     );
     let (_, err, ok) = ps(&cmd);
     if ok {
@@ -153,15 +140,6 @@ fn watchdog_status() -> serde_json::Value {
     watchdog::status_json()
 }
 
-/// The app launched successfully this boot — commit any pending reboot-revert
-/// change. Boot-id guarded inside `confirm_healthy`, so calling it on every
-/// startup never disarms the guard before the risky reboot has happened.
-#[tauri::command]
-fn watchdog_confirm() -> serde_json::Value {
-    let committed = matches!(watchdog::confirm_healthy(), watchdog::Confirm::Committed);
-    serde_json::json!({ "ok": true, "committed": committed })
-}
-
 /// User explicitly accepts the pending change — cancel the auto-rollback guard
 /// without reverting (the restore-manifest entry still allows a manual undo).
 #[tauri::command]
@@ -170,7 +148,7 @@ fn watchdog_disarm() -> serde_json::Value {
     serde_json::json!({ "ok": true })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn apply_registry(
     key: String,
     name: String,
@@ -179,32 +157,17 @@ fn apply_registry(
     id: Option<String>,
     label: Option<String>,
 ) -> serde_json::Value {
-    let allowed = [
-        "HKCU:\\",
-        "HKLM:\\SYSTEM\\CurrentControlSet",
-        "HKLM:\\SOFTWARE\\Policies",
-        "HKLM:\\SOFTWARE\\Microsoft\\Windows",
-    ];
-    if !allowed.iter().any(|p| key.starts_with(p)) {
-        return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
-    }
-    // HARD-CONSTRAINT DENY-LIST (S3) — checked regardless of the allowlist above
-    // (the broad HKLM prefixes would otherwise reach these). Shared verbatim with
-    // the LocalSystem watchdog's marker replay (`watchdog::apply_regop`) so both
-    // privileged write paths enforce one normalized boundary: no VBS/HVCI, Secure
+    // Allowlist + HARD-CONSTRAINT DENY-LIST (S3) + elevation, via `regcore` —
+    // the same gate the native app uses. The deny-list is shared verbatim with the
+    // LocalSystem watchdog's marker replay (`watchdog::apply_regop`), so every
+    // privileged write path enforces one normalized boundary: no VBS/HVCI, Secure
     // Boot, Code Integrity, LSA/Credential Guard, Defender, UAC, anti-cheat service,
-    // or execution-hijack (IFEO/Winlogon/service-binary) key — at any spelling.
-    if watchdog::is_protected_reg_write(&key, &name) {
-        return serde_json::json!({ "ok": false,
-            "error": "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, LSA/Credential Guard, Defender, UAC, an anti-cheat/security service, or an execution-hijack vector — GridLock never modifies these." });
-    }
-    // HKCU is per-user and always writable; HKLM is system-wide and needs admin.
-    // When we're not elevated, fail fast with an actionable message instead of a
-    // slow PowerShell spawn that just returns "Access to the registry key is
-    // denied". The UI turns `needs_admin` into the Restart-as-Administrator flow.
-    if key.starts_with("HKLM") && !process_is_elevated() {
-        return serde_json::json!({ "ok": false, "needs_admin": true,
-            "error": "This is a system-wide setting — restart GridLock as administrator to change it." });
+    // or execution-hijack key — at any spelling. When not elevated, an HKLM write
+    // fails fast with `needs_admin`, which the UI turns into the
+    // Restart-as-Administrator flow.
+    if let Err(denied) = regcore::check(&key, &name) {
+        return serde_json::json!({ "ok": false, "error": denied.message(),
+            "needs_admin": denied == regcore::Denied::NeedsAdmin });
     }
     // Capture the ORIGINAL value BEFORE we change it, so this tweak is
     // individually reversible (and part of a full rollback). First-write-wins,
@@ -212,7 +175,15 @@ fn apply_registry(
     // exist is recorded as None ⇒ its restore deletes the value. Only when the
     // caller supplies a tweak `id` — free-form registry-editor writes opt out.
     if let Some(tweak_id) = id.as_deref() {
-        let original = restore::reg_read_raw(&key, &name);
+        // An unreadable original must not be recorded as "absent" (restore would
+        // then delete a value that existed) — refuse instead.
+        let original = match restore::reg_read_original(&key, &name) {
+            Ok(v) => v,
+            Err(e) => {
+                return serde_json::json!({ "ok": false,
+                    "error": format!("Couldn't back up the current value, so nothing was changed: {e}") })
+            }
+        };
         let entry_label = label.clone().unwrap_or_else(|| name.clone());
         if let Err(e) = restore::capture(
             tweak_id,
@@ -229,75 +200,14 @@ fn apply_registry(
             eprintln!("[restore] capture failed for {tweak_id}: {e}");
         }
     }
-    // Native write — no PowerShell spawn, no string interpolation into a shell.
-    // The path is allowlisted (above) and split exactly like read_registry; the
-    // value is type-checked into typed bytes before it ever reaches the Win32
-    // registry API, so a frontend value can never alter which key/op runs.
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-        HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
-        REG_VALUE_TYPE,
-    };
-
-    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
-        (HKEY_CURRENT_USER, s)
-    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
-        (HKEY_LOCAL_MACHINE, s)
-    } else {
-        return serde_json::json!({ "ok": false, "error": "Unsupported registry root" });
-    };
-
-    // Type-check the value first (mirrors the frontend contract): a "string"
-    // tweak becomes REG_SZ (UTF-16 + NUL); anything else is a DWORD and must be
-    // an integer in 32-bit range (negatives accepted as two's-complement).
-    let (ty, bytes): (REG_VALUE_TYPE, Vec<u8>) = if kind == "string" {
-        let units: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-        (REG_SZ, units.iter().flat_map(|u| u.to_le_bytes()).collect())
-    } else {
-        let n = match value.trim().parse::<i64>() {
-            Ok(n) if (i32::MIN as i64..=u32::MAX as i64).contains(&n) => n,
-            _ => {
-                return serde_json::json!({ "ok": false,
-                    "error": "DWord value must be a 32-bit integer" })
-            }
-        };
-        let d = if n < 0 { n as i32 as u32 } else { n as u32 };
-        (REG_DWORD, d.to_le_bytes().to_vec())
-    };
-
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let sub_w = wide(sub);
-    let name_w = wide(&name);
-
-    unsafe {
-        let mut hkey = HKEY::default();
-        // Create-or-open in one call (New-Item's job, atomically). NON_VOLATILE so
-        // the value survives reboot exactly as the Set-ItemProperty path did.
-        let status = RegCreateKeyExW(
-            root,
-            PCWSTR(sub_w.as_ptr()),
-            None,
-            PCWSTR::null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            None,
-            &mut hkey,
-            None,
-        );
-        if status != ERROR_SUCCESS {
-            return serde_json::json!({ "ok": false,
-                "error": format!("Could not open registry key (error {})", status.0) });
-        }
-        let set = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), None, ty, Some(&bytes));
-        let _ = RegCloseKey(hkey);
-        if set != ERROR_SUCCESS {
-            return serde_json::json!({ "ok": false,
-                "error": format!("Registry write failed (error {})", set.0) });
-        }
+    // Native typed write — no PowerShell spawn, no string interpolation into a
+    // shell. The value is type-checked into REG_SZ/REG_DWORD bytes before it ever
+    // reaches the Win32 registry API, so a frontend value can never alter which
+    // key/op runs.
+    match regcore::write_value(&key, &name, &value, &kind) {
+        Ok(()) => serde_json::json!({ "ok": true, "error": "" }),
+        Err(e) => serde_json::json!({ "ok": false, "error": e }),
     }
-    serde_json::json!({ "ok": true, "error": "" })
 }
 
 // Read-only sibling of `apply_registry` (same allowlist) so the UI can show
@@ -305,66 +215,14 @@ fn apply_registry(
 // RegGetValueW — the old PowerShell version cost a ~300ms process spawn PER
 // SETTING ROW, which is why the tweak tabs loaded slowly. DWORDs come back as
 // decimal strings to keep the existing frontend contract.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_registry(key: String, name: String) -> serde_json::Value {
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{
-        RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_QWORD, REG_VALUE_TYPE,
-        RRF_RT_ANY,
-    };
-
-    let allowed = [
-        "HKCU:\\",
-        "HKLM:\\SYSTEM\\CurrentControlSet",
-        "HKLM:\\SOFTWARE\\Policies",
-        "HKLM:\\SOFTWARE\\Microsoft\\Windows",
-    ];
-    if !allowed.iter().any(|p| key.starts_with(p)) {
-        return serde_json::json!({ "ok": false, "error": "Registry path not in allowlist" });
-    }
-    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
-        (HKEY_CURRENT_USER, s)
-    } else if let Some(s) = key.strip_prefix("HKLM:\\") {
-        (HKEY_LOCAL_MACHINE, s)
-    } else {
-        return serde_json::json!({ "ok": false, "error": "Unsupported registry root" });
-    };
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let sub_w = wide(sub);
-    let name_w = wide(&name);
-    let mut ty = REG_VALUE_TYPE(0);
-    let mut buf = [0u8; 2048];
-    let mut size = buf.len() as u32;
-    let status = unsafe {
-        RegGetValueW(
-            root,
-            PCWSTR(sub_w.as_ptr()),
-            PCWSTR(name_w.as_ptr()),
-            RRF_RT_ANY,
-            Some(&mut ty),
-            Some(buf.as_mut_ptr() as *mut _),
-            Some(&mut size),
-        )
-    };
-    if status != ERROR_SUCCESS {
+    match regcore::read_value(&key, &name) {
+        Ok(Some(value)) => serde_json::json!({ "ok": true, "exists": true, "value": value }),
         // Missing key/value is a normal "tweak not set" answer, not an error.
-        return serde_json::json!({ "ok": true, "exists": false, "value": "" });
+        Ok(None) => serde_json::json!({ "ok": true, "exists": false, "value": "" }),
+        Err(e) => serde_json::json!({ "ok": false, "exists": false, "value": "", "error": e }),
     }
-    let value = match ty {
-        REG_DWORD => u32::from_le_bytes(buf[..4].try_into().unwrap()).to_string(),
-        REG_QWORD => u64::from_le_bytes(buf[..8].try_into().unwrap()).to_string(),
-        _ => {
-            // REG_SZ / REG_EXPAND_SZ: UTF-16, size includes the NUL terminator.
-            let units: Vec<u16> = buf[..size as usize]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&u| u != 0)
-                .collect();
-            String::from_utf16_lossy(&units)
-        }
-    };
-    serde_json::json!({ "ok": true, "exists": true, "value": value })
 }
 
 #[tauri::command]
@@ -606,9 +464,15 @@ async fn defender_scan(full: bool) -> serde_json::Value {
         // -ErrorAction Stop makes Start-MpScan failures terminating so they
         // surface as a non-zero exit (e.g. "a scan is already in progress")
         // instead of silently exiting 0 and looking like a clean result.
+        // Only detections made during THIS scan count as its result — the
+        // detection history persists, so without the time filter every clean
+        // scan after an old detection reported "N threats". A small margin
+        // covers clock granularity at the start.
         let cmd = format!(
-            "Start-MpScan -ScanType {} -ErrorAction Stop; \
+            "$start = (Get-Date).AddSeconds(-5); \
+             Start-MpScan -ScanType {} -ErrorAction Stop; \
              $t = Get-MpThreatDetection -ErrorAction SilentlyContinue | \
+                  Where-Object {{ $_.InitialDetectionTime -ge $start }} | \
                   Sort-Object InitialDetectionTime -Descending; \
              ($t | Select-Object -First 10 -ExpandProperty ThreatID | \
                   ForEach-Object {{ (Get-MpThreat -ThreatID $_).ThreatName }}) -join '|'",
@@ -643,39 +507,91 @@ async fn defender_scan(full: bool) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn vpn_connect(server: String) -> serde_json::Value {
-    let safe = server
+async fn vpn_connect(server: String) -> serde_json::Value {
+    crate::util::blocking(move || vpn_connect_sync(server)).await
+}
+
+// One rule for every VPN command: WireGuard tunnel names are [A-Za-z0-9_=+.-],
+// at most 32 chars, and become the service + adapter name. GridLock keeps the
+// stricter ASCII alnum/-/_ subset so a name is also a safe file name. None when
+// nothing usable is left (the caller says so instead of inventing a name).
+fn vpn_tunnel_name(raw: &str) -> Option<String> {
+    let safe: String = raw
+        .trim()
         .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect::<String>();
-    let conf = format!("C:\\ProgramData\\GridLock\\vpn\\{}.conf", safe);
-    if !std::path::Path::new(&conf).exists() {
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(32)
+        .collect();
+    (!safe.is_empty()).then_some(safe)
+}
+
+fn vpn_dir() -> std::path::PathBuf {
+    watchdog::program_data().join("GridLock").join("vpn")
+}
+
+const WIREGUARD_EXE: &str = "C:\\Program Files\\WireGuard\\wireguard.exe";
+
+fn vpn_connect_sync(server: String) -> serde_json::Value {
+    let Some(name) = vpn_tunnel_name(&server) else {
+        return serde_json::json!({ "ok": false, "error": "Invalid server name" });
+    };
+    let conf = vpn_dir().join(format!("{name}.conf"));
+    if !conf.exists() {
         return serde_json::json!({ "ok": false, "error": "No config imported for this server" });
     }
-    let cmd = format!(
-        "& 'C:\\Program Files\\WireGuard\\wireguard.exe' /installtunnelservice '{}'",
-        conf
-    );
-    let (_, stderr, ok) = ps(&cmd);
-    if ok {
-        // The new tunnel interface needs its WFP permit if the switch is armed.
-        wfp::rearm_if_armed();
-    }
-    serde_json::json!({ "ok": ok, "error": stderr, "ip": "tunnel-active" })
+    // Argument vector, no shell: the path never passes through a parser.
+    let out = std::process::Command::new(WIREGUARD_EXE)
+        .arg("/installtunnelservice")
+        .arg(&conf)
+        .creation_flags(util::NO_WINDOW)
+        .output();
+    let (ok, stderr) = match out {
+        Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stderr).trim().to_string()),
+        Err(e) => (false, format!("WireGuard for Windows not found ({e})")),
+    };
+    // The new tunnel interface needs its WFP permit if the switch is armed. A
+    // failed re-arm leaves the previous filters in force — say so.
+    let killswitch_error = if ok { wfp::rearm_if_armed() } else { None };
+    serde_json::json!({ "ok": ok, "error": stderr, "tunnel": name,
+        "killswitch_error": killswitch_error })
 }
 
 #[tauri::command]
-fn vpn_disconnect() -> serde_json::Value {
-    let (_, _, _) = ps(
-        "Get-Service -Name 'WireGuardTunnel*' | Stop-Service -Force -ErrorAction SilentlyContinue",
-    );
-    serde_json::json!({ "ok": true })
+async fn vpn_disconnect() -> serde_json::Value {
+    crate::util::blocking(move || vpn_disconnect_sync()).await
+}
+
+// Uninstall every WireGuard tunnel service (not just stop it — a stopped
+// service with automatic start comes back on the next boot) and report what
+// actually happened.
+fn vpn_disconnect_sync() -> serde_json::Value {
+    let (out, _, _) = ps("Get-Service -Name 'WireGuardTunnel$*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }");
+    let mut errors = Vec::new();
+    let mut stopped = 0;
+    for svc in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some(name) = svc.strip_prefix("WireGuardTunnel$").and_then(vpn_tunnel_name) else { continue };
+        match std::process::Command::new(WIREGUARD_EXE)
+            .arg("/uninstalltunnelservice")
+            .arg(&name)
+            .creation_flags(util::NO_WINDOW)
+            .status()
+        {
+            Ok(st) if st.success() => stopped += 1,
+            Ok(st) => errors.push(format!("{name}: exit {}", st.code().unwrap_or(-1))),
+            Err(e) => errors.push(format!("{name}: {e}")),
+        }
+    }
+    serde_json::json!({ "ok": errors.is_empty(), "stopped": stopped, "error": errors.join("; ") })
 }
 
 // Phase 5: real WFP filters (dynamic BFE session) replace the old
 // New-NetFirewallRule block-all rule. Same command name — frontend unchanged.
 #[tauri::command]
-fn vpn_killswitch(app: tauri::AppHandle, enable: bool) -> serde_json::Value {
+async fn vpn_killswitch(app: tauri::AppHandle, enable: bool) -> serde_json::Value {
+    crate::util::blocking(move || vpn_killswitch_sync(app, enable)).await
+}
+
+fn vpn_killswitch_sync(app: tauri::AppHandle, enable: bool) -> serde_json::Value {
     let result = if enable { wfp::enable() } else { wfp::disable() };
     if result["ok"].as_bool() == Some(true) {
         if enable {
@@ -698,7 +614,11 @@ fn vpn_killswitch(app: tauri::AppHandle, enable: bool) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn import_wg_config(raw: String, name: String) -> serde_json::Value {
+async fn import_wg_config(raw: String, name: String) -> serde_json::Value {
+    crate::util::blocking(move || import_wg_config_sync(raw, name)).await
+}
+
+fn import_wg_config_sync(raw: String, name: String) -> serde_json::Value {
     let clean: String = raw
         .chars()
         .filter(|c| (*c >= ' ' && *c <= '~') || *c == '\n' || *c == '\r')
@@ -713,26 +633,18 @@ fn import_wg_config(raw: String, name: String) -> serde_json::Value {
     if let Err(e) = validate_wg_config(&clean) {
         return serde_json::json!({ "ok": false, "error": e });
     }
-    let safe = name
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect::<String>();
-    let dir = "C:\\ProgramData\\GridLock\\vpn";
-    let _ = std::fs::create_dir_all(dir);
+    let Some(safe) = vpn_tunnel_name(&name) else {
+        return serde_json::json!({ "ok": false,
+            "error": "Give the server a name using letters, digits, - or _ (max 32)." });
+    };
+    let dir = vpn_dir();
+    let _ = std::fs::create_dir_all(&dir);
     // Lock the directory down BEFORE writing the key file, so the new .conf
     // inherits the restricted ACL and no other standard user can read it.
-    harden_vpn_dir_acls();
-    let path = format!(
-        "{}\\{}.conf",
-        dir,
-        if safe.is_empty() {
-            "imported".to_string()
-        } else {
-            safe
-        }
-    );
+    harden_vpn_dir_acls(&dir);
+    let path = dir.join(format!("{safe}.conf"));
     match std::fs::write(&path, clean) {
-        Ok(_) => serde_json::json!({ "ok": true, "path": path }),
+        Ok(_) => serde_json::json!({ "ok": true, "path": path, "name": safe }),
         Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
     }
 }
@@ -820,42 +732,75 @@ fn validate_wg_config(text: &str) -> Result<(), String> {
 // read another user's private keys. Strips inheritance and re-grants an explicit
 // minimal DACL (well-known SIDs avoid localized group-name issues); /T also
 // re-hardens any configs imported before this fix. Runs once per process.
-fn harden_vpn_dir_acls() {
+fn harden_vpn_dir_acls(dir: &std::path::Path) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
     if DONE.swap(true, Ordering::SeqCst) {
         return;
     }
-    let cmd = "& \"$env:SystemRoot\\System32\\icacls.exe\" \"C:\\ProgramData\\GridLock\\vpn\" \
-        /inheritance:r /T /C \
-        /grant:r \"*S-1-5-18:(OI)(CI)F\" \"*S-1-5-32-544:(OI)(CI)F\" \
-        \"$($env:USERDOMAIN)\\$($env:USERNAME):(OI)(CI)F\" | Out-Null";
-    let _ = ps(cmd);
+    // Grant the token's own user SID — not %USERDOMAIN%\%USERNAME%, which any
+    // process can set to name a different account.
+    let mut grants = vec!["*S-1-5-18:(OI)(CI)F".to_string(), "*S-1-5-32-544:(OI)(CI)F".to_string()];
+    if let Some(sid) = util::current_user_sid() {
+        grants.push(format!("*{sid}:(OI)(CI)F"));
+    }
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let _ = std::process::Command::new(format!("{root}\\System32\\icacls.exe"))
+        .arg(dir)
+        .args(["/inheritance:r", "/T", "/C", "/Q", "/grant:r"])
+        .args(&grants)
+        .creation_flags(util::NO_WINDOW)
+        .status();
 }
 
-// ICMP latency to a server endpoint (host or host:port). Host is sanitized to
-// DNS/IP characters so nothing can break out of the quoted PowerShell argument.
+// ICMP latency to a server endpoint (host or host:port). Native IcmpSendEcho —
+// no PowerShell (which also stops working under Policy Guard's Constrained
+// Language Mode). IPv4 targets; the host is resolved off the UI thread.
 #[tauri::command]
 async fn vpn_ping(host: String) -> serde_json::Value {
-    tauri::async_runtime::spawn_blocking(move || {
-        let cleaned: String = host
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
-            .collect();
-        let target = cleaned.split(':').next().unwrap_or("").to_string();
-        if target.is_empty() {
-            return serde_json::json!({ "ok": false, "ms": -1 });
-        }
-        let cmd = format!(
-            "$p=New-Object System.Net.NetworkInformation.Ping; \
-             try {{ $r=$p.Send('{target}',1200); if($r.Status -eq 'Success'){{[int]$r.RoundtripTime}}else{{-1}} }} catch {{ -1 }}"
-        );
-        let (out, _, _) = ps(&cmd);
-        let ms = out.lines().last().unwrap_or("-1").trim().parse::<i64>().unwrap_or(-1);
+    crate::util::blocking(move || {
+        let ms = ping_ms(&host).map_or(-1, i64::from);
         serde_json::json!({ "ok": ms >= 0, "ms": ms })
     })
     .await
-    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "ms": -1, "error": e.to_string() }))
+}
+
+fn ping_ms(host: &str) -> Option<u32> {
+    use std::net::{IpAddr, ToSocketAddrs};
+    use windows::Win32::NetworkManagement::IpHelper::{
+        IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY,
+    };
+    let cleaned: String = host
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        .collect();
+    let target = cleaned.split(':').next().filter(|t| !t.is_empty())?;
+    let v4 = (target, 0u16).to_socket_addrs().ok()?.find_map(|a| match a.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    })?;
+    unsafe {
+        let h = IcmpCreateFile().ok()?;
+        let payload = [0u8; 32];
+        // Reply buffer: one ICMP_ECHO_REPLY + payload + 8 bytes for an ICMP error.
+        let mut reply = vec![0u8; std::mem::size_of::<ICMP_ECHO_REPLY>() + payload.len() + 8];
+        let n = IcmpSendEcho(
+            h,
+            u32::from_ne_bytes(v4.octets()),
+            payload.as_ptr() as *const _,
+            payload.len() as u16,
+            None,
+            reply.as_mut_ptr() as *mut _,
+            reply.len() as u32,
+            1200,
+        );
+        let _ = IcmpCloseHandle(h);
+        if n == 0 {
+            return None;
+        }
+        let r = std::ptr::read_unaligned(reply.as_ptr() as *const ICMP_ECHO_REPLY);
+        (r.Status == 0).then_some(r.RoundTripTime)
+    }
 }
 
 // Received/sent bytes for the active WireGuard tunnel interface (named after the
@@ -863,10 +808,9 @@ async fn vpn_ping(host: String) -> serde_json::Value {
 #[tauri::command]
 async fn vpn_traffic(name: String) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
-        let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        if safe.is_empty() {
+        let Some(safe) = vpn_tunnel_name(&name) else {
             return serde_json::json!({ "ok": false });
-        }
+        };
         // Native counters via GetIfEntry2 — no PowerShell. In this app the
         // WireGuard tunnel's adapter alias equals the (alphanumeric) config name.
         match iface_octets(&safe) {
@@ -911,7 +855,6 @@ fn iface_octets(_alias: &str) -> Option<(u64, u64)> {
     None
 }
 
-#[tauri::command]
 fn get_oc_limits() -> serde_json::Value {
     // Detect GPU and derive safe overclocking limits from the actual model.
     let (gpu_name, gpu_vram) = util::detect_gpu();
@@ -991,7 +934,11 @@ fn get_oc_limits() -> serde_json::Value {
 }
 
 #[tauri::command]
-fn apply_oc_limits(core_offset: i32, mem_offset: i32, power_limit: u32) -> serde_json::Value {
+async fn apply_oc_limits(core_offset: i32, mem_offset: i32, power_limit: u32) -> serde_json::Value {
+    crate::util::blocking(move || apply_oc_limits_sync(core_offset, mem_offset, power_limit)).await
+}
+
+fn apply_oc_limits_sync(core_offset: i32, mem_offset: i32, power_limit: u32) -> serde_json::Value {
     // Re-derive the safe envelope for THIS machine and hard-clamp every request
     // to it. The frontend caps the sliders, but we never trust the client — the
     // backend is the last line of defence against a value that could damage the
@@ -1008,9 +955,10 @@ fn apply_oc_limits(core_offset: i32, mem_offset: i32, power_limit: u32) -> serde
     let pwr_floor = if pwr_hw_min > 0 { pwr_hw_min } else { 50 };
 
     // Clamp: core/mem offsets stay within [−(cap/2), +cap]; power within HW range.
+    let (core_cap, mem_cap) = (core_cap.max(0), mem_cap.max(0));
     let core = core_offset.clamp(-(core_cap / 2), core_cap);
     let mem = mem_offset.clamp(-(mem_cap / 2), mem_cap);
-    let pwr = power_limit.clamp(pwr_floor, pwr_hw_max);
+    let pwr = precision::clamp_power(power_limit, pwr_floor, pwr_hw_max);
 
     let nvsmi = nvidia_smi_exe();
     let mut applied: Vec<String> = Vec::new();
@@ -1066,7 +1014,7 @@ fn apply_oc_limits(core_offset: i32, mem_offset: i32, power_limit: u32) -> serde
 // Live GPU telemetry for the OC Suite dashboard — temp, fan %, live core/mem
 // clocks, power draw and utilisation in one nvidia-smi round-trip. Read-only;
 // nothing here changes hardware state.
-#[tauri::command]
+#[tauri::command(async)]
 fn gpu_telemetry() -> serde_json::Value {
     let q = nvidia_smi(
         "--query-gpu=temperature.gpu,fan.speed,clocks.current.graphics,\
@@ -1088,7 +1036,11 @@ fn gpu_telemetry() -> serde_json::Value {
 // Performance profile can never request a damaging value. Power in watts;
 // core/mem are clock OFFSETS in MHz (never absolute). No voltage — by design.
 #[tauri::command]
-fn oc_profiles() -> serde_json::Value {
+async fn oc_profiles() -> serde_json::Value {
+    crate::util::blocking(move || oc_profiles_sync()).await
+}
+
+fn oc_profiles_sync() -> serde_json::Value {
     let limits = get_oc_limits();
     if !limits["is_nvidia"].as_bool().unwrap_or(false) {
         return serde_json::json!({
@@ -1159,6 +1111,19 @@ fn harden_dll_search() {}
 fn main() {
     // First thing: harden the DLL search path before any runtime LoadLibrary runs.
     harden_dll_search();
+    // WebView2 honours WEBVIEW2_* environment variables — extra browser args
+    // (e.g. --remote-debugging-port), an alternate browser executable folder, a
+    // user-data folder. Any same-user process can set them (HKCU\Environment), and
+    // once GridLock relaunches elevated that would hand its privileged IPC to
+    // whoever drives the webview. Drop them all before any webview is created.
+    let webview_vars: Vec<std::ffi::OsString> = std::env::vars_os()
+        .map(|(k, _)| k)
+        .filter(|k| k.to_string_lossy().to_ascii_uppercase().starts_with("WEBVIEW2_"))
+        .collect();
+    for k in webview_vars {
+        // SAFETY: single-threaded at this point — no other thread reads the env yet.
+        unsafe { std::env::remove_var(k) };
+    }
     // SECURITY (S6): lock C:\ProgramData\GridLock to SYSTEM+Admins before any state
     // file lands there. The LocalSystem watchdog replays a marker from this dir as
     // registry writes at boot, so it must never be standard-user-writable.
@@ -1246,11 +1211,6 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            metrics::get_cpu_usage,
-            metrics::get_ram_usage,
-            metrics::get_disk_usage,
-            metrics::get_gpu_temp,
-            metrics::get_gpu_usage,
             metrics::get_uptime,
             metrics::set_metrics_active,
             metrics::get_hardware_info,
@@ -1265,13 +1225,10 @@ fn main() {
             eula::eula_accept,
             eula::eula_decline,
             watchdog_status,
-            watchdog_confirm,
             watchdog_disarm,
             capability::host_capabilities,
             presentmon::pm_available,
             presentmon::pm_capture,
-            presentmon::pm_compare,
-            presentmon::pm_list_runs,
             presentmon::pm_report_finalize,
             presentmon::pm_list_reports,
             presentmon::pm_report_delete,
@@ -1301,6 +1258,8 @@ fn main() {
             nvapi::fan_restore_auto,
             display::display_list,
             display::display_set_mode,
+            display::display_confirm_mode,
+            display::display_revert_mode,
             display::display_set_primary,
             display::display_topology,
             display::display_set_hdr,
@@ -1317,7 +1276,6 @@ fn main() {
             troubleshoot::ts_driver_scan,
             troubleshoot::ts_launch_pack,
             troubleshoot::ts_anticheat_check,
-            anticheat::anticheat_detect,
             scanner::scan_file,
             scanner::defender_scan_file,
             scanner::scan_url,
@@ -1330,7 +1288,6 @@ fn main() {
             malwarebytes::mb_status,
             malwarebytes::mb_detections,
             malwarebytes::mb_launch_scan,
-            get_oc_limits,
             apply_oc_limits,
             gpu_telemetry,
             oc_profiles,
@@ -1348,6 +1305,11 @@ fn main() {
             debloat::debloat_catalog,
             debloat::debloat_install,
         ])
-        .run(tauri::generate_context!())
-        .expect("GridLock failed to start");
+        .build(tauri::generate_context!())
+        .expect("GridLock failed to start")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                nvapi::release_fans_on_exit();
+            }
+        });
 }

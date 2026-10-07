@@ -287,7 +287,7 @@ fn collect_gpus() -> Vec<GpuDev> {
 // ── Command ──────────────────────────────────────────────────
 /// One snapshot the frontend reads to hide inapplicable levers (NVIDIA-only
 /// tabs, NVMe tuning, hybrid-graphics notes) and to surface the boot disk.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn host_capabilities() -> Value {
     let gpus = collect_gpus();
     let gpu_count = gpus.len();

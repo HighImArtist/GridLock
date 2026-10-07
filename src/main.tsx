@@ -30,17 +30,12 @@ async function seedSecurityEvents(): Promise<void> {
 
 async function boot() {
   // Apply the saved accent theme before first paint so there's no colour flash.
-  initTheme();
+  // Best-effort: a theme failure must not stop the app rendering.
+  try { initTheme(); } catch (err) { console.error('[boot] initTheme failed:', err); }
 
-  // Single metrics subscription (titlebar + every panel subscribe on top via hooks).
-  await startMetrics();
-
-  // Backend security pushes (EXE/MSI interceptor verdicts) → shared audit bus.
-  void listen<SecurityEventPayload>('security_event', (e) => {
-    const { action, detail, level } = e.payload;
-    addAudit(action, detail, level);
-  });
-
+  // Render FIRST. The backend subscriptions below are async and can fail; the
+  // UI must never hang on a blank window waiting for them (metrics consumers
+  // already render "—" until the first frame arrives).
   // ponytail: EULA gate (S12) DISABLED by Con's order 2026-07-11 — render <App/>
   // directly. eula.rs + shell/EulaGate.tsx stay intact; to re-enable, wrap <App/>
   // in <EulaGate> again (import { EulaGate } from './shell/EulaGate').
@@ -50,7 +45,16 @@ async function boot() {
     </StrictMode>,
   );
 
-  addAudit('GRIDLOCK START', 'v3.1 Beta — React frontend online', 'ok');
+  // Single metrics subscription (titlebar + every panel subscribe on top via hooks).
+  try { await startMetrics(); } catch (err) { console.error('[boot] startMetrics failed:', err); }
+
+  // Backend security pushes (EXE/MSI interceptor verdicts) → shared audit bus.
+  void listen<SecurityEventPayload>('security_event', (e) => {
+    const { action, detail, level } = e.payload;
+    addAudit(action, detail, level);
+  });
+
+  addAudit('GRIDLOCK START', `v${__APP_VERSION__} Beta — React frontend online`, 'ok');
   void seedSecurityEvents();
 }
 

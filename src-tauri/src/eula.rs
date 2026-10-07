@@ -45,8 +45,10 @@ struct Acceptance {
 // LOCALAPPDATA: status honors either location, accept writes the first one that
 // works (machine-wide when elevated, per-user otherwise). Fail-closed either way.
 fn marker_paths() -> Vec<PathBuf> {
+    // Test builds only — in release an env-chosen path would let any caller skip
+    // the gate and make the elevated app create directories wherever it points.
     if let Ok(p) = std::env::var("GRIDLOCK_EULA_PATH") {
-        if !p.is_empty() {
+        if cfg!(test) && !p.is_empty() {
             let pb = PathBuf::from(p);
             if let Some(parent) = pb.parent() {
                 let _ = std::fs::create_dir_all(parent);

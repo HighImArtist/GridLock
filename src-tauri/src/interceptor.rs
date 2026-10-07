@@ -20,7 +20,7 @@ static INTERCEPTOR: Lazy<Mutex<Option<notify::RecommendedWatcher>>> =
 
 // ReadDirectoryChangesW fires Create + several Modify/Rename events for a
 // single download — analyze each path at most once per window.
-static INTERCEPT_SEEN: Lazy<Mutex<std::collections::HashMap<std::path::PathBuf, std::time::Instant>>> =
+static INTERCEPT_SEEN: Lazy<Mutex<std::collections::HashMap<(std::path::PathBuf, u64), std::time::Instant>>> =
     Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
 
 const INTERCEPT_DEBOUNCE_SECS: u64 = 20;
@@ -298,6 +298,10 @@ fn intercept_analyze(app: tauri::AppHandle, path: std::path::PathBuf) {
     if matches!(sig, SigVerdict::Untrusted(_)) {
         level = "danger";
     }
+    // Hash and signature were taken from the locked bytes; release the lock
+    // before the network lookup (up to 15 s) so the browser's final
+    // rename/replace of the download isn't refused while we wait on VirusTotal.
+    drop(file);
 
     let mut notes: Vec<String> = Vec::new();
     if entropy > 5.50 && is_pe {
@@ -327,10 +331,9 @@ fn intercept_analyze(app: tauri::AppHandle, path: std::path::PathBuf) {
         detail.push_str(&format!(" · sha256 {}…", short_hash));
     }
     emit_security_event(&app, &format!("{} INTERCEPTED", kind), &detail, level);
-    // `file` drops here — the deny-write lock holds until the verdict is logged.
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     use notify::Watcher;
     let mut guard = INTERCEPTOR.lock().unwrap();
@@ -364,14 +367,24 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
             if !is_bin || !p.is_file() {
                 continue;
             }
+            // Browsers (Firefox) drop a 0-byte placeholder at the final path and
+            // later rename the finished .part onto it. Analysing the placeholder
+            // is meaningless — and debouncing on it used to skip the real file.
+            let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            if size == 0 {
+                continue;
+            }
             {
+                // Debounce on (path, size): duplicate events for the same file
+                // collapse, but a different file landing on the same path doesn't.
                 let mut seen = INTERCEPT_SEEN.lock().unwrap();
                 let now = std::time::Instant::now();
                 seen.retain(|_, t| now.duration_since(*t).as_secs() < INTERCEPT_DEBOUNCE_SECS);
-                if seen.contains_key(&p) {
+                let key = (p.clone(), size);
+                if seen.contains_key(&key) {
                     continue;
                 }
-                seen.insert(p.clone(), now);
+                seen.insert(key, now);
             }
             // Hand off to the bounded worker pool: lock retries + VT calls must
             // never stall the watcher callback (it runs on notify's event thread).
@@ -401,7 +414,7 @@ pub fn start_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     serde_json::json!({ "ok": true, "running": true, "watching": watched })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_interceptor(app: tauri::AppHandle) -> serde_json::Value {
     let had = INTERCEPTOR.lock().unwrap().take().is_some();
     if had {

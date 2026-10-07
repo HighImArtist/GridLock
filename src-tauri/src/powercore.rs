@@ -66,29 +66,42 @@ pub fn set_active_scheme(guid: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// GridLock's own copy of the hidden Ultimate Performance template. A fixed
+/// GUID means "ultra" reuses one plan instead of adding a new duplicate to the
+/// power options list on every click.
+const SCHEME_GRIDLOCK_ULTIMATE: &str = "6f6b1f96-3a54-4c2e-9b8d-a0c1d2e3f5a1";
+
+/// Duplicate `src` into the scheme GUID `dst` (PowerDuplicateScheme uses a
+/// caller-supplied destination GUID when the pointer is non-null).
 #[cfg(target_os = "windows")]
-fn duplicate_scheme(src: &str) -> Result<String, String> {
-    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+fn duplicate_scheme_as(src: &str, dst: &str) -> Result<(), String> {
     use windows::Win32::System::Power::PowerDuplicateScheme;
     let s = parse_guid(src).ok_or("invalid scheme GUID")?;
+    let mut d = parse_guid(dst).ok_or("invalid scheme GUID")?;
     unsafe {
-        let mut dst: *mut windows::core::GUID = std::ptr::null_mut();
-        let rc = PowerDuplicateScheme(None, &s, &mut dst);
-        if rc.0 != 0 || dst.is_null() {
+        let mut dp: *mut windows::core::GUID = &mut d;
+        let rc = PowerDuplicateScheme(None, &s, &mut dp);
+        if rc.0 != 0 {
             return Err(format!("PowerDuplicateScheme failed (code {})", rc.0));
         }
-        let out = guid_to_string(&*dst);
-        let _ = LocalFree(Some(HLOCAL(dst as *mut core::ffi::c_void)));
-        Ok(out)
     }
+    Ok(())
 }
 
-// ── Value indices (always against the CURRENT active scheme, like
-//    powercfg's "scheme_current") ───────────────────────────────────────
+// ── Value indices ─────────────────────────────────────────────
+// `read_index` acts on the CURRENT active scheme (like powercfg's
+// "scheme_current"); `read_index_in`/`write_index_in` name the scheme explicitly. Restore uses
+// the explicit form: an original captured on High Performance must go back to
+// High Performance even if Balanced is active by the time it's restored.
 #[cfg(target_os = "windows")]
 pub fn read_index(sub: &str, setting: &str, ac: bool) -> Option<u32> {
+    read_index_in(&get_active_scheme()?, sub, setting, ac)
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_index_in(scheme: &str, sub: &str, setting: &str, ac: bool) -> Option<u32> {
     use windows::Win32::System::Power::{PowerReadACValueIndex, PowerReadDCValueIndex};
-    let scheme = active_guid()?;
+    let scheme = parse_guid(scheme)?;
     let sg = parse_guid(sub)?;
     let pg = parse_guid(setting)?;
     unsafe {
@@ -108,11 +121,11 @@ pub fn read_index(sub: &str, setting: &str, ac: bool) -> Option<u32> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn write_index(sub: &str, setting: &str, ac: bool, value: u32) -> Result<(), String> {
+pub fn write_index_in(scheme_s: &str, sub: &str, setting: &str, ac: bool, value: u32) -> Result<(), String> {
     use windows::Win32::System::Power::{
         PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteDCValueIndex,
     };
-    let scheme = active_guid().ok_or("no active power scheme")?;
+    let scheme = parse_guid(scheme_s).ok_or("invalid scheme GUID")?;
     let sg = parse_guid(sub).ok_or("invalid subgroup GUID")?;
     let pg = parse_guid(setting).ok_or("invalid setting GUID")?;
     unsafe {
@@ -128,8 +141,11 @@ pub fn write_index(sub: &str, setting: &str, ac: bool, value: u32) -> Result<(),
                 rc
             ));
         }
-        // A write only takes effect once the (still-active) scheme is re-applied.
-        let _ = PowerSetActiveScheme(None, Some(&scheme));
+        // A write to the active scheme only takes effect once it's re-applied;
+        // an inactive scheme picks the value up when it's next activated.
+        if active_guid() == Some(scheme) {
+            let _ = PowerSetActiveScheme(None, Some(&scheme));
+        }
     }
     Ok(())
 }
@@ -144,11 +160,13 @@ pub fn apply_profile(profile: &str) -> Result<&'static str, String> {
         "performance" => set_active_scheme(SCHEME_HIGH_PERF).map(|_| "High Performance"),
         "balanced" => set_active_scheme(SCHEME_BALANCED).map(|_| "Balanced"),
         "ultra" => {
-            if set_active_scheme(SCHEME_ULTIMATE).is_ok() {
+            if set_active_scheme(SCHEME_ULTIMATE).is_ok()
+                || set_active_scheme(SCHEME_GRIDLOCK_ULTIMATE).is_ok()
+            {
                 Ok("Ultimate Performance")
             } else {
-                duplicate_scheme(SCHEME_ULTIMATE)
-                    .and_then(|g| set_active_scheme(&g))
+                duplicate_scheme_as(SCHEME_ULTIMATE, SCHEME_GRIDLOCK_ULTIMATE)
+                    .and_then(|_| set_active_scheme(SCHEME_GRIDLOCK_ULTIMATE))
                     .map(|_| "Ultimate Performance")
             }
         }

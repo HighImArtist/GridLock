@@ -1,12 +1,6 @@
-/* Legacy GridLock design system (migrated verbatim from the old inline <style>).
-   It fully styles the existing markup and carries the crimson/gray tokens + font
-   @imports, so it must come first. Tailwind layers below are additive — used for
-   new/changed markup. Their class namespace (.flex, .p-4, …) doesn't collide with
-   legacy's semantic classes (.card, .metric, .nav-item, …). */
-@import './legacy.css';
-@import './cards.css';
-@import './starfield.css';
-
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* GridLock styles: the design system (tokens + components) — see DESIGN.md —
+   then small per-panel-group additions that build only on its tokens. */
+@import './system.css';
+@import './panels-overview.css';
+@import './panels-hardware.css';
+@import './panels-optimize.css';

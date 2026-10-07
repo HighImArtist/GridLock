@@ -26,7 +26,7 @@ export async function startMetrics(): Promise<void> {
   });
 
   // Tell the backend to throttle its push cadence when the window isn't visible
-  // (minimised to tray, hidden, or unfocused). 250ms when active → 1000ms idle.
+  // (minimised to tray, hidden, or unfocused). 1 s when active → 3 s idle.
   let active = !document.hidden;
   const report = (next: boolean) => {
     if (next === active) return;

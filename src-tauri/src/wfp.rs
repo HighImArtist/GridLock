@@ -32,11 +32,19 @@ use windows::Win32::NetworkManagement::WindowsFilteringPlatform::{
 
 // Our private sublayer — created inside the dynamic session, max weight so the
 // kill-switch verdict (block + targeted permits) is authoritative within it.
-const SUBLAYER_KEY: GUID = GUID::from_u128(0x6f6b1f96_3a54_4c2e_9b8d_a0c1d2e3f401);
+// Two sublayer keys used alternately: a re-arm builds the new filter set in a
+// fresh session under the OTHER key while the old session (and its block-all)
+// is still live, then closes the old one — so re-arming never opens a window
+// with no filters. Overlapping sublayers fail closed: a block in either wins.
+const SUBLAYER_KEYS: [GUID; 2] = [
+    GUID::from_u128(0x6f6b1f96_3a54_4c2e_9b8d_a0c1d2e3f401),
+    GUID::from_u128(0x6f6b1f96_3a54_4c2e_9b8d_a0c1d2e3f402),
+];
 
 // Engine handle held while the switch is armed. HANDLE is a raw pointer and
 // not Send; the BFE engine handle is documented as usable from any thread.
-struct Engine(HANDLE);
+// Live dynamic BFE session + which SUBLAYER_KEYS slot its filters use.
+struct Engine(HANDLE, usize);
 unsafe impl Send for Engine {}
 
 static KILLSWITCH: Lazy<Mutex<Option<Engine>>> = Lazy::new(|| Mutex::new(None));
@@ -97,10 +105,18 @@ fn find_tunnel_luids() -> Vec<u64> {
 // VPN endpoints (IPv4, host byte order + port) parsed from the imported
 // WireGuard configs — the encrypted outer tunnel must stay reachable on the
 // physical NIC or arming the switch would cut the VPN itself.
+// Last endpoint set resolved by `endpoint_addrs` — what the armed filters
+// actually permit. Status reads use this instead of resolving again: hostname
+// resolution can hang for seconds (and fails outright while the kill switch is
+// blocking DNS with no tunnel up).
+static LAST_ENDPOINTS: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
+
 fn endpoint_addrs() -> Vec<(u32, u16)> {
     use std::net::ToSocketAddrs;
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir("C:\\ProgramData\\GridLock\\vpn") else {
+    let dir = crate::watchdog::program_data().join("GridLock").join("vpn");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        *LAST_ENDPOINTS.lock().unwrap() = out.clone();
         return out;
     };
     for e in entries.flatten() {
@@ -125,7 +141,9 @@ fn endpoint_addrs() -> Vec<(u32, u16)> {
             }
         }
     }
+    out.sort_unstable();
     out.dedup();
+    *LAST_ENDPOINTS.lock().unwrap() = out.clone();
     out
 }
 
@@ -194,6 +212,7 @@ fn cond_loopback() -> FWPM_FILTER_CONDITION0 {
 // evaluation inside the sublayer (higher first). Returns the BFE error code.
 fn add_filter(
     engine: HANDLE,
+    sublayer: GUID,
     layer: GUID,
     name_w: &[u16],
     permit: bool,
@@ -208,7 +227,7 @@ fn add_filter(
         ..Default::default()
     };
     filter.layerKey = layer;
-    filter.subLayerKey = SUBLAYER_KEY;
+    filter.subLayerKey = sublayer;
     filter.weight = value_u8(weight);
     filter.numFilterConditions = conds.len() as u32;
     filter.filterCondition = if conds.is_empty() {
@@ -225,11 +244,11 @@ struct ArmReport {
     endpoints: Vec<(u32, u16)>,
 }
 
-fn arm(engine: HANDLE) -> Result<ArmReport, String> {
+fn arm(engine: HANDLE, key: GUID) -> Result<ArmReport, String> {
     // Our sublayer, max weight: evaluated before the universal sublayer.
     let name_w = wide("GridLock Kill Switch");
     let sublayer = FWPM_SUBLAYER0 {
-        subLayerKey: SUBLAYER_KEY,
+        subLayerKey: key,
         displayData: FWPM_DISPLAY_DATA0 {
             name: windows::core::PWSTR(name_w.as_ptr() as *mut u16),
             description: windows::core::PWSTR::null(),
@@ -247,7 +266,7 @@ fn arm(engine: HANDLE) -> Result<ArmReport, String> {
     // 1) Block everything (both address families) at the lowest weight.
     let block_w = wide("GridLock KS: block all");
     for layer in layers {
-        let ret = add_filter(engine, layer, &block_w, false, 0, &[]);
+        let ret = add_filter(engine, key, layer, &block_w, false, 0, &[]);
         if ret != 0 {
             return Err(format!("block filter failed: 0x{ret:08X}"));
         }
@@ -257,7 +276,7 @@ fn arm(engine: HANDLE) -> Result<ArmReport, String> {
     let loop_w = wide("GridLock KS: permit loopback");
     for layer in layers {
         let conds = [cond_loopback()];
-        let ret = add_filter(engine, layer, &loop_w, true, 12, &conds);
+        let ret = add_filter(engine, key, layer, &loop_w, true, 12, &conds);
         if ret != 0 {
             return Err(format!("loopback permit failed: 0x{ret:08X}"));
         }
@@ -269,7 +288,7 @@ fn arm(engine: HANDLE) -> Result<ArmReport, String> {
     for luid in &tunnel_luids {
         for layer in layers {
             let conds = [cond_u64(FWPM_CONDITION_IP_LOCAL_INTERFACE, luid)];
-            let ret = add_filter(engine, layer, &tun_w, true, 10, &conds);
+            let ret = add_filter(engine, key, layer, &tun_w, true, 10, &conds);
             if ret != 0 {
                 return Err(format!("tunnel permit failed: 0x{ret:08X}"));
             }
@@ -285,7 +304,7 @@ fn arm(engine: HANDLE) -> Result<ArmReport, String> {
             cond_u32(FWPM_CONDITION_IP_REMOTE_ADDRESS, *addr),
             cond_u16(FWPM_CONDITION_IP_REMOTE_PORT, *port),
         ];
-        let ret = add_filter(engine, FWPM_LAYER_ALE_AUTH_CONNECT_V4, &ep_w, true, 10, &conds);
+        let ret = add_filter(engine, key, FWPM_LAYER_ALE_AUTH_CONNECT_V4, &ep_w, true, 10, &conds);
         if ret != 0 {
             return Err(format!("endpoint permit failed: 0x{ret:08X}"));
         }
@@ -297,7 +316,7 @@ fn arm(engine: HANDLE) -> Result<ArmReport, String> {
         cond_u8(FWPM_CONDITION_IP_PROTOCOL, 17),
         cond_u16(FWPM_CONDITION_IP_REMOTE_PORT, 67),
     ];
-    let ret = add_filter(engine, FWPM_LAYER_ALE_AUTH_CONNECT_V4, &dhcp_w, true, 10, &conds);
+    let ret = add_filter(engine, key, FWPM_LAYER_ALE_AUTH_CONNECT_V4, &dhcp_w, true, 10, &conds);
     if ret != 0 {
         return Err(format!("DHCP permit failed: 0x{ret:08X}"));
     }
@@ -310,10 +329,9 @@ fn arm(engine: HANDLE) -> Result<ArmReport, String> {
 // up. Requires elevation (BFE denies filter writes to standard users).
 pub fn enable() -> serde_json::Value {
     let mut guard = KILLSWITCH.lock().unwrap();
-    // Rebuild from scratch: closing the old session atomically removes its filters.
-    if let Some(Engine(h)) = guard.take() {
-        unsafe { FwpmEngineClose0(h) };
-    }
+    // A re-arm keeps the old session (and its filters) live until the new set is
+    // fully installed under the other sublayer slot.
+    let slot = guard.as_ref().map_or(0, |Engine(_, s)| 1 - s);
 
     let session_name = wide("GridLock");
     let mut session = FWPM_SESSION0::default();
@@ -329,12 +347,15 @@ pub fn enable() -> serde_json::Value {
         } else {
             format!("FwpmEngineOpen0 failed: 0x{ret:08X}")
         };
-        return serde_json::json!({ "ok": false, "armed": false, "error": err });
+        return serde_json::json!({ "ok": false, "armed": guard.is_some(), "error": err });
     }
 
-    match arm(engine) {
+    match arm(engine, SUBLAYER_KEYS[slot]) {
         Ok(report) => {
-            *guard = Some(Engine(engine));
+            if let Some(Engine(old, _)) = guard.replace(Engine(engine, slot)) {
+                // New filters are live — now retire the previous set.
+                unsafe { FwpmEngineClose0(old) };
+            }
             serde_json::json!({
                 "ok": true, "armed": true,
                 "tunnel_found": !report.tunnel_luids.is_empty(),
@@ -345,10 +366,11 @@ pub fn enable() -> serde_json::Value {
             })
         }
         Err(e) => {
-            // Roll back instantly: closing the dynamic session strips every
-            // filter that was added before the failure. Fail SAFE, never closed.
+            // Drop the half-built set (closing a dynamic session strips its
+            // filters atomically). A previously armed set stays in force, so a
+            // failed re-arm never leaves the machine unprotected.
             unsafe { FwpmEngineClose0(engine) };
-            serde_json::json!({ "ok": false, "armed": false, "error": e })
+            serde_json::json!({ "ok": false, "armed": guard.is_some(), "error": e })
         }
     }
 }
@@ -357,7 +379,7 @@ pub fn enable() -> serde_json::Value {
 // and every filter in it atomically. Nothing persists.
 pub fn disable() -> serde_json::Value {
     let mut guard = KILLSWITCH.lock().unwrap();
-    if let Some(Engine(h)) = guard.take() {
+    if let Some(Engine(h, _)) = guard.take() {
         unsafe { FwpmEngineClose0(h) };
     }
     serde_json::json!({ "ok": true, "armed": false })
@@ -369,20 +391,24 @@ pub fn is_armed() -> bool {
 
 // Re-install the filter set if armed — called after a VPN connect so the new
 // tunnel interface LUID gets its permit.
-pub fn rearm_if_armed() {
-    if is_armed() {
-        let _ = enable();
+/// Returns the re-arm error, if any, so the caller can surface it (the old
+/// filter set stays armed when a re-arm fails).
+pub fn rearm_if_armed() -> Option<String> {
+    if !is_armed() {
+        return None;
     }
+    let r = enable();
+    (r["ok"].as_bool() != Some(true)).then(|| r["error"].as_str().unwrap_or("re-arm failed").to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn killswitch_status() -> serde_json::Value {
     let tunnels = find_tunnel_luids();
     serde_json::json!({
         "armed": is_armed(),
         "tunnel_found": !tunnels.is_empty(),
         "tunnel_count": tunnels.len(),
-        "endpoints": endpoint_addrs().iter()
+        "endpoints": LAST_ENDPOINTS.lock().unwrap().iter()
             .map(|(a, p)| format!("{}:{}", std::net::Ipv4Addr::from(*a), p))
             .collect::<Vec<_>>(),
     })

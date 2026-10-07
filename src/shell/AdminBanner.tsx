@@ -3,6 +3,7 @@
 // FPS Boost, WFP kill switch, WDAC Policy Guard) need admin. One click relaunches
 // the app elevated. When already elevated this renders nothing.
 import { useEffect, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
 import { isElevated, restartAsAdmin } from '../ui/elevation';
 import { showNotif } from '../ui/notify';
 
@@ -30,22 +31,14 @@ export function AdminBanner() {
   }
 
   return (
-    <div
-      className="card"
-      style={{
-        display: 'flex', alignItems: 'center', gap: 12,
-        borderLeft: '3px solid var(--warn, #e0a83e)', marginBottom: 12,
-      }}
-    >
-      <div style={{ fontSize: 18, lineHeight: 1 }}>🛡</div>
-      <div style={{ flex: 1, fontSize: 12, color: 'var(--text2)', lineHeight: 1.5 }}>
-        <b style={{ color: 'var(--text)' }}>Running without administrator.</b> Per-user tweaks work now;
-        system-wide settings (Registry&nbsp;Editor “Advanced”, some FPS Boost switches, the WFP kill switch
-        and Policy Guard) need admin.
+    <div className="alert alert-warn" role="status">
+      <span className="alert-icon"><ShieldAlert size={16} aria-hidden /></span>
+      <div>
+        <b>Running without administrator.</b> Per-user tweaks work. System-wide settings — Registry Editor
+        “Advanced”, some FPS Boost switches, the kill switch and Policy Guard — need admin.
       </div>
-      <button className="btn btn-primary" style={{ fontSize: 11, whiteSpace: 'nowrap' }}
-        onClick={() => void onRestart()} disabled={busy}>
-        {busy ? 'Restarting…' : '🛡 Restart as Administrator'}
+      <button type="button" className="btn btn-ghost" onClick={() => void onRestart()} disabled={busy}>
+        {busy ? 'Restarting…' : 'Restart as administrator'}
       </button>
     </div>
   );

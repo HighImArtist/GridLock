@@ -23,11 +23,6 @@ export async function isElevated(): Promise<boolean> {
   return inflight;
 }
 
-/** Synchronous read of the cached value (undefined until isElevated() resolves). */
-export function elevatedNow(): boolean | undefined {
-  return cached;
-}
-
 /**
  * Restart GridLock with administrator rights. On success the current process
  * exits and an elevated instance takes over, so this never really "returns"

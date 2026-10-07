@@ -160,8 +160,13 @@ fn blank_setting() -> Box<NvdrsSetting> {
     s
 }
 
+/// NvAPI status for "this setting isn't in the profile" — i.e. driver default.
+const NVAPI_SETTING_NOT_FOUND: i32 = -160;
+
 /// Read the base-profile current value of every `id`, in one session.
 /// `None` for a setting that isn't present (i.e. left at the driver default).
+/// Any other failure is an error: callers capture these as restore originals,
+/// and "default" for an unreadable setting would make restore wipe it.
 pub fn drs_read_all(ids: &[u32]) -> Result<Vec<Option<u32>>, String> {
     let _g = NVLOCK.lock().unwrap();
     if !*INIT {
@@ -174,8 +179,14 @@ pub fn drs_read_all(ids: &[u32]) -> Result<Vec<Option<u32>>, String> {
         for &id in ids {
             let mut s = blank_setting();
             let st = get(session, profile, id, s.as_mut() as *mut _);
-            // Non-zero == NVAPI_SETTING_NOT_FOUND etc → setting is at default.
-            out.push(if st == 0 { Some(s.current_value.u32_value) } else { None });
+            match st {
+                0 => out.push(Some(s.current_value.u32_value)),
+                NVAPI_SETTING_NOT_FOUND => out.push(None),
+                other => {
+                    destroy(session);
+                    return Err(format!("DRS_GetSetting({id:#010x}) failed: status {other}"));
+                }
+            }
         }
         destroy(session);
         Ok(out)
@@ -224,9 +235,8 @@ fn drs_restore_id(setting_id: u32) -> String {
 /// `None` original ⇒ the setting was at the driver default ⇒ its restore is
 /// `drs_restore_default`.
 fn drs_set_tracked(id: &str, label: &str, setting_id: u32, value: u32) -> Result<(), String> {
-    let original = drs_read_all(&[setting_id])
-        .ok()
-        .and_then(|mut v| v.pop().flatten());
+    // Refuse rather than record an unreadable setting as "driver default".
+    let original = drs_read_all(&[setting_id])?.pop().flatten();
     let _ = crate::restore::capture(
         id,
         label,
@@ -457,12 +467,32 @@ pub fn fan_status_any() -> Result<(u32, u32, u32), String> {
 /// "curve" from ever stopping airflow under load.
 pub fn fan_set_manual(percent: u32) -> Result<(), String> {
     let p = percent.clamp(30, 100);
-    set_all_coolers(p, COOLER_POLICY_MANUAL).or_else(|_| fan_set_modern(p, FAN_MODE_MANUAL))
+    let r = set_all_coolers(p, COOLER_POLICY_MANUAL).or_else(|_| fan_set_modern(p, FAN_MODE_MANUAL));
+    if r.is_ok() {
+        FANS_MANUAL.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    r
 }
 
 /// Hand fan control back to the driver's automatic curve.
 pub fn fan_auto() -> Result<(), String> {
-    set_all_coolers(0, COOLER_POLICY_AUTO).or_else(|_| fan_set_modern(0, FAN_MODE_AUTO))
+    let r = set_all_coolers(0, COOLER_POLICY_AUTO).or_else(|_| fan_set_modern(0, FAN_MODE_AUTO));
+    if r.is_ok() {
+        FANS_MANUAL.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    r
+}
+
+// A manual fan level outlives the process in the driver. Tracked so app exit
+// can hand control back — a fixed 30% must not persist into a gaming session
+// after GridLock is closed.
+static FANS_MANUAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called on app exit: restore the automatic fan curve if GridLock pinned it.
+pub fn release_fans_on_exit() {
+    if FANS_MANUAL.load(std::sync::atomic::Ordering::SeqCst) {
+        let _ = fan_auto();
+    }
 }
 
 /// Remove a setting from the base profile, restoring NVIDIA's default.
@@ -780,7 +810,7 @@ pub async fn nvcpl_reset_perf_levers() -> serde_json::Value {
         let mut restored = 0u64;
         let mut errors: Vec<String> = Vec::new();
         for &(id, _value, label) in PERF_LEVERS {
-            let r = crate::restore::restore_one(drs_restore_id(id));
+            let r = crate::restore::restore_one_sync(drs_restore_id(id));
             if r["ok"].as_bool() == Some(true) {
                 restored += r["restored"].as_u64().unwrap_or(0);
             } else {
@@ -833,7 +863,7 @@ fn fan_info_sync() -> serde_json::Value {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fan_set(percent: u32) -> serde_json::Value {
     match fan_set_manual(percent) {
         Ok(()) => serde_json::json!({ "ok": true,
@@ -842,7 +872,7 @@ pub fn fan_set(percent: u32) -> serde_json::Value {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fan_restore_auto() -> serde_json::Value {
     match fan_auto() {
         Ok(()) => serde_json::json!({ "ok": true, "msg": "Fan control returned to the driver's automatic curve" }),

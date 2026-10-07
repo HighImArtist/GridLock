@@ -22,35 +22,55 @@ pub const NVSMI_CANDIDATES: [&str; 3] = [
 ];
 
 pub fn nvidia_smi(query_args: &str) -> Option<String> {
-    for exe in NVSMI_CANDIDATES {
-        let (out, _, ok) = ps(&format!("(& '{}' {} 2>$null)", exe, query_args));
-        if ok && !out.trim().is_empty() {
-            return Some(out.trim().to_string());
-        }
+    let exe = resolve_nvidia_smi()?;
+    let (out, _, ok) = ps(&format!("(& '{}' {} 2>$null)", exe, query_args));
+    if ok && !out.trim().is_empty() {
+        Some(out.trim().to_string())
+    } else {
+        None
     }
-    None
+}
+
+// The first nvidia-smi candidate that answers `-L`, probed once per process
+// (up to 3 PowerShell spawns) and cached — including "none found", so machines
+// without an NVIDIA GPU don't pay 3 spawns on every telemetry poll. The driver's
+// install location doesn't move while we run.
+static NVSMI_EXE: Lazy<Mutex<Option<Option<String>>>> = Lazy::new(|| Mutex::new(None));
+
+fn resolve_nvidia_smi() -> Option<String> {
+    if let Some(cached) = NVSMI_EXE.lock().unwrap().clone() {
+        return cached;
+    }
+    let found = NVSMI_CANDIDATES
+        .iter()
+        .find(|exe| ps(&format!("(& '{}' -L 2>$null)", exe)).2)
+        .map(|exe| exe.to_string());
+    *NVSMI_EXE.lock().unwrap() = Some(found.clone());
+    found
 }
 
 // Resolve a working nvidia-smi path for write operations (where we need the
 // exit status, not just stdout). Falls back to the bare name if none respond.
-// The probe spawns up to 3 PowerShells, so the resolved path is cached for the
-// process lifetime — the driver's install location doesn't move while we run.
-static NVSMI_EXE: Lazy<Mutex<Option<String>>> = Lazy::new(|| Mutex::new(None));
-
 pub fn nvidia_smi_exe() -> String {
-    if let Some(cached) = NVSMI_EXE.lock().unwrap().clone() {
-        return cached;
-    }
-    let mut found = NVSMI_CANDIDATES[0].to_string();
-    for exe in NVSMI_CANDIDATES {
-        let (_, _, ok) = ps(&format!("(& '{}' -L 2>$null)", exe));
-        if ok {
-            found = exe.to_string();
-            break;
+    resolve_nvidia_smi().unwrap_or_else(|| NVSMI_CANDIDATES[0].to_string())
+}
+
+/// Quote `s` as a PowerShell single-quoted string literal (including the quotes).
+/// PowerShell treats U+2018/2019/201A/201B as single quotes too, so escaping only
+/// the ASCII `'` lets a file named `x’;calc;’.exe` break out — every variant is
+/// doubled. Prefer `ps_env` for untrusted data; this is for values that must sit
+/// inside nested script text (e.g. an -ArgumentList).
+pub fn ps_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
         }
+        out.push(c);
     }
-    *NVSMI_EXE.lock().unwrap() = Some(found.clone());
-    found
+    out.push('\'');
+    out
 }
 
 // Absolute path to the system PowerShell, resolved once. Spawning by absolute
@@ -71,6 +91,13 @@ static PWSH_PATH: Lazy<String> = Lazy::new(|| {
 });
 
 pub fn ps(cmd: &str) -> (String, String, bool) {
+    ps_env(cmd, &[])
+}
+
+/// Like `ps`, but hands untrusted values (file paths, names) to the script as
+/// environment variables — the script reads them as `$env:NAME`, so they are
+/// never parsed as PowerShell source and need no quoting at all.
+pub fn ps_env(cmd: &str, env: &[(&str, &str)]) -> (String, String, bool) {
     // Put the trusted system directories FIRST on PATH for this invocation, so any
     // bare tool name in `cmd` (sfc, dism, chkdsk, netsh, pnputil, powercfg, net…)
     // resolves from System32 instead of an attacker-planted binary earlier on the
@@ -100,6 +127,9 @@ pub fn ps(cmd: &str) -> (String, String, bool) {
         "-Command",
         cmd_arg,
     ]);
+    for (k, v) in env {
+        c.env(k, v);
+    }
     #[cfg(target_os = "windows")]
     c.creation_flags(NO_WINDOW);
     match c.output() {
@@ -177,4 +207,41 @@ fn detect_gpu_uncached() -> (String, u32) {
         },
         vram,
     )
+}
+
+/// Run slow, blocking command work (process spawns, UAC waits, SetupAPI, NVAPI)
+/// on Tokio's blocking pool. Sync `#[tauri::command]`s run on the UI thread, so
+/// anything that can take seconds goes through this from an `async fn` command.
+pub async fn blocking<F>(f: F) -> serde_json::Value
+where
+    F: FnOnce() -> serde_json::Value + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+/// String SID ("S-1-5-21-…") of the user this process runs as, from the token —
+/// unlike %USERNAME%, not something another process can redefine.
+#[cfg(target_os = "windows")]
+pub fn current_user_sid() -> Option<String> {
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut buf = vec![0u8; 256];
+        let mut len = 0u32;
+        let ok = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut _), buf.len() as u32, &mut len);
+        let _ = CloseHandle(token);
+        ok.ok()?;
+        let user = std::ptr::read_unaligned(buf.as_ptr() as *const TOKEN_USER);
+        let mut s = windows::core::PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut s).ok()?;
+        let out = s.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(s.0 as *mut _)));
+        out
+    }
 }

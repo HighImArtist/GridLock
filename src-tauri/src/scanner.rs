@@ -1,7 +1,7 @@
 // ════════════════════════════════════════════════════════════
 // FILE SCANNER — signature, hash, entropy, PE inspection + VirusTotal proxy
 // ════════════════════════════════════════════════════════════
-use crate::util::ps;
+use crate::util::ps_env;
 use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
@@ -84,13 +84,13 @@ fn cred_delete(target: &str) -> bool {
 }
 
 /// Whether a VirusTotal key is currently stored (never returns the key itself).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vt_key_status() -> serde_json::Value {
     serde_json::json!({ "has_key": vt_api_key().is_some() })
 }
 
 /// Store the user's VirusTotal API key in Windows Credential Manager.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_vt_key(key: String) -> serde_json::Value {
     let k = key.trim();
     // VT keys are 64-char lowercase hex; accept a tolerant alphanumeric range so a
@@ -113,7 +113,7 @@ pub fn set_vt_key(key: String) -> serde_json::Value {
 }
 
 /// Remove the stored VirusTotal API key.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_vt_key() -> serde_json::Value {
     #[cfg(target_os = "windows")]
     {
@@ -201,23 +201,17 @@ pub async fn defender_scan_file(path: String) -> serde_json::Value {
             return serde_json::json!({ "ok": true, "infected": false, "threats": [] });
         }
         if code == 2 {
-            // Pull the threat name(s) Defender just recorded for this file.
-            // The path sits inside a single-quoted PS string (strip ' so it can
-            // never break out) AND inside a `-like` glob — so also backtick-escape
-            // the wildcard metacharacters * ? [ ] ` to match the path literally.
-            let pat = path.replace('\'', "").chars().fold(String::new(), |mut s, c| {
-                if matches!(c, '*' | '?' | '[' | ']' | '`') {
-                    s.push('`');
-                }
-                s.push(c);
-                s
-            });
-            let (names, _, _) = ps(&format!(
-                "(Get-MpThreatDetection -ErrorAction SilentlyContinue | \
-                 Where-Object {{ $_.Resources -like '*{}*' }} | \
-                 ForEach-Object {{ (Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName }}) -join '|'",
-                pat
-            ));
+            // Pull the threat name(s) Defender just recorded for this file. The
+            // path reaches the script only as $env:GL_PATH — never as script
+            // text — so no file name can break out, and a plain substring match
+            // (not a -like glob) needs no wildcard escaping.
+            let (names, _, _) = ps_env(
+                "$p = $env:GL_PATH; \
+                 (Get-MpThreatDetection -ErrorAction SilentlyContinue | \
+                  Where-Object { @($_.Resources) | Where-Object { $_ -and $_.ToString().IndexOf($p, [StringComparison]::OrdinalIgnoreCase) -ge 0 } } | \
+                  ForEach-Object { (Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName }) -join '|'",
+                &[("GL_PATH", path.as_str())],
+            );
             let threats: Vec<&str> = names
                 .split('|')
                 .map(|s| s.trim())
@@ -255,15 +249,18 @@ fn scan_file_sync(path: String) -> serde_json::Value {
     // SHA256 hash (native)
     let hash = sha256_file(&path).unwrap_or_default();
 
-    // Authenticode signature via hidden PS
-    let ps_path = path.replace('\'', "''");
-    let sig_cmd = format!("(Get-AuthenticodeSignature '{}').Status", ps_path);
-    let (sig_status, _, _) = ps(&sig_cmd);
-    let signer_cmd = format!(
-        "(Get-AuthenticodeSignature '{}').SignerCertificate.Subject",
-        ps_path
+    // Authenticode signature via hidden PS — one spawn for status + signer. The
+    // path is passed as $env:GL_PATH (never spliced into script text: PowerShell
+    // treats curly quotes as quotes too, so escaping alone isn't enough) and read
+    // with -LiteralPath so `setup[1].exe` isn't wildcard-expanded.
+    let (sig_out, _, _) = ps_env(
+        "$s = Get-AuthenticodeSignature -LiteralPath $env:GL_PATH; \
+         \"$($s.Status)\"; \"$($s.SignerCertificate.Subject)\"",
+        &[("GL_PATH", path.as_str())],
     );
-    let (signer, _, _) = ps(&signer_cmd);
+    let mut sig_lines = sig_out.lines();
+    let sig_status = sig_lines.next().unwrap_or("").trim().to_string();
+    let signer = sig_lines.next().unwrap_or("").trim().to_string();
 
     // Entropy (packing indicator)
     let entropy = file_entropy(&path);

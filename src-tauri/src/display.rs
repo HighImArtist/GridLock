@@ -295,8 +295,46 @@ pub async fn display_list() -> serde_json::Value {
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
 }
 
+/// Seconds a new mode stays on screen unconfirmed before it reverts by itself —
+/// the same safety net as Windows' "Keep these display settings?" prompt.
+const MODE_CONFIRM_SECS: u64 = 15;
+
+/// A mode change applied dynamically and awaiting confirmation.
+struct PendingMode {
+    device: String,
+    width: u32,
+    height: u32,
+    hz: u32,
+    token: u64,
+}
+static PENDING_MODE: std::sync::Mutex<Option<PendingMode>> = std::sync::Mutex::new(None);
+static MODE_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn mode_devmode(width: u32, height: u32, hz: u32) -> DEVMODEW {
+    DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        dmPelsWidth: width,
+        dmPelsHeight: height,
+        dmDisplayFrequency: hz,
+        dmFields: DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
+        ..unsafe { std::mem::zeroed() }
+    }
+}
+
+// Drop a dynamic (unsaved) mode: a null DEVMODE re-applies the registry mode.
+fn revert_dynamic_mode(device: &str) {
+    let dev_w = wide(device);
+    unsafe {
+        let _ = ChangeDisplaySettingsExW(PCWSTR(dev_w.as_ptr()), None, None, CDS_TYPE(0), None);
+    }
+}
+
 /// Change resolution + refresh rate. The requested mode must be one the driver
 /// enumerated for this device, and is CDS_TEST-validated before being applied.
+/// It's applied dynamically (not saved) and reverts on its own after
+/// MODE_CONFIRM_SECS unless `display_confirm_mode` keeps it: a mode the driver
+/// lists but the monitor can't show would otherwise leave a persistent black
+/// screen with no way to reach the button that undoes it.
 #[tauri::command]
 pub async fn display_set_mode(device: String, width: u32, height: u32, hz: u32) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
@@ -307,14 +345,7 @@ pub async fn display_set_mode(device: String, width: u32, height: u32, hz: u32) 
             return serde_json::json!({ "ok": false,
                 "error": "Mode not supported by this display — only driver-enumerated modes are allowed" });
         }
-        let dm = DEVMODEW {
-            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
-            dmPelsWidth: width,
-            dmPelsHeight: height,
-            dmDisplayFrequency: hz,
-            dmFields: DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
-            ..unsafe { std::mem::zeroed() }
-        };
+        let dm = mode_devmode(width, height, hz);
         let dev_w = wide(&device);
         unsafe {
             let test = ChangeDisplaySettingsExW(
@@ -323,10 +354,28 @@ pub async fn display_set_mode(device: String, width: u32, height: u32, hz: u32) 
                 return serde_json::json!({ "ok": false,
                     "error": format!("Driver rejected the mode in test pass ({})", test.0) });
             }
+            // Flags 0 = dynamic: on screen now, registry untouched.
             let res = ChangeDisplaySettingsExW(
-                PCWSTR(dev_w.as_ptr()), Some(&dm), None, CDS_UPDATEREGISTRY, None);
+                PCWSTR(dev_w.as_ptr()), Some(&dm), None, CDS_TYPE(0), None);
             if res == DISP_CHANGE_SUCCESSFUL {
-                serde_json::json!({ "ok": true,
+                let token = MODE_TOKEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                // A still-pending change on another display reverts first.
+                if let Some(prev) = PENDING_MODE.lock().unwrap().replace(PendingMode {
+                    device: device.clone(), width, height, hz, token,
+                }) {
+                    if prev.device != device {
+                        revert_dynamic_mode(&prev.device);
+                    }
+                }
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(MODE_CONFIRM_SECS));
+                    let mut p = PENDING_MODE.lock().unwrap();
+                    if p.as_ref().is_some_and(|m| m.token == token) {
+                        let m = p.take().unwrap();
+                        revert_dynamic_mode(&m.device);
+                    }
+                });
+                serde_json::json!({ "ok": true, "pending": true, "confirm_secs": MODE_CONFIRM_SECS,
                     "msg": format!("{device} → {width}×{height} @ {hz}Hz") })
             } else {
                 serde_json::json!({ "ok": false,
@@ -336,6 +385,41 @@ pub async fn display_set_mode(device: String, width: u32, height: u32, hz: u32) 
     })
     .await
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
+}
+
+/// Keep the pending mode: save it to the registry so it survives a reboot.
+#[tauri::command]
+pub async fn display_confirm_mode(device: String) -> serde_json::Value {
+    crate::util::blocking(move || {
+        let Some(m) = PENDING_MODE.lock().unwrap().take_if(|m| m.device == device) else {
+            return serde_json::json!({ "ok": false,
+                "error": "That change already reverted — apply the mode again to keep it." });
+        };
+        let dm = mode_devmode(m.width, m.height, m.hz);
+        let dev_w = wide(&m.device);
+        let res = unsafe {
+            ChangeDisplaySettingsExW(PCWSTR(dev_w.as_ptr()), Some(&dm), None, CDS_UPDATEREGISTRY, None)
+        };
+        if res == DISP_CHANGE_SUCCESSFUL {
+            serde_json::json!({ "ok": true, "msg": format!("Kept {}×{} @ {}Hz", m.width, m.height, m.hz) })
+        } else {
+            revert_dynamic_mode(&m.device);
+            serde_json::json!({ "ok": false, "error": format!("Saving the mode failed ({}) — reverted", res.0) })
+        }
+    })
+    .await
+}
+
+/// Undo the pending mode right away (the user chose "Revert").
+#[tauri::command]
+pub async fn display_revert_mode(device: String) -> serde_json::Value {
+    crate::util::blocking(move || {
+        if PENDING_MODE.lock().unwrap().take_if(|m| m.device == device).is_some() {
+            revert_dynamic_mode(&device);
+        }
+        serde_json::json!({ "ok": true, "msg": "Display mode reverted" })
+    })
+    .await
 }
 
 /// Make `device` the primary monitor. Standard two-pass: shift every display so
@@ -369,8 +453,26 @@ pub async fn display_set_primary(device: String) -> serde_json::Value {
                 let res = ChangeDisplaySettingsExW(
                     PCWSTR(dev_w.as_ptr()), Some(&dm), None, flags, None);
                 if res != DISP_CHANGE_SUCCESSFUL {
+                    // Un-stage: the earlier displays' new positions are already in
+                    // the registry (NORESET) and would apply on the next modeset.
+                    // Write every display's original position back.
+                    for o in &displays {
+                        let mut om = DEVMODEW {
+                            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+                            dmFields: DM_POSITION,
+                            ..std::mem::zeroed()
+                        };
+                        om.Anonymous1.Anonymous2.dmPosition.x = o.pos_x;
+                        om.Anonymous1.Anonymous2.dmPosition.y = o.pos_y;
+                        let mut oflags = CDS_UPDATEREGISTRY | CDS_NORESET;
+                        if o.primary {
+                            oflags |= CDS_SET_PRIMARY;
+                        }
+                        let ow = wide(&o.device);
+                        let _ = ChangeDisplaySettingsExW(PCWSTR(ow.as_ptr()), Some(&om), None, oflags, None);
+                    }
                     return serde_json::json!({ "ok": false,
-                        "error": format!("Repositioning {} failed ({})", d.device, res.0) });
+                        "error": format!("Repositioning {} failed ({}) — nothing was changed", d.device, res.0) });
                 }
             }
             // Commit the staged topology in one atomic modeset.
@@ -470,6 +572,9 @@ pub async fn display_set_gamma(
 #[tauri::command]
 pub async fn display_gamma_reset(device: String) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
+        if !enum_displays().iter().any(|d| d.device == device) {
+            return serde_json::json!({ "ok": false, "error": "Unknown display device" });
+        }
         match apply_ramp(&device, &build_ramp(100, 100, 1.0)) {
             Ok(()) => serde_json::json!({ "ok": true, "msg": "Color reset to neutral" }),
             Err(e) => serde_json::json!({ "ok": false, "error": e }),

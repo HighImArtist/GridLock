@@ -4,11 +4,14 @@
 // powercfg switches go through the fixed-allowlist tweak_action; apps install via
 // winget_install. Nothing touches TPM/Secure Boot/VBS/HVCI/kernel drivers.
 import { useState } from 'react';
+import { Download, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { TweakRows } from '../components/TweakRows';
 import type { RegTweak } from '../ui/tweakrows';
+import { pendingTweak } from '../ui/focus';
+import { Seg } from '../components/Controls';
 
 type Tab = 'safe' | 'advanced' | 'caution' | 'apps';
 
@@ -42,6 +45,9 @@ const CAUTION: RegTweak[] = [
   { id: 'tw-wunotify', name: 'Windows Update: notify before download', desc: 'Windows Update asks your permission before downloading anything, instead of grabbing updates on its own. Turning this back off restores automatic download and install. CAUTION: putting off security updates is a genuine risk — only do this if you will actually approve them promptly.', key: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU', value_name: 'AUOptions', on: { value: '2', kind: 'dword' }, off: { value: '4', kind: 'dword' } },
   { id: 'tw-bgapps', name: 'Disable background apps (Win10)', desc: 'Stops Microsoft Store apps doing anything while you are not using them. Frees up memory and CPU, but apps like Mail and Calendar will stop alerting you to new things until you open them. Windows 11 handles this app-by-app instead, so this mainly matters on Windows 10.', key: 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications', value_name: 'GlobalUserDisabled', on: { value: '1', kind: 'dword' }, off: { value: '0', kind: 'dword' } },
 ];
+// Every tweak on this panel — read by the Ctrl+K command palette.
+export const CATALOG: RegTweak[] = [...SAFE, ...ADVANCED, ...CAUTION];
+
 
 const ACTIONS: { tab: Tab; on: string; off: string; name: string; desc: string }[] = [
   { tab: 'safe', on: 'temp_clean', off: '', name: 'Clean temp files now', desc: 'Deletes the leftover junk that Windows and your programs pile up in the temp folders. Anything still in use is skipped. Safe to run whenever you like.' },
@@ -51,15 +57,15 @@ const ACTIONS: { tab: Tab; on: string; off: string; name: string; desc: string }
   { tab: 'caution', on: 'hibernate_off', off: 'hibernate_on', name: 'Hibernation & Fast Startup', desc: 'Hibernation reserves a hidden file as big as your RAM (often several GB) on your drive. Turning it off gets that space back, but also removes Hibernate and Fast Startup, so switching the PC on from cold may take longer.' },
 ];
 
-const APPS: { id: string; icon: string; name: string; desc: string }[] = [
-  { id: 'brave', icon: '🦁', name: 'Brave Browser', desc: 'Built on the same engine as Chrome, but blocks ads and trackers out of the box.' },
-  { id: 'mullvad', icon: '🔒', name: 'Mullvad VPN', desc: 'A privacy-first VPN. You get a random account number instead of handing over an email address, and it is a flat monthly fee. Works with the kill switch in GridLock’s VPN Manager.' },
-  { id: 'bitwarden', icon: '🔑', name: 'Bitwarden', desc: 'Password manager. Your vault is encrypted so that only you can read it — not even Bitwarden can.' },
-  { id: 'signal', icon: '💬', name: 'Signal', desc: 'Private messenger. Messages are scrambled so only you and the person you are texting can read them.' },
-  { id: 'simplewall', icon: '🧱', name: 'simplewall', desc: 'A small firewall that lets you see which programs are talking to the internet, and block the ones you don’t want phoning home.' },
-  { id: 'shutup10', icon: '🤫', name: 'O&O ShutUp10++', desc: 'A free tool that gathers every Windows privacy setting into one list so you can review and change them in bulk.' },
-  { id: 'steam', icon: '🎮', name: 'Steam', desc: 'Valve’s game platform and store.' },
-  { id: 'spotify', icon: '🎵', name: 'Spotify', desc: 'Music streaming. Note: Spotify’s installer refuses to run elevated — if the install fails, run it from a non-admin session.' },
+const APPS: { id: string; name: string; desc: string }[] = [
+  { id: 'brave', name: 'Brave Browser', desc: 'Built on the same engine as Chrome, but blocks ads and trackers out of the box.' },
+  { id: 'mullvad', name: 'Mullvad VPN', desc: 'A privacy-first VPN. You get a random account number instead of handing over an email address, and it is a flat monthly fee. Works with the kill switch in GridLock’s VPN Manager.' },
+  { id: 'bitwarden', name: 'Bitwarden', desc: 'Password manager. Your vault is encrypted so that only you can read it — not even Bitwarden can.' },
+  { id: 'signal', name: 'Signal', desc: 'Private messenger. Messages are scrambled so only you and the person you are texting can read them.' },
+  { id: 'simplewall', name: 'simplewall', desc: 'A small firewall that lets you see which programs are talking to the internet, and block the ones you don’t want phoning home.' },
+  { id: 'shutup10', name: 'O&O ShutUp10++', desc: 'A free tool that gathers every Windows privacy setting into one list so you can review and change them in bulk.' },
+  { id: 'steam', name: 'Steam', desc: 'Valve’s game platform and store.' },
+  { id: 'spotify', name: 'Spotify', desc: 'Music streaming. Note: Spotify’s installer refuses to run elevated — if the install fails, run it from a non-admin session.' },
 ];
 
 function ActionRow({ a }: { a: { on: string; off: string; name: string; desc: string } }) {
@@ -73,16 +79,19 @@ function ActionRow({ a }: { a: { on: string; off: string; name: string; desc: st
   };
   return (
     <div className="sec-item">
-      <div className="sec-text"><div className="sec-name">{a.name}</div><div className="sec-desc">{a.desc}</div></div>
-      <div className="btn-row" style={{ margin: 0 }}>
-        <button className="btn btn-ghost" style={{ fontSize: 11 }} disabled={busy} onClick={() => void run(a.on)}>{a.off ? 'Enable' : 'Run'}</button>
-        {a.off && <button className="btn btn-ghost" style={{ fontSize: 11 }} disabled={busy} onClick={() => void run(a.off)}>Disable</button>}
+      <div className="sec-text">
+        <div className="sec-name">{a.name}<span className="sec-badge badge-neutral" title="Runs a one-off action; current state is not read back">action</span></div>
+        <div className="sec-desc">{a.desc}</div>
+      </div>
+      <div className="flex-gap8">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(a.on)}>{a.off ? 'Turn off' : 'Run'}</button>
+        {a.off && <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void run(a.off)}>Turn back on</button>}
       </div>
     </div>
   );
 }
 
-function AppRow({ a }: { a: { id: string; icon: string; name: string; desc: string } }) {
+function AppRow({ a }: { a: { id: string; name: string; desc: string } }) {
   const [busy, setBusy] = useState(false);
   const install = async () => {
     setBusy(true);
@@ -93,59 +102,73 @@ function AppRow({ a }: { a: { id: string; icon: string; name: string; desc: stri
   };
   return (
     <div className="sec-item">
-      <div className="sec-text"><div className="sec-name">{a.icon} {a.name}</div><div className="sec-desc">{a.desc}</div></div>
-      <button className="btn btn-primary" style={{ fontSize: 11 }} disabled={busy} onClick={() => void install()}>{busy ? 'Installing…' : '⬇ Install'}</button>
+      <div className="sec-text"><div className="sec-name">{a.name}</div><div className="sec-desc">{a.desc}</div></div>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`Install ${a.name}`}>
+        {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : 'Install'}
+      </button>
     </div>
   );
 }
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'safe', label: '✅ Safe' },
-  { id: 'advanced', label: '⚙️ Advanced' },
-  { id: 'caution', label: '⚠️ Caution' },
-  { id: 'apps', label: '📦 App Installer' },
-];
+const TIERS: Record<Exclude<Tab, 'apps'>, { name: string; sub: string; data: RegTweak[] }> = {
+  safe: { name: 'Safe', sub: 'Looks and privacy only. Nothing here can break anything.', data: SAFE },
+  advanced: { name: 'Advanced', sub: 'Privacy settings that genuinely change how Windows behaves.', data: ADVANCED },
+  caution: { name: 'Caution', sub: 'Each of these gives something up. Read the description before flipping one.', data: CAUTION },
+};
+
+function tabOf(id: string | null): Tab | null {
+  if (!id) return null;
+  for (const t of ['safe', 'advanced', 'caution'] as const) if (TIERS[t].data.some((d) => d.id === id)) return t;
+  return null;
+}
 
 export function SystemTweaks() {
-  const [tab, setTab] = useState<Tab>('safe');
-  const tier = (data: RegTweak[], title: string, t: Tab) => (
-    <div className="card mb8">
-      <div className="card-title">{title}</div>
-      <TweakRows tweaks={data} auditTag="TWEAK" />
-      {ACTIONS.filter((a) => a.tab === t).map((a) => <ActionRow key={a.on} a={a} />)}
-    </div>
-  );
+  const [tab, setTab] = useState<Tab>(() => tabOf(pendingTweak()) ?? 'safe');
+  const count = (t: Tab) => {
+    const n = (t === 'apps' ? 0 : TIERS[t].data.length) + ACTIONS.filter((a) => a.tab === t).length;
+    return `${n} ${n === 1 ? 'setting' : 'settings'}`;
+  };
 
   return (
     <>
       <div className="page-header">
         <div className="page-title">System Tweaks</div>
-        <div className="page-sub">Hand-picked Windows settings, sorted by how risky they are. Every switch makes a real change to your PC — and every one can be undone.</div>
+        <div className="page-sub">Hand-picked Windows settings sorted by risk. Every switch is a real change, and every one can be undone.</div>
       </div>
 
-      <div className="card mb8" style={{ borderLeft: '3px solid var(--accent)' }}>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          🛡 <b>Safe to use with anti-cheat:</b> nothing on this page touches the parts of Windows that anti-cheat software watches
-          (Secure Boot, TPM, memory integrity or system drivers). These are all ordinary Windows settings that Easy Anti-Cheat,
-          BattlEye, Vanguard and Ricochet are fine with.
+      <div className="alert alert-info">
+        <span className="alert-icon"><ShieldCheck size={16} strokeWidth={1.75} aria-hidden /></span>
+        <div>
+          <b>Safe with anti-cheat.</b> Nothing here touches Secure Boot, TPM, memory integrity or system drivers — these are ordinary
+          Windows settings that Easy Anti-Cheat, BattlEye, Vanguard and Ricochet are fine with.
         </div>
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
-        {TABS.map((t) => (
-          <button key={t.id} className={`btn ${tab === t.id ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(t.id)}>{t.label}</button>
-        ))}
-      </div>
+      <Seg<Tab>
+        label="Risk tier"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: 'safe', label: 'Safe' },
+          { id: 'advanced', label: 'Advanced' },
+          { id: 'caution', label: <><TriangleAlert aria-hidden strokeWidth={1.75} /> Caution</> },
+          { id: 'apps', label: 'App installer' },
+        ]}
+      />
 
-      {tab === 'safe' && tier(SAFE, 'Safe — looks and privacy only. Nothing here can break anything.', 'safe')}
-      {tab === 'advanced' && tier(ADVANCED, 'Advanced — privacy settings that genuinely change how Windows behaves.', 'advanced')}
-      {tab === 'caution' && tier(CAUTION, 'Caution — each of these gives something up. Read the description before flipping one.', 'caution')}
+      {tab !== 'apps' && (
+        <div className="card">
+          <div className="card-title">{TIERS[tab].name}<span className="meta">{count(tab)}</span></div>
+          <div className="opt-card-sub">{TIERS[tab].sub}</div>
+          <TweakRows key={tab} tweaks={TIERS[tab].data} auditTag="TWEAK" />
+          {ACTIONS.filter((a) => a.tab === tab).map((a) => <ActionRow key={a.on} a={a} />)}
+        </div>
+      )}
       {tab === 'apps' && (
-        <div className="card mb8">
-          <div className="card-title">One-click App Installer</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10, lineHeight: 1.6 }}>
-            Installed for you using <span style={{ fontFamily: 'var(--mono)' }}>winget</span>, the app installer built into Windows.
-            Each one comes straight from the official source — no toolbars, no bundled extras, nothing to click through.
+        <div className="card">
+          <div className="card-title">App installer<span className="meta">{APPS.length} apps</span></div>
+          <div className="opt-card-sub">
+            Installed with <code>winget</code>, the package manager built into Windows — straight from the official source, no bundled extras.
           </div>
           {APPS.map((a) => <AppRow key={a.id} a={a} />)}
         </div>

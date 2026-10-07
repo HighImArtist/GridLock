@@ -1,6 +1,7 @@
-// System Monitor (v3). Hardware specs strip, four live SVG sparklines
-// (CPU / RAM / GPU load / GPU temp) and the collapsible Task-Manager process
-// tree — same data sources and 250ms push cadence as v2, nothing polls metrics.
+// System Monitor. Hardware spec line, a stat strip with live SVG sparklines
+// (CPU / RAM / GPU load / GPU temp / disk) and the collapsible Task-Manager
+// process table — metrics are pushed, nothing here polls them.
+import { ChevronDown, ChevronRight, ChevronUp, Pause, Play, RefreshCw, X } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../ipc';
 import { useMetrics } from '../hooks/useMetrics';
@@ -9,12 +10,20 @@ import { showConfirm } from '../ui/confirm';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
 import { Sparkline } from '../components/Sparkline';
+import { Stat } from '../components/Controls';
 import type { HardwareInfo, ProcRow } from '../types';
 
 type SortKey = 'name' | 'pid' | 'cpu' | 'ram';
+// Fixed direction per column (name/PID A→Z, CPU/RAM heaviest first).
+const SORT_COLS: { key: SortKey; label: string; dir: 'ascending' | 'descending' }[] = [
+  { key: 'name', label: 'Name', dir: 'ascending' },
+  { key: 'pid', label: 'PID', dir: 'ascending' },
+  { key: 'cpu', label: 'CPU', dir: 'descending' },
+  { key: 'ram', label: 'RAM', dir: 'descending' },
+];
 
 const heat = (v: number, warm: number, hot: number) =>
-  v >= hot ? 'var(--accent)' : v >= warm ? 'var(--orange)' : 'var(--text)';
+  v >= hot ? 'var(--red)' : v >= warm ? 'var(--orange)' : 'var(--text)';
 const fmtCpu = (v: number) => `${v.toFixed(1)}%`;
 const fmtRam = (v: number) => `${v.toFixed(1)} MB`;
 
@@ -42,6 +51,8 @@ export function SystemMonitor() {
   const [procs, setProcs] = useState<ProcRow[]>([]);
   const [filter, setFilter] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('cpu');
+  // Expanded groups keyed by PID — the list re-sorts every second, so a row
+  // index would point at a different process after the next refresh.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(paused);
@@ -54,8 +65,20 @@ export function SystemMonitor() {
   const disk = Math.round(Number(m?.disk) || 0);
   const uptime = useUptimeStr(m?.uptime);
 
+  // get_processes can take longer than the 1s tick on a loaded box; skip a tick
+  // while one is in flight so calls never overlap or land out of order.
+  const loading = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const load = useCallback(async () => {
-    setProcs((await invoke<ProcRow[]>('get_processes')) || []);
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const rows = await invoke<ProcRow[]>('get_processes');
+      if (alive.current) setProcs(rows || []);
+    } finally {
+      loading.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -92,83 +115,98 @@ export function SystemMonitor() {
     });
   }, [load]);
 
-  const toggle = useCallback((idx: number) =>
+  const toggle = useCallback((pid: number) =>
     setExpanded((s) => {
       const n = new Set(s);
-      n.has(idx) ? n.delete(idx) : n.add(idx);
+      n.has(pid) ? n.delete(pid) : n.add(pid);
       return n;
     }), []);
 
   const SPECS: { k: string; v: string }[] = [
-    { k: 'Processor', v: hw ? (hw.cores ? `${hw.cpu} · ${hw.cores}C` : hw.cpu) : 'Detecting…' },
-    { k: 'Graphics', v: hw ? (hw.gpu_vram ? `${hw.gpu} · ${hw.gpu_vram}GB` : hw.gpu) : 'Detecting…' },
-    { k: 'Memory', v: hw?.ram ?? '—' },
-    { k: 'Disk C:', v: `${disk}%` },
-    { k: 'Uptime', v: uptime },
+    { k: 'CPU', v: hw ? (hw.cores ? `${hw.cpu} · ${hw.cores}C` : hw.cpu) : 'Detecting…' },
+    { k: 'GPU', v: hw ? (hw.gpu_vram ? `${hw.gpu} · ${hw.gpu_vram}GB` : hw.gpu) : 'Detecting…' },
+    { k: 'RAM', v: hw?.ram ?? '—' },
     { k: 'OS', v: hw?.os ?? '—' },
   ];
+  const live = !!m;
+  const gpuKnown = gpu > 0 || temp > 0;
 
   return (
     <>
       <div className="page-header">
         <div className="page-title">System Monitor</div>
-        <div className="page-sub">What your PC is doing right now - processor, memory, disk and network - plus every running program.</div>
+        <div className="page-sub">Live processor, memory, GPU and disk load, plus every running program.</div>
       </div>
 
-      <div className="sm-specs">
-        {SPECS.map((s, i) => (
-          <Fragment key={s.k}>
-            {i > 0 && <div className="sm-spec-sep" />}
-            <div className="sm-spec"><div className="sm-spec-k">{s.k}</div><div className="sm-spec-v">{s.v}</div></div>
-          </Fragment>
+      <div className="sm-specs dash-specs">
+        {SPECS.map((s) => (
+          <div className="sm-spec" key={s.k}><span className="sm-spec-k">{s.k}</span><span className="sm-spec-v">{s.v}</span></div>
         ))}
       </div>
 
-      <div className="sm-grid">
-        <StatCard label="CPU Load" unit="%" value={Math.round(cpu)} color={heat(cpu, 60, 85)} spark={cpu} />
-        <StatCard label="Memory" unit="%" value={Math.round(ram)} color={heat(ram, 70, 88)} spark={ram} />
-        <StatCard label="GPU Load" unit="%" value={Math.round(gpu)} color={heat(gpu, 60, 90)} spark={gpu} />
-        <StatCard label="GPU Temp" unit="°C" value={Math.round(temp)} color={heat(temp, 70, 83)} spark={temp} sparkMax={110} />
+      <div className="stat-strip">
+        <StatCard label="CPU" unit="%" value={live ? Math.round(cpu) : null} color={heat(cpu, 60, 85)} spark={cpu} />
+        <StatCard label="Memory" unit="%" value={live ? Math.round(ram) : null} color={heat(ram, 70, 88)} spark={ram} />
+        <StatCard label="GPU load" unit="%" value={gpuKnown ? Math.round(gpu) : null} color={heat(gpu, 60, 90)} spark={gpu} />
+        <StatCard label="GPU temp" unit="°C" value={temp > 0 ? Math.round(temp) : null} color={heat(temp, 70, 83)} spark={temp} sparkMax={110} />
+        <Stat label="Disk C:" value={live ? <span className="num">{disk}<small>%</small></span> : '—'} sub={`uptime ${uptime}`} />
       </div>
 
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div className="card-title" style={{ margin: 0 }}>Task Manager — Top Processes</div>
-          <div style={{ display: 'flex', gap: 8 }}>
+      <div className="card sm-procs">
+        <div className="card-title">
+          Processes
+          <div className="card-actions">
+            <span className="meta">{visible.length}{filter ? ` of ${procs.length}` : ''}{paused ? ' · paused' : ''}</span>
             <input
+              type="search"
+              aria-label="Filter processes by name"
               placeholder="Filter…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              style={{ background: 'var(--bg3)', border: '0.5px solid var(--border2)', borderRadius: 'var(--radius-sm)', padding: '5px 10px', color: 'var(--text)', fontSize: 12, outline: 'none', width: 140 }}
+              className="sm-filter"
             />
-            <button className="btn btn-ghost" onClick={() => void load()}>↻ Refresh</button>
-            <button className="btn btn-ghost" onClick={() => setPaused((p) => !p)}>{paused ? '▶ Resume' : '⏸ Pause'}</button>
+            <button type="button" className="btn btn-quiet" onClick={() => void load()}>
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden /> Refresh
+            </button>
+            <button type="button" className="btn btn-quiet" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
+              {paused
+                ? <><Play size={14} strokeWidth={1.75} aria-hidden /> Resume</>
+                : <><Pause size={14} strokeWidth={1.75} aria-hidden /> Pause</>}
+            </button>
           </div>
         </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-          <thead>
-            <tr style={{ textAlign: 'left', color: 'var(--text3)', fontSize: 11, borderBottom: '0.5px solid var(--border)' }}>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('name')}>Name</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('pid')}>PID</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('cpu')}>CPU</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer' }} onClick={() => setSortBy('ram')}>RAM</th>
-              <th style={{ padding: '6px 4px' }}>Status</th>
-              <th style={{ padding: '6px 4px' }} />
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((p, idx) => (
-              <ProcessRow
-                key={`${p.pid}-${idx}`}
-                p={p}
-                idx={idx}
-                open={expanded.has(idx)}
-                onToggle={toggle}
-                onKill={kill}
-              />
-            ))}
-          </tbody>
-        </table>
+        <div className="sm-table-wrap">
+          <table className="sm-table">
+            <thead>
+              <tr>
+                {SORT_COLS.map((c) => (
+                  <th key={c.key} className={c.key === 'name' ? undefined : 'r'} aria-sort={sortBy === c.key ? c.dir : 'none'}>
+                    <button type="button" className="btn-reset" onClick={() => setSortBy(c.key)}>
+                      {c.label}
+                      {sortBy === c.key && (c.dir === 'ascending'
+                        ? <ChevronUp size={12} strokeWidth={2} aria-hidden />
+                        : <ChevronDown size={12} strokeWidth={2} aria-hidden />)}
+                    </button>
+                  </th>
+                ))}
+                <th>Status</th>
+                <th className="r"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((p) => (
+                <ProcessRow
+                  key={p.pid}
+                  p={p}
+                  open={expanded.has(p.pid)}
+                  onToggle={toggle}
+                  onKill={kill}
+                />
+              ))}
+            </tbody>
+          </table>
+          {visible.length === 0 && <div className="empty">{procs.length ? 'No process matches the filter.' : 'Reading processes…'}</div>}
+        </div>
       </div>
     </>
   );
@@ -176,9 +214,12 @@ export function SystemMonitor() {
 
 const endBtn = (pid: number, name: string, onKill: (pid: number, name: string) => void) => (
   <button
+    type="button"
+    className="sm-kill"
+    title={`End ${name}`}
+    aria-label={`End ${name} (PID ${pid})`}
     onClick={(e) => { e.stopPropagation(); onKill(pid, name); }}
-    style={{ background: 'color-mix(in srgb, var(--red) 13%, transparent)', color: 'var(--red)', border: '0.5px solid color-mix(in srgb, var(--red) 27%, transparent)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' }}
-  >End</button>
+  ><X size={14} strokeWidth={1.75} aria-hidden /></button>
 );
 
 // True when two snapshots of the same process group are display-identical, so the
@@ -194,55 +235,65 @@ function sameRow(a: ProcRow, b: ProcRow): boolean {
   return true;
 }
 
+const statusTag = (s: string) => {
+  const v = s.toLowerCase();
+  const cls = v.includes('suspend') || v.includes('not responding') ? 'badge-warn' : 'badge-neutral';
+  return <span className={`sec-badge ${cls}`}>{s}</span>;
+};
+
 // One Task-Manager group row (+ its expanded children). Memoized: a 1s refresh
 // re-renders ONLY the rows whose values actually changed — idle processes stay
 // put. Handlers are stable (useCallback in the parent) so they don't bust memo.
 const ProcessRow = memo(
-  function ProcessRow({ p, idx, open, onToggle, onKill }: {
-    p: ProcRow; idx: number; open: boolean;
-    onToggle: (idx: number) => void; onKill: (pid: number, name: string) => void;
+  function ProcessRow({ p, open, onToggle, onKill }: {
+    p: ProcRow; open: boolean;
+    onToggle: (pid: number) => void; onKill: (pid: number, name: string) => void;
   }) {
     const kids = p.children || [];
     return (
       <Fragment>
-        <tr style={{ borderBottom: '0.5px solid var(--border)' }}>
-          <td style={{ padding: '6px 4px', fontWeight: 500 }}>
+        <tr>
+          <td className="sm-name">
             {kids.length ? (
-              <span onClick={() => onToggle(idx)} style={{ cursor: 'pointer', marginRight: 4, display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}>▶</span>
+              <button
+                type="button"
+                className="btn-reset sm-twisty"
+                aria-expanded={open}
+                aria-label={`${open ? 'Collapse' : 'Expand'} ${p.name} (${kids.length} processes)`}
+                onClick={() => onToggle(p.pid)}
+              ><ChevronRight size={12} strokeWidth={2} aria-hidden /></button>
             ) : (
-              <span style={{ display: 'inline-block', width: 14 }} />
+              <span className="sm-twisty" />
             )}
             {p.name}
-            {p.count > 1 && <span style={{ color: 'var(--text3)', fontWeight: 400 }}> ({p.count})</span>}
+            {p.count > 1 && <span className="sm-count"> {p.count}</span>}
           </td>
-          <td style={{ padding: '6px 4px', color: 'var(--text3)' }}>{p.pid}</td>
-          <td style={{ padding: '6px 4px' }}>{fmtCpu(p.cpu)}</td>
-          <td style={{ padding: '6px 4px' }}>{fmtRam(p.ram)}</td>
-          <td style={{ padding: '6px 4px' }}><span className="sec-badge badge-ok" style={{ fontSize: 10 }}>{p.status}</span></td>
-          <td style={{ padding: '6px 4px', textAlign: 'right' }}>{endBtn(p.pid, p.name, onKill)}</td>
+          <td className="num r dim">{p.pid}</td>
+          <td className="num r">{fmtCpu(p.cpu)}</td>
+          <td className="num r">{fmtRam(p.ram)}</td>
+          <td>{statusTag(p.status)}</td>
+          <td className="r">{endBtn(p.pid, p.name, onKill)}</td>
         </tr>
         {open && kids.map((c) => (
-          <tr key={`c-${c.pid}`} style={{ borderBottom: '0.5px solid var(--border)', background: 'var(--bg3)' }}>
-            <td style={{ padding: '6px 4px', paddingLeft: 24 }}>├─ {c.name}</td>
-            <td style={{ padding: '6px 4px', color: 'var(--text3)' }}>{c.pid}</td>
-            <td style={{ padding: '6px 4px' }}>{fmtCpu(c.cpu)}</td>
-            <td style={{ padding: '6px 4px' }}>{fmtRam(c.ram)}</td>
-            <td style={{ padding: '6px 4px' }}><span className="sec-badge badge-ok" style={{ fontSize: 10 }}>{c.status}</span></td>
-            <td style={{ padding: '6px 4px', textAlign: 'right' }}>{endBtn(c.pid, c.name, onKill)}</td>
+          <tr key={`c-${c.pid}`} className="sm-child">
+            <td className="sm-name">{c.name}</td>
+            <td className="num r dim">{c.pid}</td>
+            <td className="num r">{fmtCpu(c.cpu)}</td>
+            <td className="num r">{fmtRam(c.ram)}</td>
+            <td>{statusTag(c.status)}</td>
+            <td className="r">{endBtn(c.pid, c.name, onKill)}</td>
           </tr>
         ))}
       </Fragment>
     );
   },
-  (a, b) => a.open === b.open && a.idx === b.idx && a.onToggle === b.onToggle && a.onKill === b.onKill && sameRow(a.p, b.p),
+  (a, b) => a.open === b.open && a.onToggle === b.onToggle && a.onKill === b.onKill && sameRow(a.p, b.p),
 );
 
-function StatCard({ label, unit, value, color, spark, sparkMax = 100 }: { label: string; unit: string; value: number; color: string; spark: number; sparkMax?: number }) {
+function StatCard({ label, unit, value, color, spark, sparkMax = 100 }: { label: string; unit: string; value: number | null; color: string; spark: number; sparkMax?: number }) {
   return (
-    <div className="sm-stat">
-      <div className="sm-stat-k">{label}</div>
-      <div className="sm-stat-v" style={{ color }}><span>{value}</span><span className="sm-stat-u">{unit}</span></div>
-      <Sparkline value={spark} max={sparkMax} color={color} />
-    </div>
+    <Stat label={label} value={value === null ? '—' : <span className="num" style={{ color }}>{value}<small>{unit}</small></span>}>
+      {value !== null && <Sparkline value={spark} max={sparkMax} />}
+    </Stat>
   );
 }

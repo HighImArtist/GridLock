@@ -24,6 +24,7 @@ use std::sync::Mutex;
 
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_Get_Device_IDW, CM_Get_Parent, CM_Locate_DevNodeW, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
     SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
     SetupDiGetDeviceInstanceIdW, SetupDiGetDeviceRegistryPropertyW, DIGCF_PRESENT, SP_DEVINFO_DATA,
     SPDRP_DEVICEDESC,
@@ -45,11 +46,12 @@ pub struct Device {
     nvidia: bool,         // VEN_10DE
     msi_supported: Option<u32>,
     device_policy: Option<u32>,
-    // True for the storage device that backs the Windows volume. Tuning the
-    // interrupt policy of the BOOT disk's controller is the one change the boot
-    // watchdog can't recover from — if that controller stops delivering
-    // interrupts the OS can't read the disk, so gridlock-svc never loads to
-    // revert. We refuse it outright (the apply gate) and grey it out here.
+    // True for the storage controller that backs the Windows volume — and for
+    // EVERY storage controller when the boot disk couldn't be identified. Tuning
+    // the boot controller's interrupt policy is the one change the boot watchdog
+    // can't recover from — if it stops delivering interrupts the OS can't read
+    // the disk, so gridlock-svc never loads to revert. Unknown ⇒ assume any of
+    // them might be it. We refuse it outright (the apply gate) and grey it out.
     is_boot_disk: bool,
 }
 
@@ -103,32 +105,79 @@ pub(crate) fn enumerate(class: &GUID) -> Vec<(String, String)> {
     out
 }
 
+// Device instance id of `instance`'s parent in the PnP tree. A disk node
+// (SCSI\Disk&Ven_NVMe…) has no interrupts of its own — Interrupt Management
+// lives on its parent, the PCI storage controller — so the storage lever
+// targets the parent.
+fn parent_instance(instance: &str) -> Option<String> {
+    let w: Vec<u16> = instance.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut node = 0u32;
+        if CM_Locate_DevNodeW(&mut node, PCWSTR(w.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS {
+            return None;
+        }
+        let mut parent = 0u32;
+        if CM_Get_Parent(&mut parent, node, 0) != CR_SUCCESS {
+            return None;
+        }
+        let mut buf = [0u16; 512];
+        if CM_Get_Device_IDW(parent, &mut buf, 0) != CR_SUCCESS {
+            return None;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..n])).filter(|s| s.to_ascii_uppercase().starts_with("PCI\\"))
+    }
+}
+
+// NVMe disks → their PCI controllers (deduped; desc taken from the disk so the
+// user recognises it). Disks whose controller can't be resolved are skipped —
+// writing to the disk node itself would be a silent no-op.
+fn storage_controllers() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (disk, desc) in enumerate(&GUID_DISKDRIVE) {
+        if !disk.to_ascii_uppercase().contains("NVME") {
+            continue;
+        }
+        if let Some(ctrl) = parent_instance(&disk) {
+            if !out.iter().any(|(c, _)| c.eq_ignore_ascii_case(&ctrl)) {
+                out.push((ctrl, format!("{desc} (controller)")));
+            }
+        }
+    }
+    out
+}
+
 // Build + cache the device list (GPUs first, then NVMe/storage).
 fn refresh() -> Vec<Device> {
-    // Identify the boot disk's device instance so we can flag (and the apply gate
-    // can refuse) interrupt changes on the one controller a bad setting could
+    // Identify the boot disk's controller so we can flag (and the apply gate can
+    // refuse) interrupt changes on the one controller a bad setting could
     // permanently brick. Cached in the capability module — hardware is fixed.
-    let boot_inst = crate::capability::boot_disk().map(|(_, i)| i).unwrap_or_default();
+    // If it can't be resolved, every storage controller is treated as the boot
+    // one (fail closed).
+    let boot_ctrl = crate::capability::boot_disk()
+        .map(|(_, i)| i)
+        .filter(|i| !i.is_empty())
+        .and_then(|i| parent_instance(&i));
     let mut devs = Vec::new();
     let mut push = |kind: &'static str, list: Vec<(String, String)>| {
         for (instance, desc) in list {
             let (msi, pol) = read_state(&instance);
             let nvidia = instance.to_ascii_uppercase().contains("VEN_10DE");
-            let is_boot_disk =
-                kind == "Storage" && !boot_inst.is_empty() && instance.eq_ignore_ascii_case(&boot_inst);
+            let is_boot_disk = kind == "Storage"
+                && boot_ctrl.as_ref().map_or(true, |b| instance.eq_ignore_ascii_case(b));
             devs.push(Device { index: 0, kind, desc, nvidia, instance, msi_supported: msi, device_policy: pol, is_boot_disk });
         }
     };
     push("GPU", enumerate(&GUID_DISPLAY));
-    // Only physical NVMe/disk controllers benefit; keep the list focused on NVMe.
-    push("Storage", enumerate(&GUID_DISKDRIVE).into_iter().filter(|(i, _)| i.to_ascii_uppercase().contains("NVME")).collect());
+    // Only NVMe controllers benefit; keep the list focused on them.
+    push("Storage", storage_controllers());
     for (n, d) in devs.iter_mut().enumerate() { d.index = n; }
     *SNAPSHOT.lock().unwrap() = devs.clone();
     devs
 }
 
 // ── Commands ─────────────────────────────────────────────────
-#[tauri::command]
+#[tauri::command(async)]
 pub fn msimode_list() -> Value {
     // Shared AC status (blocked folds in a failed probe ⇒ fail closed in the UI,
     // matching the gate in msimode_apply) + this lever's device snapshot.
@@ -141,7 +190,11 @@ pub fn msimode_list() -> Value {
 /// Enable/disable MSI and optionally pin interrupt affinity to `cores` (CPU
 /// indices). AC-gated, admin-only, captures the original first, reboot to take effect.
 #[tauri::command]
-pub fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
+pub async fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
+    crate::util::blocking(move || msimode_apply_sync(index, enable_msi, cores)).await
+}
+
+fn msimode_apply_sync(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
     if let Some(blocked) = crate::anticheat::gate("MSI mode / interrupt affinity") { return blocked; }
     if !crate::process_is_elevated() {
         return json!({ "ok": false, "needs_admin": true, "error": "Interrupt tuning is system-wide — restart GridLock as administrator." });
@@ -155,7 +208,14 @@ pub fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
     // the one failure the boot watchdog can't recover from.
     if dev.is_boot_disk {
         return json!({ "ok": false,
-            "error": "This is the Windows boot disk controller — GridLock won't change its interrupt policy (a bad setting could prevent boot and isn't auto-recoverable)." });
+            "error": "This is (or may be) the Windows boot disk controller — GridLock won't change its interrupt policy (a bad setting could prevent boot and isn't auto-recoverable)." });
+    }
+    // Every requested core must exist: a mask naming absent CPUs (or no CPUs at
+    // all) makes the device's interrupts undeliverable.
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(64) as u32;
+    if let Some(bad) = cores.iter().find(|&&c| c >= cpus) {
+        return json!({ "ok": false,
+            "error": format!("CPU {bad} doesn't exist on this machine (valid: 0–{}).", cpus - 1) });
     }
     let base = enum_base(&dev.instance);
     let im = format!("{base}\\Device Parameters\\Interrupt Management");
@@ -165,9 +225,19 @@ pub fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
     // before any write — reused for BOTH the restore manifest (Restore Points UI)
     // and the boot-watchdog undo log armed below.
     let dev_label = if dev.desc.is_empty() { dev.instance.clone() } else { dev.desc.clone() };
-    let msi_orig = dword(restore::reg_read_raw(&msi_key, "MSISupported"));
-    let pol_orig = dword(restore::reg_read_raw(&aff_key, "DevicePolicy"));
-    let aso_orig = bytes(restore::reg_read_raw(&aff_key, "AssignmentSetOverride"));
+    // An unreadable original must never be recorded as "absent": the undo would
+    // then delete a value that existed. Refuse before touching anything.
+    let read = |k: &str, n: &str| restore::reg_read_original(k, n);
+    let (msi_orig, pol_orig, aso_orig) = match (
+        read(&msi_key, "MSISupported"),
+        read(&aff_key, "DevicePolicy"),
+        read(&aff_key, "AssignmentSetOverride"),
+    ) {
+        (Ok(m), Ok(p), Ok(a)) => (dword(m), dword(p), bytes(a)),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+            return json!({ "ok": false, "error": format!("Couldn't back up the current interrupt settings, so nothing was changed: {e}") })
+        }
+    };
     let _ = restore::capture(
         &format!("msi_{}", dev.instance),
         &format!("MSI/IRQ affinity — {dev_label}"),
@@ -180,25 +250,13 @@ pub fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
         true,
     );
 
-    if let Err(e) = restore::reg_apply(&msi_key, "MSISupported", Some(&RegValue::Dword(enable_msi as u32))) {
-        return json!({ "ok": false, "error": e });
-    }
-    // Affinity is optional: only when the user pinned specific cores. DevicePolicy=4
-    // (IRQ_POLICY_SPECIFIED_PROCESSORS) requires the KAFFINITY bitmask override.
-    if !cores.is_empty() {
-        let mask = cores.iter().filter(|&&c| c < 64).fold(0u64, |m, &c| m | (1u64 << c));
-        if let Err(e) = restore::reg_apply(&aff_key, "DevicePolicy", Some(&RegValue::Dword(4)))
-            .and_then(|_| restore::reg_apply(&aff_key, "AssignmentSetOverride", Some(&RegValue::Raw { ty: 3 /* REG_BINARY */, bytes: mask.to_le_bytes().to_vec() })))
-        {
-            return json!({ "ok": false, "error": e });
-        }
-    }
-
-    // Arm the boot watchdog with the exact registry undo ops. If this reboot-to-
-    // revert change keeps the machine from reaching the desktop on the next boots,
-    // gridlock-svc replays these and clears the change automatically — the app
-    // can't self-heal a bricked boot, the LocalSystem service can. The matching
-    // restore-manifest id keeps the Restore Points UI and the marker consistent.
+    // Arm the boot watchdog with the exact registry undo ops BEFORE writing. If
+    // this reboot-to-revert change keeps the machine from reaching the desktop on
+    // the next boots, gridlock-svc replays these and clears the change
+    // automatically — the app can't self-heal a bricked boot, the LocalSystem
+    // service can. Arming first means a write failing halfway still leaves the
+    // partial change covered. The matching restore-manifest id keeps the Restore
+    // Points UI and the marker consistent.
     let mut undo = vec![crate::watchdog::RegOp::restore(
         &msi_key, "MSISupported", msi_orig.map(|d| (4u32 /* REG_DWORD */, d.to_le_bytes().to_vec())),
     )];
@@ -212,9 +270,36 @@ pub fn msimode_apply(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value {
     }
     // We're elevated here, so this is the right moment to make sure the service is
     // registered before the reboot it must survive.
-    let protected = crate::ensure_watchdog_service_installed();
-    if let Err(e) = crate::watchdog::arm(undo, vec![format!("msi_{}", dev.instance)], &format!("MSI/IRQ affinity — {dev_label}")) {
-        eprintln!("[watchdog] arm failed for {}: {e}", dev.instance);
+    let service = crate::ensure_watchdog_service_installed();
+    let armed = match crate::watchdog::arm(undo.clone(), vec![format!("msi_{}", dev.instance)], &format!("MSI/IRQ affinity — {dev_label}")) {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("[watchdog] arm failed for {}: {e}", dev.instance);
+            false
+        }
+    };
+    let protected = service && armed;
+
+    let write = || -> Result<(), String> {
+        restore::reg_apply(&msi_key, "MSISupported", Some(&RegValue::Dword(enable_msi as u32)))?;
+        // Affinity is optional: only when the user pinned specific cores.
+        // DevicePolicy=4 (IRQ_POLICY_SPECIFIED_PROCESSORS) requires the KAFFINITY
+        // bitmask override.
+        if !cores.is_empty() {
+            let mask = cores.iter().fold(0u64, |m, &c| m | (1u64 << c));
+            restore::reg_apply(&aff_key, "DevicePolicy", Some(&RegValue::Dword(4)))?;
+            restore::reg_apply(&aff_key, "AssignmentSetOverride",
+                Some(&RegValue::Raw { ty: 3 /* REG_BINARY */, bytes: mask.to_le_bytes().to_vec() }))?;
+        }
+        Ok(())
+    };
+    if let Err(e) = write() {
+        // Put back whatever was already written — never leave half a change
+        // pending its first boot.
+        for op in &undo {
+            let _ = crate::watchdog::apply_regop(op);
+        }
+        return json!({ "ok": false, "error": format!("{e} — no changes were kept.") });
     }
 
     json!({ "ok": true, "reboot_required": true, "watchdog_protected": protected,

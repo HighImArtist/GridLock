@@ -1,5 +1,6 @@
 # Pinned toolchain for reproducible GridLock builds.
-# Bump deliberately; the artifact hash in RELEASE_CHECKLIST.md is tied to this.
+# Bump deliberately: the MSI SHA-256 printed by build-msi.ps1 / install.ps1 is only
+# reproducible on this exact toolchain. Keep Cargo.toml `rust-version` in sync.
 [toolchain]
 channel = "1.96.0"
 components = ["rustfmt", "clippy"]

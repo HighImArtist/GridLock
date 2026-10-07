@@ -20,15 +20,22 @@ fn repair_cmd(target: &str) -> Option<(&'static str, &'static str)> {
         "dism_check" => ("DISM /Online /Cleanup-Image /CheckHealth", "DISM CheckHealth"),
         "dism_scan" => ("DISM /Online /Cleanup-Image /ScanHealth", "DISM ScanHealth"),
         "dism_restore" => ("DISM /Online /Cleanup-Image /RestoreHealth", "DISM RestoreHealth"),
-        "chkdsk" => ("chkdsk C: /scan", "CHKDSK online scan"),
+        "chkdsk" => ("chkdsk $env:SystemDrive /scan", "CHKDSK online scan"),
         "net_reset" => (
             "ipconfig /flushdns; netsh winsock reset; netsh int ip reset",
             "Network stack reset",
         ),
         "wu_reset" => (
-            "net stop wuauserv; net stop bits; net stop cryptsvc; \
-             Rename-Item C:\\Windows\\SoftwareDistribution SoftwareDistribution.old -Force -ErrorAction SilentlyContinue; \
-             net start cryptsvc; net start bits; net start wuauserv",
+            // A previous run's .old copy is cleared first — the rename used to
+            // fail silently on every second run while still reporting success.
+            // Services restart whatever happens; a failed rename fails the repair.
+            "net stop wuauserv; net stop bits; net stop cryptsvc; $ok = $true; \
+             try { $sd = Join-Path $env:SystemRoot 'SoftwareDistribution'; \
+                   if (Test-Path -LiteralPath \"$sd.old\") { Remove-Item -LiteralPath \"$sd.old\" -Recurse -Force -ErrorAction Stop }; \
+                   Rename-Item -LiteralPath $sd 'SoftwareDistribution.old' -ErrorAction Stop } \
+             catch { $ok = $false; Write-Error $_ } \
+             finally { net start cryptsvc; net start bits; net start wuauserv }; \
+             if (-not $ok) { exit 1 }",
             "Windows Update reset",
         ),
         _ => return None,

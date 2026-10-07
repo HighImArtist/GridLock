@@ -7,6 +7,7 @@
 // entries that share one id (each a distinct key\name). restore_one(id) reverts
 // the whole group, so the UI groups by id = one logical restore point per tweak.
 import { useEffect, useState } from 'react';
+import { History, RefreshCw, RotateCcw, TriangleAlert, Undo2 } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -21,6 +22,11 @@ interface RestoreTarget {
   element?: string;             // BcdElement
 }
 interface ManifestEntry { id: string; label: string; captured_at: number; target: RestoreTarget; reboot_to_revert: boolean }
+
+// `watchdog_status`: a reboot-to-revert change (MSI / IRQ affinity) waiting for
+// its first boot. gridlock-svc rolls it back if `threshold` boots in a row
+// never reach the desktop.
+interface WatchdogStatus { ok: boolean; armed: boolean; boot_count?: number; threshold?: number; reason?: string; armed_at?: number }
 
 interface RestorePoint { id: string; label: string; latest: number; count: number; reboot: boolean; targets: string[] }
 
@@ -69,11 +75,30 @@ function group(entries: ManifestEntry[]): RestorePoint[] {
 export function RestorePoints() {
   const [points, setPoints] = useState<RestorePoint[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // id being restored, or '*' for all
+  const [warning, setWarning] = useState<string | null>(null);
+  const [wd, setWd] = useState<WatchdogStatus | null>(null);
 
   async function refresh() {
-    const res = await invoke<{ ok: boolean; entries?: ManifestEntry[]; error?: string }>('list_manifest');
-    if (res?.ok) setPoints(group(res.entries ?? []));
+    const [res, w] = await Promise.all([
+      invoke<{ ok: boolean; entries?: ManifestEntry[]; error?: string; warning?: string | null }>('list_manifest'),
+      invoke<WatchdogStatus>('watchdog_status'),
+    ]);
+    if (res?.ok) { setPoints(group(res.entries ?? [])); setWarning(res.warning ?? null); }
     else { setPoints([]); showNotif(res?.error || 'Could not read restore manifest', '✕'); }
+    setWd(w ?? null);
+  }
+
+  function keepPendingChange() {
+    showConfirm(
+      'Keep the pending change?',
+      'This turns off the automatic boot rollback for it. If a later boot fails, Windows will NOT undo it for you — you would need Safe Mode or this page to revert it.',
+      () => void (async () => {
+        const r = await invoke<{ ok: boolean }>('watchdog_disarm');
+        if (r?.ok) { showNotif('Change kept — boot rollback turned off', '✓'); addAudit('WATCHDOG', 'Pending boot rollback cancelled by user', 'info'); }
+        else showNotif('Could not update the boot watchdog', '✕');
+        await refresh();
+      })(),
+    );
   }
 
   useEffect(() => { void refresh(); }, []);
@@ -121,59 +146,74 @@ export function RestorePoints() {
     <>
       <div className="page-header">
         <div className="page-title">Restore Points</div>
-        <div className="page-sub">Before GridLock changes anything, it writes down what the setting was. Undo any single change here, or put everything back at once.</div>
-      </div>
-
-      <div className="card mb8">
-        <div className="card-title">Saved Restore Points</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 10 }}>
-          When you Enable/Disable a tweak, GridLock records the <b>exact original value</b> (or “did not exist”) first, so a restore
-          puts the system back byte-for-byte. Captures are <b>first-write-wins</b> — re-applying never overwrites the true original.
-        </div>
-        <div className="btn-row" style={{ flexWrap: 'wrap' }}>
-          <button className="btn btn-ghost" disabled={busy !== null} onClick={() => void refresh()}>🔄 Refresh</button>
-          <button className="btn btn-danger" disabled={busy !== null || empty || points === null} onClick={restoreAllClicked}>
-            {busy === '*' ? 'Restoring…' : '↩ Restore All'}
+        <div className="page-sub">GridLock records each setting's original value before changing it. Undo one change, or everything.</div>
+        <div className="page-actions">
+          <button type="button" className="btn btn-quiet" disabled={busy !== null} onClick={() => void refresh()}>
+            <RefreshCw aria-hidden strokeWidth={1.75} /> Refresh
+          </button>
+          <button type="button" className="btn btn-danger" disabled={busy !== null || empty || points === null} onClick={restoreAllClicked}>
+            <RotateCcw aria-hidden strokeWidth={1.75} /> {busy === '*' ? 'Restoring…' : 'Restore all'}
           </button>
         </div>
+      </div>
 
-        <div style={{ marginTop: 12 }}>
-          {points === null ? (
-            <div style={{ fontSize: 12, color: 'var(--text3)' }}>Reading restore manifest…</div>
-          ) : empty ? (
-            <div style={{ fontSize: 12, color: 'var(--text3)' }}>
-              No restore points yet. Apply a tweak in <b>System Tweaks</b>, <b>Game FPS Boost</b> or the <b>Registry Editor</b> and its
-              original value is captured here automatically.
-            </div>
-          ) : (
-            points.map((p) => (
-              <div className="sec-item" key={p.id}>
-                <div className="sec-text">
-                  <div className="sec-name">
-                    {p.label}
-                    <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }}>
-                      {p.count} value{p.count === 1 ? '' : 's'}
-                    </span>
-                    {p.reboot && (
-                      <span className="sec-badge badge-neutral" style={{ fontSize: 9, marginLeft: 6 }} title="A restart is needed to fully revert this">
-                        ⟳ REBOOT
-                      </span>
-                    )}
-                    <span style={{ fontSize: 10, color: 'var(--text3)', marginLeft: 6 }}>captured {ago(p.latest)}</span>
-                  </div>
-                  <div className="sec-desc" style={{ fontFamily: 'var(--mono)', fontSize: 10.5, wordBreak: 'break-all' }}>
-                    {p.targets.join('  •  ')}
-                  </div>
-                </div>
-                <div className="btn-row" style={{ margin: 0 }}>
-                  <button className="btn btn-ghost" style={{ fontSize: 11 }} disabled={busy !== null} onClick={() => void restoreOne(p)}>
-                    {busy === p.id ? 'Restoring…' : '↩ Restore'}
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
+      {wd?.armed && (
+        <div className="card mb8" role="status">
+          <div className="card-title">
+            <History size={16} strokeWidth={1.75} aria-hidden className="opt-title-icon" />
+            Waiting for a reboot to confirm
+            <span className="sec-badge badge-blue opt-title-badge">watchdog armed</span>
+            <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={keepPendingChange}>Keep change now</button>
+          </div>
+          <div className="opt-body">
+            <b>{wd.reason || 'A boot-level change'}</b> takes effect on the next restart. If Windows fails to reach the desktop
+            {' '}<span className="num">{wd.threshold ?? 3}</span> times in a row, GridLock's boot watchdog rolls it back automatically
+            {wd.boot_count ? <> (<span className="num">{wd.boot_count}</span> failed boot{wd.boot_count > 1 ? 's' : ''} so far)</> : ''}. A normal sign-in confirms it.
+          </div>
         </div>
+      )}
+
+      {warning && (
+        <div className="alert alert-warn" role="status">
+          <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>{warning}</div>
+        </div>
+      )}
+
+      <div className="card">
+        <div className="card-title">
+          Saved restore points
+          {points && points.length > 0 && <span className="meta">{points.length} {points.length === 1 ? 'point' : 'points'}</span>}
+        </div>
+        <div className="opt-card-sub">
+          The exact original value (or "did not exist") is captured first, so a restore is byte-for-byte. Captures are first-write-wins — re-applying never overwrites the true original.
+        </div>
+        {points === null ? (
+          <div className="empty" role="status">Reading restore manifest…</div>
+        ) : empty ? (
+          <div className="empty">
+            No restore points yet. Apply a tweak in System Tweaks, Game FPS Boost or the Registry Editor and its original value is captured here.
+          </div>
+        ) : (
+          points.map((p) => (
+            <div className="sec-item" key={p.id}>
+              <div className="sec-text">
+                <div className="sec-name">
+                  {p.label}
+                  <span className="sec-badge badge-neutral">{p.count} value{p.count === 1 ? '' : 's'}</span>
+                  {p.reboot && (
+                    <span className="sec-badge badge-warn" title="A restart is needed to fully revert this">restart</span>
+                  )}
+                </div>
+                <div className="sec-desc opt-targets">{p.targets.join('  ·  ')}</div>
+              </div>
+              <span className="num opt-ago" title={new Date(p.latest * 1000).toLocaleString()}>{ago(p.latest)}</span>
+              <button type="button" className="btn btn-quiet" disabled={busy !== null} onClick={() => void restoreOne(p)} aria-label={`Undo ${p.label}`}>
+                <Undo2 aria-hidden strokeWidth={1.75} /> {busy === p.id ? 'Restoring…' : 'Undo'}
+              </button>
+            </div>
+          ))
+        )}
       </div>
     </>
   );

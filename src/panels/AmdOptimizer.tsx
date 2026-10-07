@@ -11,6 +11,8 @@ import { addAudit } from '../ui/audit';
 import { useCapabilities } from '../capabilities';
 import { TweakRows } from '../components/TweakRows';
 import type { RegTweak } from '../ui/tweakrows';
+import { Switch } from '../components/Controls';
+import { Info, ShieldCheck } from 'lucide-react';
 
 interface ParkingStatus {
   ok: boolean;
@@ -22,6 +24,7 @@ interface ParkingStatus {
 export function AmdOptimizer() {
   const caps = useCapabilities();
   const [parking, setParking] = useState<ParkingStatus | undefined>();
+  const [parkBusy, setParkBusy] = useState(false);
 
   const refresh = () => {
     void invoke<ParkingStatus>('core_parking_status').then((r) => setParking(r ?? { ok: false }));
@@ -59,46 +62,42 @@ export function AmdOptimizer() {
   const showCpu = !caps || caps.cpu_is_amd; // fail-open until caps resolve
   const showGpu = !caps || caps.has_amd;
 
+  const parkOff = !!parking?.ok && !!parking.parking_disabled;
+  const parkText = !parking ? '…' : !parking.ok ? 'unknown' : parking.parking_disabled ? 'parking off' : `${parking.min_unparked_pct}% floor`;
+
   return (
     <>
       <div className="page-header">
         <div className="page-title">AMD Optimizer</div>
-        <div className="page-sub">Safe Ryzen and Radeon settings. Every change is saved to Restore Points before it is made, so you can always put it back.</div>
+        <div className="page-sub">Safe Ryzen and Radeon settings, each captured to Restore Points before it is changed.</div>
       </div>
 
       {caps && !caps.cpu_is_amd && !caps.has_amd && (
-        <div className="card mb8">
-          <div className="card-title">No AMD hardware detected</div>
-          <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-            This panel's levers apply to AMD Ryzen CPUs and Radeon GPUs only. Nothing here would have any effect on this machine.
-          </div>
+        <div className="alert alert-info">
+          <span className="alert-icon"><Info size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div><b>No AMD hardware detected.</b> These levers apply to Ryzen CPUs and Radeon GPUs only — nothing here would affect this machine.</div>
         </div>
       )}
 
       {showCpu && (
         <div className="card mb8">
-          <div className="card-title">Ryzen CPU — Core Parking</div>
+          <div className="card-title">Ryzen CPU — core parking</div>
           <div className="sec-item">
             <div className="sec-text">
-              <div className="sec-name">
-                Keep all cores unparked
-                {parking?.ok && (
-                  <span className={`sec-badge ${parking.parking_disabled ? 'badge-ok' : 'badge-neutral'}`} style={{ fontSize: 9, marginLeft: 6 }}>
-                    {parking.parking_disabled ? 'PARKING OFF' : `${parking.min_unparked_pct}% floor`}
-                  </span>
-                )}
-              </div>
+              <div className="sec-name">Keep all cores unparked</div>
               <div className="sec-desc">
-                Stops Windows parking cores between frames — steadier 1% lows on CCX-topology Ryzen parts where a parked core wakes in the
-                wrong cache complex. Documented power-plan setting (no driver, no MSR); the original value is captured to Restore Points before
-                the first change.
+                Stops Windows parking cores between frames — steadier 1% lows on CCX-topology Ryzen parts. Documented power-plan
+                setting (no driver, no MSR); the original value is captured to Restore Points first.
                 {parking && !parking.ok ? ` (${parking.error || 'Status unavailable on this scheme.'})` : ''}
               </div>
             </div>
-            <div className="btn-row" style={{ margin: 0 }}>
-              <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void setPark(true)}>Disable Parking</button>
-              <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void setPark(false)}>Windows Default</button>
-            </div>
+            <span className={`sec-badge ${parkOff ? 'badge-ok' : 'badge-neutral'} hw-state`} aria-hidden>{parkBusy ? 'saving' : parkText}</span>
+            <Switch
+              label={`Keep all cores unparked: ${parkText}`}
+              checked={parkOff}
+              disabled={parkBusy || parking === undefined}
+              onChange={(next) => { setParkBusy(true); void setPark(next).finally(() => setParkBusy(false)); }}
+            />
           </div>
         </div>
       )}
@@ -109,21 +108,20 @@ export function AmdOptimizer() {
           {ulpsTweaks.length > 0 ? (
             <TweakRows tweaks={ulpsTweaks} auditTag="AMD" />
           ) : (
-            <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-              No safe driver-level levers detected. ULPS (the one registry toggle GridLock supports without a kernel driver) isn't exposed by
-              this driver — typical for single-GPU systems, where it never engages. Generic GPU tweaks (HAGS, Game Mode, DVR) live in{' '}
-              <b>Game FPS Boost</b>.
-            </div>
+            <p className="hw-para hw-para-flush">
+              No safe driver-level levers detected. ULPS (the one registry toggle GridLock supports without a kernel driver) isn't
+              exposed by this driver — typical for single-GPU systems. Generic GPU tweaks (HAGS, Game Mode, DVR) live in <b>Game FPS Boost</b>.
+            </p>
           )}
         </div>
       )}
 
-      <div className="card mb8" style={{ borderLeft: '3px solid var(--accent)' }}>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          🛡 <b>Scope, honestly:</b> AMD doesn't ship a public usermode tuning API the way NVIDIA ships NVAPI — clock/voltage control would need
-          a kernel driver, which GridLock never installs. That's why this panel stays small: power-plan scheduling and the ULPS switch are the
-          levers that are actually safe to reach. Power plans and the shared Windows gaming tweaks in <b>Game FPS Boost</b> apply to Ryzen
-          systems in full.
+      <div className="alert alert-info">
+        <span className="alert-icon"><ShieldCheck size={16} strokeWidth={1.75} aria-hidden /></span>
+        <div>
+          <b>Scope:</b> AMD has no public usermode tuning API like NVAPI — clock and voltage control would need a kernel driver,
+          which GridLock never installs. Power-plan scheduling and ULPS are the levers that are safe to reach; the shared Windows
+          gaming tweaks in <b>Game FPS Boost</b> apply to Ryzen systems in full.
         </div>
       </div>
     </>
