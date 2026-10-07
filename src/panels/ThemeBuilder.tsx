@@ -3,7 +3,7 @@
 // (persisted + re-applied on boot). Plus short pointers for theming the rest of
 // the Windows desktop (Wallpaper Engine, MyDockFinder, Rainmeter, Windhawk).
 import { useState } from 'react';
-import { Check, RotateCcw } from 'lucide-react';
+import { Check, Eye, Image, LayoutDashboard, Monitor, Palette, PanelBottom, Pipette, Puzzle, RotateCcw, SwatchBook, type LucideIcon } from 'lucide-react';
 import { applyAccent, currentAccent, PRESETS } from '../theme';
 import { showNotif } from '../ui/notify';
 import { Switch } from '../components/Controls';
@@ -16,6 +16,10 @@ const DESKTOP: { name: string; source: string; free: boolean; desc: string }[] =
   { name: 'Rainmeter', source: 'free · DeBloater', free: true, desc: 'Desktop widgets (clocks, CPU/RAM/GPU meters, music controls). Install from DeBloater, App installer, Customization; load a skin suite such as Mond or JaxCore (.rmskin). Most skins take an accent colour in their .ini.' },
   { name: 'Windhawk', source: 'free · DeBloater', free: true, desc: 'A mod marketplace for Windows itself — old taskbar, Start menu and Explorer tweaks, toggled live. Install from DeBloater; enable one mod at a time so it is easy to back out.' },
 ];
+
+const DESKTOP_ICONS: Record<string, LucideIcon> = {
+  'Wallpaper Engine': Image, MyDockFinder: PanelBottom, Rainmeter: LayoutDashboard, Windhawk: Puzzle,
+};
 
 export function ThemeBuilder() {
   const [accent, setAccent] = useState(currentAccent());
@@ -34,6 +38,7 @@ export function ThemeBuilder() {
 
       <div className="card mb8">
         <div className="card-title">
+          <Palette aria-hidden strokeWidth={1.75} />
           Accent colour
           <button type="button" className="btn btn-quiet" onClick={reset} disabled={isActive(DEFAULT.hex)}>
             <RotateCcw aria-hidden strokeWidth={1.75} /> Reset to default
@@ -41,6 +46,7 @@ export function ThemeBuilder() {
         </div>
 
         <div className="sec-item">
+          <span className="sec-icon"><SwatchBook size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">Presets</div>
             <div className="sec-desc">Tuned for the graphite surfaces — text in the accent stays readable.</div>
@@ -64,6 +70,7 @@ export function ThemeBuilder() {
         </div>
 
         <div className="sec-item">
+          <span className="sec-icon"><Pipette size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">Custom colour</div>
             <div className="sec-desc">Any hex colour. Mid-luminance colours work best on dark surfaces.</div>
@@ -73,6 +80,7 @@ export function ThemeBuilder() {
         </div>
 
         <div className="sec-item">
+          <span className="sec-icon"><Eye size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">Preview</div>
             <div className="sec-desc">How the accent reads on controls and state.</div>
@@ -88,12 +96,13 @@ export function ThemeBuilder() {
       </div>
 
       <div className="card">
-        <div className="card-title">Theming the rest of Windows<span className="meta">third-party</span></div>
+        <div className="card-title"><Monitor aria-hidden strokeWidth={1.75} />Theming the rest of Windows<span className="meta">third-party</span></div>
         <div className="opt-card-sub">
           GridLock only themes itself. These trusted apps cover the desktop; none touch anti-cheat, and all can be turned off any time.
         </div>
         {DESKTOP.map((d) => (
           <div className="sec-item" key={d.name}>
+            <span className="sec-icon">{(() => { const Icon = DESKTOP_ICONS[d.name] ?? Monitor; return <Icon size={16} strokeWidth={1.75} aria-hidden />; })()}</span>
             <div className="sec-text">
               <div className="sec-name">{d.name}</div>
               <div className="sec-desc">{d.desc}</div>

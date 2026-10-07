@@ -3,7 +3,7 @@
 // drivers, so EAC/BattlEye/Vanguard run unaffected. Same registry tweaks and
 // apply_oc_profile power-plan switch as v2.
 import { useRef } from 'react';
-import { RotateCcw, ShieldCheck, Zap } from 'lucide-react';
+import { Cpu, Gauge, Monitor, MousePointer2, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -111,23 +111,24 @@ export function FpsBoost() {
       <ProofRun lever="fps-boost" label="FPS Boost" />
 
       <div className="card mb8">
-        <div className="card-title">Game recording and fullscreen<span className="meta">{PIPELINE.length} settings</span></div>
+        <div className="card-title"><Monitor aria-hidden strokeWidth={1.75} />Game recording and fullscreen<span className="meta">{PIPELINE.length} settings</span></div>
         <TweakRows ref={pipeline} tweaks={PIPELINE} auditTag="FPS BOOST" />
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Processor and network priority<span className="meta">{SCHEDULER.length} settings</span></div>
+        <div className="card-title"><Cpu aria-hidden strokeWidth={1.75} />Processor and network priority<span className="meta">{SCHEDULER.length} settings</span></div>
         <TweakRows ref={scheduler} tweaks={SCHEDULER} auditTag="FPS BOOST" />
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Input and visuals<span className="meta">{INPUT.length} settings</span></div>
+        <div className="card-title"><MousePointer2 aria-hidden strokeWidth={1.75} />Input and visuals<span className="meta">{INPUT.length} settings</span></div>
         <TweakRows ref={input} tweaks={INPUT} auditTag="FPS BOOST" />
       </div>
 
       <div className="card">
-        <div className="card-title">Power plan</div>
+        <div className="card-title"><Zap aria-hidden strokeWidth={1.75} />Power plan</div>
         <div className="sec-item">
+          <span className="sec-icon"><Gauge size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="sec-text">
             <div className="sec-name">High Performance power plan</div>
             <div className="sec-desc">Stops the processor idling down between frames, so it is always ready for the next one. Balanced puts the normal Windows setting back.</div>

@@ -4,6 +4,7 @@
 // viewport shows the error; navigation keeps working and the user can retry.
 // App keys this by panel id, so switching panels always starts with a clean slate.
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { TriangleAlert } from 'lucide-react';
 
 // Chromium/WebView2: "Failed to fetch dynamically imported module"; WebKit:
 // "Importing a module script failed".
@@ -47,6 +48,7 @@ export class PanelBoundary extends Component<Props, State> {
         </div>
         <div className="card" role="alert">
           <div className="card-title">
+            <TriangleAlert aria-hidden strokeWidth={1.75} />
             Something went wrong
             <button type="button" className="btn btn-ghost" onClick={this.retry}>Try again</button>
           </div>

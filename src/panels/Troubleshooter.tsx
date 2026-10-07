@@ -4,8 +4,8 @@
 // output into the console box. Same backend commands as v2 — all Microsoft tools.
 import { useEffect, useState } from 'react';
 import {
-  BatteryMedium, Bluetooth, CircleCheck, Globe, Keyboard, Mic, Plug, Printer, RefreshCw, Search, ShieldCheck,
-  TriangleAlert, Volume2, Wifi, type LucideIcon,
+  BatteryMedium, Bluetooth, CircleCheck, FileSearch, Globe, HardDrive, Keyboard, Mic, Plug, Printer, RefreshCw, Search, ShieldCheck,
+  Stethoscope, TriangleAlert, Volume2, Wifi, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
@@ -18,6 +18,10 @@ interface DriverScan { ok: boolean; error?: string; problem_devices?: { status: 
 interface PackLaunch { ok: boolean; via?: string; msg?: string; error?: string }
 interface AcHit { name: string; vendor: string; games: string; kernel: boolean; installed: boolean; running: boolean; via: string[] }
 interface AcCheck { ok: boolean; error?: string; blocked?: boolean; probe_failed?: boolean; anticheats?: AcHit[] }
+
+const REPAIR_ICONS: Record<string, LucideIcon> = {
+  sfc: Wrench, dism_check: FileSearch, dism_scan: FileSearch, dism_restore: Wrench, chkdsk: HardDrive, net_reset: Wifi, wu_reset: RefreshCw,
+};
 
 const REPAIRS: { id: string; label: string; desc: string; mins: string; confirm?: string }[] = [
   { id: 'sfc', label: 'SFC /scannow', desc: 'Checks every core Windows file against a known-good copy and repairs any that have been damaged or replaced. The first thing to try when Windows is misbehaving.', mins: '5–20 min', confirm: 'This checks and repairs all of Windows\' core files. It is safe to run, but it takes 5-20 minutes and you should not interrupt it once it starts.' },
@@ -127,12 +131,13 @@ export function Troubleshooter() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Repair Windows files and drive<span className="meta">needs administrator</span></div>
+        <div className="card-title"><Wrench aria-hidden strokeWidth={1.75} />Repair Windows files and drive<span className="meta">needs administrator</span></div>
         <div className="opt-card-sub">
           Classic order for a corrupted Windows: DISM CheckHealth, ScanHealth, RestoreHealth, then SFC /scannow, then CHKDSK. One repair runs at a time.
         </div>
         {REPAIRS.map((r) => (
           <div className="sec-item" key={r.id}>
+            <span className="sec-icon">{(() => { const Icon = REPAIR_ICONS[r.id] ?? Wrench; return <Icon size={16} strokeWidth={1.75} aria-hidden />; })()}</span>
             <div className="sec-text">
               <div className="sec-name">{r.label}</div>
               <div className="sec-desc">{r.desc}</div>
@@ -153,6 +158,7 @@ export function Troubleshooter() {
 
       <div className="card mb8">
         <div className="card-title">
+          <Plug aria-hidden strokeWidth={1.75} />
           Driver problems
           <button type="button" className="btn btn-ghost" disabled={driverBtnBusy} onClick={() => void driverScan()}>
             <Search aria-hidden strokeWidth={1.75} /> {driverBtnBusy ? 'Scanning…' : 'Scan devices'}
@@ -171,6 +177,7 @@ export function Troubleshooter() {
             <>
               {driverResult.problem_devices!.map((d, i) => (
                 <div className="sec-item" key={i}>
+                  <span className="sec-icon"><Plug size={16} strokeWidth={1.75} aria-hidden /></span>
                   <div className="sec-text">
                     <div className="sec-name">{d.name}</div>
                     <div className="sec-desc">{d.class}</div>
@@ -186,7 +193,7 @@ export function Troubleshooter() {
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Windows troubleshooters</div>
+        <div className="card-title"><Stethoscope aria-hidden strokeWidth={1.75} />Windows troubleshooters</div>
         <div className="opt-card-sub">
           Launches Microsoft's own diagnostic packs. On newer Windows 11 builds where the classic wizards are retired, the matching Settings page opens instead.
         </div>
@@ -201,6 +208,7 @@ export function Troubleshooter() {
 
       <div className="card">
         <div className="card-title">
+          <ShieldCheck aria-hidden strokeWidth={1.75} />
           Anti-cheat on this PC
           <button type="button" className="btn btn-quiet" onClick={() => void acCheck()}>
             <RefreshCw aria-hidden strokeWidth={1.75} /> Detect again
@@ -234,6 +242,7 @@ export function Troubleshooter() {
               )}
               {acResult.anticheats!.map((a, i) => (
                 <div className="sec-item" key={i}>
+                  <span className="sec-icon"><ShieldCheck size={16} strokeWidth={1.75} aria-hidden /></span>
                   <div className="sec-text">
                     <div className="sec-name">{a.name}{a.kernel && <span className="sec-badge badge-neutral">kernel-level</span>}</div>
                     <div className="sec-desc">{a.vendor} — {a.games}</div>

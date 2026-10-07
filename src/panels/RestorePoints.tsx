@@ -182,6 +182,7 @@ export function RestorePoints() {
 
       <div className="card">
         <div className="card-title">
+          <History aria-hidden strokeWidth={1.75} />
           Saved restore points
           {points && points.length > 0 && <span className="meta">{points.length} {points.length === 1 ? 'point' : 'points'}</span>}
         </div>
@@ -197,6 +198,7 @@ export function RestorePoints() {
         ) : (
           points.map((p) => (
             <div className="sec-item" key={p.id}>
+              <span className="sec-icon"><History size={16} strokeWidth={1.75} aria-hidden /></span>
               <div className="sec-text">
                 <div className="sec-name">
                   {p.label}
