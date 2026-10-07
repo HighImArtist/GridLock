@@ -3,8 +3,9 @@
 //     and Microsoft Pre-installed, with manual per-app removal and a curated
 //     Auto-Delete (backend allowlist). Removals are per-user and reinstallable
 //     from the Store.
-//   • App Installer — live-filtered, scrollable, categorized winget catalog;
-//     installs run silently via the allowlisted debloat_install command.
+//   • App Installer — ~150 apps in WinUtil-style categories with a category
+//     filter + search (memoised), installed silently via the allowlisted
+//     debloat_install command.
 // All system actions live in the Rust `debloat` module; this panel only selects.
 import { AppIcon } from '../components/AppIcon';
 import { useMemo, useState } from 'react';
@@ -17,13 +18,12 @@ import { showNotif } from '../ui/notify';
 import { showConfirm } from '../ui/confirm';
 import { addAudit } from '../ui/audit';
 
-interface RemovableApp { appx: string; name: string; desc: string; installed: boolean }
+interface RemovableApp { appx: string; name: string; desc: string; auto: boolean; installed: boolean }
 interface RemovableResult { ok: boolean; error?: string; apps?: RemovableApp[] }
-interface CatalogApp { id: string; name: string; category: string }
-interface CatalogResult { ok: boolean; apps?: CatalogApp[] }
+interface CatalogApp { id: string; name: string; category: string; desc?: string }
+interface CatalogResult { ok: boolean; apps?: CatalogApp[]; categories?: string[] }
 
 type Tab = 'manager' | 'installer';
-const CATEGORY_ORDER = ['Runtimes & Dev', 'Communication', 'Launchers', 'General Tools', 'Customization'];
 
 // ── App Manager ──────────────────────────────────────────────
 function ManagerRow({ app, onRemoved }: { app: RemovableApp; onRemoved: () => void }) {
@@ -44,7 +44,10 @@ function ManagerRow({ app, onRemoved }: { app: RemovableApp; onRemoved: () => vo
     <div className="sec-item">
       <AppIcon id={app.appx} />
       <div className="sec-text">
-        <div className="sec-name">{app.name}</div>
+        <div className="sec-name">
+          {app.name}
+          {app.auto && <span className="sec-badge badge-neutral" title="Included in Auto-delete bloatware">auto</span>}
+        </div>
         <div className="sec-desc">{app.desc}</div>
       </div>
       <span className={`sec-badge ${app.installed ? 'badge-ok' : 'badge-neutral'}`}>{busy ? 'removing' : app.installed ? 'installed' : 'not installed'}</span>
@@ -60,11 +63,14 @@ function AppManager() {
   const [autoBusy, setAutoBusy] = useState(false);
   const apps = data?.apps ?? [];
   const installedCount = apps.filter((a) => a.installed).length;
+  const autoTargets = apps.filter((a) => a.auto && a.installed).map((a) => a.name);
 
   const autoDelete = () =>
     showConfirm(
       'Auto-Delete common bloatware?',
-      'Removes a curated set of common consumer bloat (News, Weather, Solitaire, Skype, Maps, consumer Teams, Clipchamp, Cortana, 3D Viewer, etc.) for the current user. Paint, Camera, Xbox, Media Player, Mail & Calendar and anything system-critical are left untouched. All are reinstallable from the Store.',
+      autoTargets.length
+        ? `Removes these for the current user: ${autoTargets.join(', ')}.\n\nOnly apps marked "auto" are touched — Paint, Camera, Calculator, Xbox, Outlook, Phone Link and anything system-critical are left alone. All are reinstallable from the Microsoft Store.`
+        : 'None of the apps marked "auto" are installed for this user, so there is nothing to remove.',
       async () => {
         setAutoBusy(true);
         const res = await invoke<{ ok: boolean; msg?: string; removed?: number; error?: string }>('debloat_auto');
@@ -98,8 +104,9 @@ function AppManager() {
           </div>
         </div>
         <div className="opt-card-sub">
-          Hand-picked, safe-to-remove Store apps. Removal is per-user and reinstallable from the Store; Auto-delete removes a
-          conservative curated set and never touches system-critical apps.
+          Hand-picked, safe-to-remove Store apps. Removal is per-user and reinstallable from the Store; Auto-delete removes only
+          the apps marked <b>auto</b>. Edge and WebView2 (which GridLock runs on), OneDrive, the Store, Photos and the Xbox
+          sign-in components that games need are never on this list.
         </div>
         {!data && error ? <LoadFailed what="the installed-apps list" onRetry={refresh} busy={loading} />
           : !data ? <div className="empty" role="status">Checking which apps are installed…</div>
@@ -123,7 +130,10 @@ function InstallRow({ app }: { app: CatalogApp }) {
   return (
     <div className="sec-item">
       <AppIcon id={app.id} />
-      <div className="sec-text"><div className="sec-name">{app.name}</div></div>
+      <div className="sec-text">
+        <div className="sec-name">{app.name}</div>
+        {app.desc && <div className="sec-desc">{app.desc}</div>}
+      </div>
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void install()} aria-label={`Install ${app.name}`}>
         {!busy && <Download aria-hidden strokeWidth={1.75} />}{busy ? 'Installing…' : 'Install'}
       </button>
@@ -131,75 +141,91 @@ function InstallRow({ app }: { app: CatalogApp }) {
   );
 }
 
+const ALL = 'all';
+
 function AppInstaller() {
   const { data, refresh, loading, error } = useSwr<CatalogResult>('debloat_catalog');
   const [query, setQuery] = useState('');
+  const [cat, setCat] = useState<string>(ALL);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const apps = data?.apps ?? [];
-  const searching = query.trim().length > 0;
+  const apps = useMemo(() => data?.apps ?? [], [data]);
+  const q = query.trim().toLowerCase();
 
-  // Category → apps map, in display order.
+  // Category order comes from the backend; any stray category is appended.
+  const order = useMemo(() => {
+    const listed = data?.categories ?? [];
+    const extra = [...new Set(apps.map((a) => a.category))].filter((c) => !listed.includes(c));
+    return [...listed, ...extra];
+  }, [data, apps]);
+
+  // Lower-cased haystack per app, built once per catalog load.
+  const hay = useMemo(() => new Map(apps.map((a) => [a.id, `${a.name} ${a.desc ?? ''} ${a.category}`.toLowerCase()])), [apps]);
+
+  // Category → apps, in display order (browse mode).
   const grouped = useMemo(() => {
     const map = new Map<string, CatalogApp[]>();
     for (const a of apps) {
       if (!map.has(a.category)) map.set(a.category, []);
       map.get(a.category)!.push(a);
     }
-    return CATEGORY_ORDER.filter((c) => map.has(c)).map((c) => [c, map.get(c)!] as const);
-  }, [apps]);
+    return order.filter((c) => map.has(c)).map((c) => [c, map.get(c)!] as const);
+  }, [apps, order]);
 
-  // Flat search results, only computed while typing.
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? apps.filter((a) => a.name.toLowerCase().includes(q)) : [];
-  }, [apps, query]);
+  // Flat list once a category is picked or a search is typed. Every word must match.
+  const filtered = useMemo(() => {
+    if (cat === ALL && !q) return [];
+    const words = q.split(/\s+/).filter(Boolean);
+    return apps.filter((a) => (cat === ALL || a.category === cat) && words.every((w) => hay.get(a.id)!.includes(w)));
+  }, [apps, hay, cat, q]);
 
-  const toggle = (cat: string) =>
-    setOpen((s) => { const n = new Set(s); n.has(cat) ? n.delete(cat) : n.add(cat); return n; });
+  const toggle = (c: string) =>
+    setOpen((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+  const browsing = cat === ALL && !q;
 
   return (
     <div className="card">
       <div className="card-title">
         <Download aria-hidden strokeWidth={1.75} />
         App installer
-        {apps.length > 0 && <span className="opt-title-meta">{apps.length} packages</span>}
+        {apps.length > 0 && <span className="opt-title-meta">{browsing ? `${apps.length} packages` : `${filtered.length} of ${apps.length}`}</span>}
       </div>
       <div className="opt-card-sub">
         Installed silently with <code>winget</code> using exact package ids — official sources only. Some installers (e.g. Visual Studio) still show their own UI.
+        Catalog cross-checked against Chris Titus Tech’s WinUtil (MIT).
       </div>
-      <div className="opt-search">
-        <Search aria-hidden size={14} strokeWidth={1.75} />
-        <input type="search" aria-label="Search apps" placeholder="Search apps" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="flex-gap8 opt-filter">
+        <div className="opt-search">
+          <Search aria-hidden size={14} strokeWidth={1.75} />
+          <input type="search" aria-label="Search apps" placeholder="Search apps" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value={ALL}>All categories</option>
+          {grouped.map(([c, list]) => <option key={c} value={c}>{c} ({list.length})</option>)}
+        </select>
       </div>
       <div className="opt-scroll">
         {!data && error ? (
           <LoadFailed what="the app catalog" onRetry={refresh} busy={loading} />
         ) : !data ? (
           <div className="empty" role="status">Loading catalog…</div>
-        ) : searching ? (
-          // Search mode: results only appear once you start typing.
-          results.length === 0
-            ? <div className="empty">No apps match "{query}".</div>
-            : results.map((a) => <InstallRow key={a.id} app={a} />)
+        ) : !browsing ? (
+          filtered.length === 0
+            ? <div className="empty">No apps match{q ? ` "${query}"` : ''}{cat !== ALL ? ` in ${cat}` : ''}.</div>
+            : filtered.map((a) => <InstallRow key={a.id} app={a} />)
         ) : (
-          // Browse mode: clean, collapsible category list (collapsed by default).
-          grouped.map(([cat, list]) => {
-            const isOpen = open.has(cat);
+          // Browse mode: collapsible category list (collapsed by default).
+          grouped.map(([c, list]) => {
+            const isOpen = open.has(c);
             const Chevron = isOpen ? ChevronDown : ChevronRight;
+            const domId = `cat-${c.replace(/\W+/g, '-')}`;
             return (
-              <div key={cat}>
-                <button
-                  type="button"
-                  className="btn-reset opt-cat"
-                  aria-expanded={isOpen}
-                  aria-controls={`cat-${cat.replace(/\W+/g, '-')}`}
-                  onClick={() => toggle(cat)}
-                >
+              <div key={c}>
+                <button type="button" className="btn-reset opt-cat" aria-expanded={isOpen} aria-controls={domId} onClick={() => toggle(c)}>
                   <Chevron aria-hidden size={14} strokeWidth={1.75} />
-                  <span className="opt-cat-name">{cat}</span>
+                  <span className="opt-cat-name">{c}</span>
                   <span className="num opt-cat-count">{list.length}</span>
                 </button>
-                {isOpen && <div id={`cat-${cat.replace(/\W+/g, '-')}`}>{list.map((a) => <InstallRow key={a.id} app={a} />)}</div>}
+                {isOpen && <div id={domId}>{list.map((a) => <InstallRow key={a.id} app={a} />)}</div>}
               </div>
             );
           })

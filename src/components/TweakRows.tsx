@@ -23,6 +23,7 @@ export interface TweakRowsHandle {
 
 async function readState(s: RegTweak): Promise<TweakState> {
   const r = await invoke<{ ok: boolean; exists: boolean; value: string }>('read_registry', { key: s.key, name: s.value_name });
+  if (r?.ok && !r.exists && s.off.remove) return 'off';
   if (!r?.ok || !r.exists) return 'default';
   if (r.value === s.on.value) return 'on';
   if (r.value === s.off.value) return 'off';
@@ -74,13 +75,17 @@ export const TweakRows = forwardRef<TweakRowsHandle, { tweaks: RegTweak[]; audit
     async function applyOne(s: RegTweak, dir: 'on' | 'off'): Promise<boolean> {
       const primary = s[dir];
       const writes: RegWrite[] = [
-        { key: s.key, value_name: s.value_name, value: primary.value, kind: primary.kind },
+        { key: s.key, value_name: s.value_name, value: primary.value, kind: primary.kind, remove: dir === 'off' && s.off.remove },
         ...(dir === 'on' ? s.also_on ?? [] : s.also_off ?? []),
       ];
       for (const w of writes) {
         // Pass the tweak id/label so the backend captures the ORIGINAL value to
         // the restore manifest before writing (individual + full rollback).
-        const res = await invoke<{ ok: boolean; error?: string }>('apply_registry', { key: w.key, name: w.value_name, value: w.value, kind: w.kind, id: s.id, label: s.name });
+        // `remove` writes delete the value instead (policy back to "not configured");
+        // the backend captures the original first, exactly like apply_registry.
+        const res = w.remove
+          ? await invoke<{ ok: boolean; error?: string }>('remove_registry', { key: w.key, name: w.value_name, id: s.id, label: s.name })
+          : await invoke<{ ok: boolean; error?: string }>('apply_registry', { key: w.key, name: w.value_name, value: w.value, kind: w.kind, id: s.id, label: s.name });
         if (!res?.ok) {
           const msg = res?.error || 'Write failed (admin rights may be required)';
           showNotif(msg, '✕');
