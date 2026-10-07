@@ -186,6 +186,8 @@ code, kbd, .mono { font-family: var(--mono); font-size: 12px; font-variant-numer
    .card-actions. A lone trailing button or .meta also right-aligns. */
 .card-title .card-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .card-title > .btn:last-child, .card-title > button:last-child, .card-title > .meta:last-child { margin-left: auto; }
+/* Leading icon of a section header (lucide, 15px). */
+.card-title > svg:first-child, .card-title > .ct-icon { width: 15px; height: 15px; color: var(--text3); flex-shrink: 0; }
 .card-title .meta { font: 11px var(--mono); color: var(--text3); font-weight: 400; }
 .card > .sec-item:first-of-type, .card > .card-title + .sec-item { margin-top: -10px; }
 .card > .sec-item:last-child { margin-bottom: -12px; }
@@ -264,6 +266,9 @@ kbd, .kbd {
 .seg button:hover { color: var(--text); }
 .seg button[aria-selected="true"], .seg button.active { background: var(--bg5); color: var(--text); }
 .seg button svg { width: 14px; height: 14px; }
+
+/* App identity tile (installer / debloat rows). */
+.app-icon { width: 28px; height: 28px; flex-shrink: 0; display: grid; place-items: center; border-radius: var(--radius); background: var(--bg4); border: 1px solid var(--border); color: var(--text2); }
 
 /* ── Switch ───────────────────────────────────────────────── */
 .switch { position: relative; width: 30px; height: 16px; flex-shrink: 0; display: inline-block; }
