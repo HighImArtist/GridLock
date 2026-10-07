@@ -1,0 +1,77 @@
+/* Network & Latency panel (lat-*). Builds only on system.css tokens. */
+
+.lat-specs { padding: 2px 0; }
+.lat-toggle { display: inline-flex; align-items: center; }
+
+/* Live progress */
+.lat-live { margin: 0 -14px; padding: 10px 14px; display: grid; gap: 8px; }
+.lat-steps { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text3); }
+.lat-step.is-on { color: var(--text); font-weight: 600; }
+.lat-step .num { font-size: 11px; color: var(--text4); margin-left: 2px; }
+.lat-bar { height: 3px; background: var(--bg5); border-radius: 3px; overflow: hidden; }
+.lat-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.25s linear; }
+.lat-live-nums { display: flex; gap: 20px; flex-wrap: wrap; font-size: 12px; color: var(--text3); }
+.lat-live-nums .num { color: var(--text); margin-left: 4px; }
+
+/* Result headline: grade letter + big mono numbers */
+.lat-headline { display: flex; gap: 18px; align-items: center; margin: 0 -14px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.lat-grade { font: 600 44px/1 var(--mono); min-width: 2.2ch; text-align: center; letter-spacing: -0.02em; }
+.lat-grade-sm { font: 600 12px var(--mono); }
+.lat-ok { color: var(--green); }
+.lat-warn { color: var(--orange); }
+.lat-danger { color: var(--red); }
+.lat-neutral { color: var(--text3); }
+.lat-summary { min-width: 0; display: grid; gap: 6px; }
+.lat-sentence { font-size: 13px; color: var(--text2); }
+.lat-sentence b { color: var(--text); font-weight: 600; }
+.lat-big { display: flex; gap: 22px; flex-wrap: wrap; align-items: baseline; }
+.lat-big > span { display: inline-flex; align-items: baseline; gap: 4px; }
+.lat-big .num { font: 500 22px/1.2 var(--mono); color: var(--text); }
+.lat-big small { font-size: 11px; color: var(--text3); }
+.lat-meta { font-size: 11px; color: var(--text3); }
+
+.lat-where { display: flex; gap: 10px; align-items: baseline; margin: 0 -14px; padding: 9px 14px; font-size: 12px; color: var(--text2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.lat-where .num { color: var(--text); }
+
+/* Tables */
+.lat-table-wrap { margin: 0 -14px; overflow-x: auto; }
+.card > .lat-table-wrap:last-child { margin-bottom: -12px; }
+.card-title + .lat-table-wrap { margin-top: -10px; }
+.lat-table th, .lat-table td { white-space: nowrap; }
+.lat-table th:first-child, .lat-table td:first-child { padding-left: 14px; }
+.lat-table .r { text-align: right; }
+.lat-table td.num { color: var(--text); }
+.lat-phase { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.lat-phase svg { color: var(--text3); }
+.lat-sub { color: var(--text3); font-size: 11px; }
+
+/* Latency-over-time line */
+.lat-chart { margin: 0 -14px; padding: 10px 14px 4px; border-bottom: 1px solid var(--border); }
+.lat-chart svg { display: block; width: 100%; height: 72px; }
+.lat-chart polyline { fill: none; stroke: var(--accent); stroke-width: 1.25; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.lat-band { fill: var(--text); opacity: 0.04; }
+.lat-band-upload { opacity: 0.07; }
+.lat-lost { stroke: var(--red); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.lat-chart-cap { position: relative; height: 16px; font-size: 11px; color: var(--text3); }
+.lat-chart-cap > span { position: absolute; top: 2px; white-space: nowrap; }
+.lat-chart-cap > .lat-chart-scale { right: 0; left: auto !important; }
+
+/* Collapsible sections (router guidance, myths) */
+.lat-details > summary { list-style: none; cursor: default; }
+.lat-details > summary::-webkit-details-marker { display: none; }
+.lat-details > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--text3); border-bottom: 1.5px solid var(--text3); transform: rotate(-45deg); transition: transform 0.12s; flex-shrink: 0; margin-left: 8px; }
+.lat-details > summary .meta { margin-left: auto; }
+.lat-details[open] > summary::after { transform: rotate(45deg); }
+.lat-details:not([open]) > summary { margin-bottom: -12px; border-bottom: 0; }
+.lat-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
+.card > .lat-details > .sec-item:last-child { margin-bottom: -12px; }
+.lat-myth-sub { margin-top: -10px; }
+.lat-guide { display: grid; gap: 10px; padding-bottom: 2px; }
+.lat-guide p, .lat-guide ol { margin: 0; }
+.lat-guide ol { padding-left: 18px; display: grid; gap: 4px; }
+.lat-brands { display: grid; gap: 6px; padding: 10px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); }
+.lat-guide code { color: var(--text); }
+
+@media (max-width: 720px) {
+  .lat-headline { flex-direction: column; align-items: flex-start; }
+}

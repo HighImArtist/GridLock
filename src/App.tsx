@@ -22,6 +22,7 @@ const PANELS: Record<string, () => Promise<{ default: ComponentType<PanelProps> 
   exe: () => import('./panels/ExeInterceptor').then((m) => ({ default: m.ExeInterceptor })),
   troubleshoot: () => import('./panels/Troubleshooter').then((m) => ({ default: m.Troubleshooter })),
   registry: () => import('./panels/RegistryEditor').then((m) => ({ default: m.RegistryEditor })),
+  latency: () => import('./panels/NetworkLatency').then((m) => ({ default: m.NetworkLatency })),
   fps: () => import('./panels/FpsBoost').then((m) => ({ default: m.FpsBoost })),
   nvidia: () => import('./panels/NvidiaOptimizer').then((m) => ({ default: m.NvidiaOptimizer })),
   amd: () => import('./panels/AmdOptimizer').then((m) => ({ default: m.AmdOptimizer })),
