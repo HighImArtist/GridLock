@@ -1,10 +1,13 @@
 // Network & Latency. A bufferbloat test (idle → download under load → upload
 // under load, latency probed every 100 ms) against Cloudflare's public
 // speed-test endpoints, graded like Waveform's test on the latency ADDED under
-// load. A gateway ping alongside tells Wi-Fi/LAN delay apart from router/ISP
-// queueing. Suggestions are ranked by real impact; the only switches are
-// reversible, evidence-based changes. Placebo "latency tweaks" are listed as
-// myths, not offered.
+// load (median, with a p90 grade, max and spike count beside it). A direction
+// is graded only when its load was really established; otherwise the result is
+// shown as incomplete with the reasons, never as a grade. A gateway ping
+// alongside gives a likely (not certain) split between Wi-Fi/LAN delay and
+// router/ISP queueing. Suggestions are ranked by real impact; the only switches
+// are reversible changes, and each says to re-run the test to see if it helped.
+// Placebo "latency tweaks" are listed as myths, not offered.
 import { useEffect, useState } from 'react';
 import {
   Activity, ArrowDown, ArrowUp, Cable, CircleCheck, Download, Gauge, History, Info, Play, RefreshCw, Router,
@@ -18,7 +21,7 @@ import { restartAsAdmin } from '../ui/elevation';
 import { createStore, useStore } from '../ui/jobs';
 import { Switch } from '../components/Controls';
 import type {
-  LatencyApplyResult, LatencyBottleneck, LatencyDetect, LatencyPhaseStats, LatencyProgress, LatencyResult,
+  LatencyApplyResult, LatencyBottleneck, LatencyDetect, LatencyDirLoad, LatencyPhaseStats, LatencyProgress, LatencyResult,
 } from '../types';
 
 // ── Persistence (per-viewer convenience; never required) ──────────────
@@ -26,8 +29,11 @@ const HISTORY_KEY = 'gridlock.latency.history';
 const LAST_KEY = 'gridlock.latency.last';
 const HISTORY_MAX = 10;
 
+// Fields after `bottleneck` were added later: entries saved by an older build
+// don't have them and must still load.
 interface HistoryEntry {
   t: number;
+  /** Median grade; null when the run was incomplete. */
   grade: string | null;
   down_added: number | null;
   up_added: number | null;
@@ -35,6 +41,71 @@ interface HistoryEntry {
   down_mbps: number | null;
   up_mbps: number | null;
   bottleneck: LatencyBottleneck;
+  grade_p90?: string | null;
+  incomplete?: boolean;
+  loss?: number | null;
+  errors?: number | null;
+  warnings?: number;
+  colo?: string | null;
+  server_ip?: string | null;
+  gateway?: string | null;
+  adapter?: string | null;
+  adapter_desc?: string | null;
+  medium?: string | null;
+  band?: string | null;
+  vpn?: boolean;
+}
+
+/** One-line path label: "Ethernet · Intel I225-V" / "Wi-Fi 5 GHz · … · VPN". */
+function pathLabel(h: HistoryEntry): string {
+  const kind = h.medium === 'wifi' ? `Wi-Fi${h.band ? ` ${h.band}` : ''}` : h.medium === 'ethernet' ? 'Ethernet' : h.medium === 'tunnel' ? 'Tunnel' : null;
+  return [kind, h.adapter_desc || h.adapter, h.vpn ? 'VPN' : null].filter(Boolean).join(' · ') || 'unknown';
+}
+
+/**
+ * Why `h` isn't directly comparable with `ref` (the newest run): a different
+ * Cloudflare edge, adapter, Wi-Fi band or VPN state. Unknown (old entries
+ * without context) is not treated as different. Empty = comparable.
+ */
+function pathDifferences(h: HistoryEntry, ref: HistoryEntry): string[] {
+  const out: string[] = [];
+  const differs = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a !== b;
+  if (differs(h.colo, ref.colo)) out.push(`edge ${h.colo} vs ${ref.colo}`);
+  if (differs(h.adapter_desc || h.adapter, ref.adapter_desc || ref.adapter)) out.push('different adapter');
+  else if (differs(h.medium, ref.medium)) out.push('different connection type');
+  else if (differs(h.band, ref.band)) out.push(`${h.band} vs ${ref.band}`);
+  if (h.vpn != null && ref.vpn != null && h.vpn !== ref.vpn) out.push(h.vpn ? 'over a VPN' : 'without the VPN');
+  return out;
+}
+
+function historyEntry(res: LatencyResult): HistoryEntry {
+  const p = res.path;
+  const loss = [res.down_load?.valid ? res.download.loss_pct : null, res.up_load?.valid ? res.upload.loss_pct : null]
+    .filter((x): x is number => x != null);
+  return {
+    t: res.finished_at * 1000 || Date.now(),
+    grade: res.incomplete ? null : res.grade,
+    grade_p90: res.incomplete ? null : res.grade_p90 ?? null,
+    incomplete: !!res.incomplete || !res.grade,
+    down_added: res.down_added_ms,
+    up_added: res.up_added_ms,
+    idle: res.idle.p50,
+    down_mbps: res.down_mbps,
+    up_mbps: res.up_mbps,
+    bottleneck: res.bottleneck,
+    loss: loss.length ? Math.max(...loss) : null,
+    errors: (res.idle.errors ?? 0) + (res.download.errors ?? 0) + (res.upload.errors ?? 0)
+      + (res.down_load?.errors ?? 0) + (res.up_load?.errors ?? 0),
+    warnings: res.warnings.length,
+    colo: res.colo,
+    server_ip: res.server_ip,
+    gateway: res.gateway,
+    adapter: p?.adapter ?? null,
+    adapter_desc: p?.adapter_desc ?? null,
+    medium: p?.medium ?? null,
+    band: p?.band ?? null,
+    vpn: p ? p.vpn : undefined,
+  };
 }
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -76,21 +147,27 @@ async function startTest() {
   }
   job.set({ running: false, progress: null, result: res, error: null });
   saveJson(LAST_KEY, res);
-  const entry: HistoryEntry = {
-    t: res.finished_at * 1000 || Date.now(),
-    grade: res.grade,
-    down_added: res.down_added_ms,
-    up_added: res.up_added_ms,
-    idle: res.idle.p50,
-    down_mbps: res.down_mbps,
-    up_mbps: res.up_mbps,
-    bottleneck: res.bottleneck,
-  };
+  const entry = historyEntry(res);
   const next = [entry, ...history.get()].slice(0, HISTORY_MAX);
   history.set(next);
   saveJson(HISTORY_KEY, next);
-  addAudit('LATENCY', `Bufferbloat grade ${res.grade ?? '?'} (+${fmtMs(res.down_added_ms)} ms down, +${fmtMs(res.up_added_ms)} ms up)`, 'ok');
+  if (entry.incomplete) {
+    addAudit('LATENCY', `Bufferbloat test incomplete, no grade: ${(res.incomplete_reasons ?? []).join(' ') || 'load not established in both directions'}`, 'warn');
+  } else {
+    addAudit('LATENCY',
+      `Bufferbloat grade ${res.grade} median / ${res.grade_p90 ?? '?'} p90 (+${fmtMs(res.down_added_ms)} ms down, +${fmtMs(res.up_added_ms)} ms up)${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`,
+      res.warnings.length ? 'warn' : 'ok');
+  }
 }
+
+/** Measured speed usable for sizing a cap: only from a direction whose load was established. */
+const validMbps = (r: LatencyResult | null, dir: 'down' | 'up'): number | null => {
+  if (!r) return null;
+  const d = dir === 'down' ? r.down_load : r.up_load;
+  // Results from older builds have no validity info: don't size from them.
+  if (!d?.valid) return null;
+  return dir === 'down' ? r.down_mbps : r.up_mbps;
+};
 
 // ── Formatting ────────────────────────────────────────────────────────
 const fmtMs = (v: number | null | undefined): string =>
@@ -109,12 +186,13 @@ const PHASE_PLAN: { id: string; secs: number }[] = [
 const TOTAL_SECS = PHASE_PLAN.reduce((a, p) => a + p.secs, 0);
 
 const WHERE: Record<LatencyBottleneck, { text: string; tone: 'ok' | 'warn' | 'neutral' }> = {
-  none: { text: 'No significant bloat. Your connection stays responsive when busy.', tone: 'ok' },
-  router: { text: 'Your router/modem or ISP queue. Your Wi-Fi/LAN stayed fast, so the fix is on the router (SQM).', tone: 'warn' },
-  lan: { text: 'Your Wi-Fi/LAN link. Your router itself got slower to answer under load.', tone: 'warn' },
-  both: { text: 'Both your Wi-Fi/LAN link and the router/ISP queue add delay.', tone: 'warn' },
-  unknown: { text: "Can't tell: your router didn't answer ping, so Wi-Fi/LAN delay can't be separated from router delay.", tone: 'neutral' },
+  none: { text: 'No significant bloat at the median. Your connection stays responsive when busy.', tone: 'ok' },
+  router: { text: 'Most likely your router/modem or ISP queue: the router answered ping about as fast as at idle, so the delay builds up past it. Router SQM is the usual fix.', tone: 'warn' },
+  lan: { text: 'Most likely your Wi-Fi/LAN link: the router itself got clearly slower to answer under load.', tone: 'warn' },
+  both: { text: 'Likely both: the router got slower to answer under load, and the internet path added clearly more on top.', tone: 'warn' },
+  unknown: { text: "Can't tell where the delay builds up from this run.", tone: 'neutral' },
 };
+const WHERE_CAVEAT = 'Routers answer ping at low priority, so the router timing is an indication, not proof.';
 
 const isWifi = (d: LatencyDetect | null) =>
   !!d && (!!d.wifi?.connected || d.adapter?.ndis === 9 || /802\.11|wireless|wi-?fi/i.test(`${d.adapter?.media ?? ''} ${d.adapter?.physical ?? ''}`));
@@ -162,7 +240,7 @@ export function NetworkLatency() {
   const cancel = () => { void invoke('latency_cancel'); };
 
   const suggestions = buildSuggestions(detect, result);
-  const showRouter = !!result && gradeBad(result.grade) && result.bottleneck !== 'lan';
+  const showRouter = !!result && !result.incomplete && gradeBad(result.grade) && result.bottleneck !== 'lan';
 
   return (
     <>
@@ -187,9 +265,11 @@ export function NetworkLatency() {
           </div>
         </div>
         <div className="opt-card-sub">
-          Idle 5 s, then 6 parallel downloads for 12 s, a 2 s pause, then 4 parallel uploads for 12 s. Latency is probed every 100 ms with a TCP
-          handshake to the Cloudflare edge, and your router is pinged at the same time. Grade = latency added under load, worse direction
-          (A+ &lt;5 ms, A &lt;30, B &lt;60, C &lt;200, D &lt;400, F ≥400). Nothing is uploaded except filler data; no results are sent anywhere.
+          Idle 5 s, then 6 parallel downloads for 12 s, a 2 s pause, then 4 parallel uploads for 12 s. Every 100 ms GridLock times a TCP
+          connect to the Cloudflare edge (not your game server) and pings your router. The timing is taken in Windows user space, so a
+          busy PC can add delay of its own. Grade = median latency added under load, worse direction (A+ &lt;5 ms, A &lt;30, B &lt;60,
+          C &lt;200, D &lt;400, F ≥400), with the same scale on the 90th percentile beside it. Both directions must load the line
+          properly or there's no grade. Nothing is uploaded except filler data; no results are sent anywhere.
         </div>
         {running && <LiveProgress p={progress} />}
         {!running && error && <div className="opt-note opt-warn" role="status"><TriangleAlert size={14} strokeWidth={1.75} aria-hidden /> {error}</div>}
@@ -205,7 +285,7 @@ export function NetworkLatency() {
         <div className="card-title"><Zap aria-hidden strokeWidth={1.75} />What will actually help<span className="meta">ranked by real impact</span></div>
         <div className="opt-card-sub">
           Detected from your connection and your last test. Switches are reversible: Windows settings are backed up to Restore Points first,
-          and the upload throttle lasts only until Windows restarts.
+          and the upload throttle lasts only until Windows restarts. None of them removes bufferbloat on the internet link; re-run the test after a change to see if it helped.
         </div>
         {suggestions.length === 0
           ? <div className="opt-note opt-ok"><CircleCheck size={14} strokeWidth={1.75} aria-hidden /> {detect || result ? 'Nothing to fix from what GridLock can see.' : 'Detecting…'}</div>
@@ -298,7 +378,7 @@ function LiveProgress({ p }: { p: LatencyProgress | null }) {
         <span>{p ? PHASE_LABEL[p.phase] ?? p.phase : 'Starting'} <span className="num">{p ? `${Math.floor(p.phase_ms / 1000)}/${Math.round(p.phase_total_ms / 1000)} s` : ''}</span></span>
         <span>Internet <span className="num">{fmtMs(p?.rtt_ms)} ms</span></span>
         <span>Router <span className="num">{fmtMs(p?.gw_ms)} ms</span></span>
-        {p?.mbps != null && <span>Throughput <span className="num">{fmtMbps(p.mbps)} Mbps</span></span>}
+        {p?.mbps != null && <span>Throughput (GridLock's streams) <span className="num">{fmtMbps(p.mbps)} Mbps</span></span>}
       </div>
     </div>
   );
@@ -306,66 +386,114 @@ function LiveProgress({ p }: { p: LatencyProgress | null }) {
 
 // ── Result ───────────────────────────────────────────────────────────
 function ResultView({ r }: { r: LatencyResult }) {
-  const tone = GRADE_TONE[r.grade ?? ''] ?? 'neutral';
+  const incomplete = !!r.incomplete || !r.grade;
+  const tone = incomplete ? 'neutral' : GRADE_TONE[r.grade ?? ''] ?? 'neutral';
+  const tone90 = GRADE_TONE[r.grade_p90 ?? ''] ?? 'neutral';
   const where = WHERE[r.bottleneck] ?? WHERE.unknown;
-  const rows: { id: string; label: string; icon: LucideIcon; s: LatencyPhaseStats; gw: LatencyPhaseStats | null; added: number | null; added90: number | null; mbps: number | null }[] = [
-    { id: 'idle', label: 'Idle', icon: Activity, s: r.idle, gw: r.gw_idle, added: null, added90: null, mbps: null },
-    { id: 'down', label: 'Download', icon: ArrowDown, s: r.download, gw: r.gw_download, added: r.down_added_ms, added90: r.down_added_p90_ms, mbps: r.down_mbps },
-    { id: 'up', label: 'Upload', icon: ArrowUp, s: r.upload, gw: r.gw_upload, added: r.up_added_ms, added90: r.up_added_p90_ms, mbps: r.up_mbps },
+  const showP99 = (s: LatencyPhaseStats) => s.p99 != null && s.samples >= 200;
+  const anyP99 = [r.idle, r.download, r.upload].some(showP99);
+  const rows: {
+    id: string; label: string; icon: LucideIcon; s: LatencyPhaseStats; gw: LatencyPhaseStats | null;
+    added: number | null; added90: number | null; load: LatencyDirLoad | undefined; mbps: number | null;
+  }[] = [
+    { id: 'idle', label: 'Idle', icon: Activity, s: r.idle, gw: r.gw_idle, added: null, added90: null, load: undefined, mbps: null },
+    { id: 'down', label: 'Download', icon: ArrowDown, s: r.download, gw: r.gw_download, added: r.down_added_ms, added90: r.down_added_p90_ms, load: r.down_load, mbps: r.down_mbps },
+    { id: 'up', label: 'Upload', icon: ArrowUp, s: r.upload, gw: r.gw_upload, added: r.up_added_ms, added90: r.up_added_p90_ms, load: r.up_load, mbps: r.up_mbps },
   ];
+  const ifaceSpeed = r.down_load?.mbps_source === 'interface' || r.up_load?.mbps_source === 'interface';
+  const dirNotes = [r.down_load, r.up_load].flatMap((d) => (d && d.valid ? d.notes : []));
   return (
     <>
       <div className="lat-headline">
-        <div className={`lat-grade lat-${tone}`} aria-label={`Grade ${r.grade ?? 'unknown'}`}>{r.grade ?? '—'}</div>
-        <div className="lat-summary">
-          <div className="lat-sentence">
-            Under load your latency rises by <b className="num">+{fmtMs(r.down_added_ms)} ms</b> on download and <b className="num">+{fmtMs(r.up_added_ms)} ms</b> on upload.
+        {incomplete ? (
+          <div className="lat-grade lat-neutral lat-grade-none" aria-label="No grade: incomplete test">—</div>
+        ) : (
+          <div className="lat-grades">
+            <div className={`lat-grade lat-${tone}`} aria-label={`Median grade ${r.grade}`}>{r.grade}<small>median</small></div>
+            <div className={`lat-grade lat-grade-p90 lat-${tone90}`} aria-label={`90th percentile grade ${r.grade_p90 ?? 'unknown'}`}>{r.grade_p90 ?? '—'}<small>p90</small></div>
           </div>
+        )}
+        <div className="lat-summary">
+          {incomplete ? (
+            <div className="lat-sentence"><b>Incomplete test: no grade.</b> The connection wasn't loaded properly in both directions, so a grade would be misleading.</div>
+          ) : (
+            <div className="lat-sentence">
+              Under load your median latency rises by <b className="num">+{fmtMs(r.down_added_ms)} ms</b> on download and <b className="num">+{fmtMs(r.up_added_ms)} ms</b> on upload
+              {(r.down_added_p90_ms != null || r.up_added_p90_ms != null) && <> (90th percentile <b className="num">+{fmtMs(r.down_added_p90_ms)}</b> / <b className="num">+{fmtMs(r.up_added_p90_ms)} ms</b>)</>}.
+            </div>
+          )}
           <div className="lat-big">
             <span><small>idle</small><span className="num">{fmtMs(r.idle.p50)}</span><small>ms</small></span>
             <span><small>down</small><span className="num">{fmtMbps(r.down_mbps)}</span><small>Mbps</small></span>
             <span><small>up</small><span className="num">{fmtMbps(r.up_mbps)}</span><small>Mbps</small></span>
           </div>
-          {r.grade_capped_by_loss && <div className="lat-meta">Grade capped at C: more than 2% of probes were lost under load.</div>}
+          {r.grade_capped_by_loss && !incomplete && <div className="lat-meta">Median grade capped at C: more than 2% of probes were lost under load.</div>}
           <div className="lat-meta">
-            {new Date(r.finished_at * 1000).toLocaleString()} · Cloudflare {r.colo ?? 'edge'} ({r.server_ip}) · idle latency is to the Cloudflare edge, not to your game server
+            {new Date(r.finished_at * 1000).toLocaleString()} · TCP connect time to Cloudflare {r.colo ?? 'edge'} ({r.server_ip}), not to your game server
+            {ifaceSpeed && <> · speed = adapter throughput, includes other traffic</>}
           </div>
         </div>
       </div>
 
-      <div className="lat-where">
-        <span className={`sec-badge badge-${where.tone === 'neutral' ? 'neutral' : where.tone}`}>where the delay is</span>
-        <span>{where.text}{r.gw_added_ms != null && <> Router ping rose <span className="num">+{fmtMs(r.gw_added_ms)} ms</span> under load.</>}</span>
-      </div>
+      {incomplete && (
+        <div className="opt-note opt-warn lat-incomplete" role="status">
+          <TriangleAlert size={14} strokeWidth={1.75} aria-hidden />
+          <div>
+            <b>Why there's no grade</b>
+            <ul>{(r.incomplete_reasons?.length ? r.incomplete_reasons : ['This result was saved by an older version without validity checks. Run the test again.']).map((x, i) => <li key={i}>{x}</li>)}</ul>
+          </div>
+        </div>
+      )}
+
+      {!incomplete && (
+        <div className="lat-where">
+          <span className={`sec-badge badge-${where.tone === 'neutral' ? 'neutral' : where.tone}`}>where the delay likely is</span>
+          <span>
+            {where.text}
+            {r.gw_added_ms != null && r.bottleneck !== 'none' && <> Router ping rose <span className="num">+{fmtMs(r.gw_added_ms)} ms</span>{r.bottleneck_dir ? ` during ${r.bottleneck_dir}` : ''}.</>}
+            {r.bottleneck === 'unknown' && r.bottleneck_note && <> {r.bottleneck_note}</>}
+            {r.bottleneck !== 'none' && <span className="lat-meta"> {WHERE_CAVEAT}</span>}
+          </span>
+        </div>
+      )}
 
       <div className="lat-table-wrap">
         <table className="lat-table">
           <thead>
             <tr>
-              <th>Phase</th><th className="r">Median</th><th className="r">90th %</th><th className="r">Jitter</th><th className="r">Loss</th>
-              <th className="r">Added</th><th className="r">Speed</th><th className="r">Router ping</th>
+              <th>Phase</th><th className="r">Median</th><th className="r">90th %</th>{anyP99 && <th className="r">99th %</th>}<th className="r">Max</th>
+              <th className="r">Jitter</th><th className="r" title="Probes more than 50 ms above the idle median (lost probes count)">Spikes</th>
+              <th className="r" title="No answer within 1 s">Lost</th><th className="r" title="Probes that failed straight away (refused/unreachable); not counted as latency or loss">Errors</th>
+              <th className="r">Added (median)</th><th className="r">Speed</th><th className="r">Router ping</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td><span className="lat-phase"><row.icon size={14} strokeWidth={1.75} aria-hidden />{row.label}</span></td>
-                <td className="r num">{fmtMs(row.s.p50)} ms</td>
-                <td className="r num">{fmtMs(row.s.p90)} ms</td>
-                <td className="r num">{fmtMs(row.s.jitter)} ms</td>
-                <td className="r num">{fmtPct(row.s.loss_pct)}%</td>
-                <td className="r num">{row.added == null ? '—' : `+${fmtMs(row.added)} ms`}{row.added90 != null && <small className="lat-sub"> p90 +{fmtMs(row.added90)}</small>}</td>
-                <td className="r num">{row.mbps == null ? '—' : `${fmtMbps(row.mbps)} Mbps`}</td>
-                <td className="r num">{row.gw?.p50 != null ? `${fmtMs(row.gw.p50)} ms` : '—'}</td>
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const invalid = row.load ? !row.load.valid : false;
+              return (
+                <tr key={row.id} className={invalid ? 'lat-row-invalid' : undefined}>
+                  <td><span className="lat-phase"><row.icon size={14} strokeWidth={1.75} aria-hidden />{row.label}{invalid && <span className="sec-badge badge-warn">not valid</span>}</span></td>
+                  <td className="r num">{fmtMs(row.s.p50)} ms</td>
+                  <td className="r num">{fmtMs(row.s.p90)} ms</td>
+                  {anyP99 && <td className="r num">{showP99(row.s) ? `${fmtMs(row.s.p99)} ms` : '—'}</td>}
+                  <td className="r num">{row.s.max != null ? `${fmtMs(row.s.max)} ms` : '—'}</td>
+                  <td className="r num">{fmtMs(row.s.jitter)} ms</td>
+                  <td className="r num">{row.s.spikes ?? '—'}</td>
+                  <td className="r num">{fmtPct(row.s.loss_pct)}%</td>
+                  <td className="r num">{row.s.errors ?? '—'}</td>
+                  <td className="r num">{row.added == null ? '—' : `+${fmtMs(row.added)} ms`}{row.added90 != null && <small className="lat-sub"> p90 +{fmtMs(row.added90)}</small>}</td>
+                  <td className="r num">{row.mbps == null ? '—' : `${fmtMbps(row.mbps)} Mbps`}{row.load?.mbps_source === 'app' && <small className="lat-sub"> app</small>}</td>
+                  <td className="r num">{row.gw?.p50 != null ? `${fmtMs(row.gw.p50)} ms` : '—'}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
       <Timeline r={r} />
 
-      {r.warnings.map((w, i) => (
+      {[...dirNotes, ...r.warnings].map((w, i) => (
         <div key={i} className="opt-note opt-warn"><TriangleAlert size={14} strokeWidth={1.75} aria-hidden /> {w}</div>
       ))}
     </>
@@ -409,6 +537,7 @@ function HistoryCard({ entries }: { entries: HistoryEntry[] }) {
     history.set([]);
     try { localStorage.removeItem(HISTORY_KEY); } catch { /* ignore */ }
   };
+  const ref = entries[0];
   return (
     <div className="card mb8">
       <div className="card-title">
@@ -422,20 +551,40 @@ function HistoryCard({ entries }: { entries: HistoryEntry[] }) {
       <div className="lat-table-wrap">
         <table className="lat-table">
           <thead>
-            <tr><th>When</th><th>Grade</th><th className="r">Idle</th><th className="r">+Down</th><th className="r">+Up</th><th className="r">Speed down / up</th><th>Delay at</th></tr>
+            <tr>
+              <th>When</th><th>Grade</th><th className="r">Idle</th><th className="r">+Down</th><th className="r">+Up</th>
+              <th className="r">Speed down / up</th><th>Delay likely at</th><th>Path</th>
+            </tr>
           </thead>
           <tbody>
-            {entries.map((h) => (
-              <tr key={h.t}>
-                <td className="num">{new Date(h.t).toLocaleString()}</td>
-                <td><span className={`lat-grade-sm lat-${GRADE_TONE[h.grade ?? ''] ?? 'neutral'}`}>{h.grade ?? '—'}</span></td>
-                <td className="r num">{fmtMs(h.idle)} ms</td>
-                <td className="r num">+{fmtMs(h.down_added)} ms</td>
-                <td className="r num">+{fmtMs(h.up_added)} ms</td>
-                <td className="r num">{fmtMbps(h.down_mbps)} / {fmtMbps(h.up_mbps)} Mbps</td>
-                <td>{{ none: 'no bloat', router: 'router/ISP', lan: 'Wi-Fi/LAN', both: 'both', unknown: 'unknown' }[h.bottleneck] ?? 'unknown'}</td>
-              </tr>
-            ))}
+            {entries.map((h, i) => {
+              const diff = i === 0 ? [] : pathDifferences(h, ref);
+              const incomplete = !!h.incomplete;
+              return (
+                <tr key={`${h.t}-${i}`} className={diff.length ? 'lat-row-diff' : undefined}>
+                  <td className="num">{new Date(h.t).toLocaleString()}</td>
+                  <td>
+                    {incomplete
+                      ? <span className="sec-badge badge-neutral">incomplete</span>
+                      : <span className="lat-grade-sm-pair">
+                          <span className={`lat-grade-sm lat-${GRADE_TONE[h.grade ?? ''] ?? 'neutral'}`} title="median">{h.grade ?? '—'}</span>
+                          {h.grade_p90 && <span className={`lat-grade-sm lat-${GRADE_TONE[h.grade_p90] ?? 'neutral'}`} title="90th percentile"> / {h.grade_p90}</span>}
+                        </span>}
+                  </td>
+                  <td className="r num">{fmtMs(h.idle)} ms</td>
+                  <td className="r num">{h.down_added == null ? '—' : `+${fmtMs(h.down_added)} ms`}</td>
+                  <td className="r num">{h.up_added == null ? '—' : `+${fmtMs(h.up_added)} ms`}</td>
+                  <td className="r num">{fmtMbps(h.down_mbps)} / {fmtMbps(h.up_mbps)} Mbps</td>
+                  <td>{incomplete ? '—' : ({ none: 'no bloat', router: 'router/ISP', lan: 'Wi-Fi/LAN', both: 'both', unknown: 'unknown' }[h.bottleneck] ?? 'unknown')}</td>
+                  <td className="lat-path">
+                    <span>{h.colo ? `${h.colo} · ` : ''}{pathLabel(h)}</span>
+                    {diff.length > 0 && (
+                      <span className="sec-badge badge-warn" title={diff.join(', ')}>different path, not directly comparable</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -453,23 +602,27 @@ interface Suggestion {
   toggle?: { id: string; on: boolean; mbps: number | null; disabledReason?: string };
 }
 
+const RERUN = 'Re-run the test to see if it helped. It only touches traffic from this PC; bufferbloat on the internet link itself is fixed with SQM on the router.';
+
 function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null): Suggestion[] {
   const out: Suggestion[] = [];
   const wifi = isWifi(d);
-  const worst = r ? Math.max(r.down_added_ms ?? 0, r.up_added_ms ?? 0) : 0;
+  // Grade-based advice only from a complete run.
+  const graded = r && !r.incomplete && r.grade ? r : null;
+  const worst = graded ? Math.max(graded.down_added_ms ?? 0, graded.up_added_ms ?? 0) : 0;
 
-  if (r && gradeBad(r.grade) && (r.bottleneck === 'router' || r.bottleneck === 'both' || r.bottleneck === 'unknown')) {
+  if (graded && gradeBad(graded.grade) && (graded.bottleneck === 'router' || graded.bottleneck === 'both' || graded.bottleneck === 'unknown')) {
     out.push({
       id: 'sqm', impact: 'high', icon: Router,
       title: 'Turn on Smart Queue Management (SQM) on your router',
-      desc: `Your latency rises by up to +${fmtMs(worst)} ms when the line is busy. That queue is in the router, modem or ISP, which Windows can't reach. SQM with CAKE or FQ-CoDel usually takes a D/F grade to A/A+. See the router steps below.`,
+      desc: `Your median latency rises by up to +${fmtMs(worst)} ms when the line is busy. ${graded.bottleneck === 'router' ? 'The router answered ping normally, so the queue is most likely in the router, modem or ISP' : 'The queue is most likely in the router, modem or ISP'}, which Windows can't reach. SQM with CAKE or FQ-CoDel usually takes a D/F grade to A/A+. See the router steps below.`,
     });
   }
-  if (r && (r.bottleneck === 'lan' || r.bottleneck === 'both')) {
+  if (graded && (graded.bottleneck === 'lan' || graded.bottleneck === 'both')) {
     out.push({
       id: 'lan', impact: 'high', icon: Wifi,
-      title: 'The delay builds up on your Wi-Fi/LAN link',
-      desc: `Your router itself answered +${fmtMs(r.gw_added_ms)} ms slower under load. Use Ethernet, switch to 5/6 GHz, move closer to the router, or use a router with airtime fairness.`,
+      title: 'The delay likely builds up on your Wi-Fi/LAN link',
+      desc: `Your router answered +${fmtMs(graded.gw_added_ms)} ms slower under load${graded.bottleneck_dir ? ` (${graded.bottleneck_dir})` : ''}. ${WHERE_CAVEAT} If it repeats, try Ethernet, 5/6 GHz, moving closer to the router, or a router with airtime fairness.`,
     });
   }
   if (d && wifi) {
@@ -487,46 +640,59 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null): Sug
 
   if (d) {
     const bgMbps = d.rx_bps != null ? (d.rx_bps + (d.tx_bps ?? 0)) / 1e6 : null;
-    const busy = d.bulk_apps.length > 0 || (d.do_active ?? 0) > 0 || (bgMbps ?? 0) > 2;
-    if (busy) {
+    const trafficSeen = bgMbps != null && bgMbps > 2;
+    const doActive = (d.do_active ?? 0) > 0;
+    if (trafficSeen || doActive) {
       const parts: string[] = [];
+      if (trafficSeen) parts.push(`${fmtMbps(bgMbps)} Mbps of traffic measured while idle`);
+      if (doActive) parts.push(`${d.do_active} Windows Update / Store download(s) in progress`);
       if (d.bulk_apps.length) parts.push(`running now: ${d.bulk_apps.join(', ')}`);
-      if ((d.do_active ?? 0) > 0) parts.push(`${d.do_active} Windows Update / Store download(s) in progress`);
-      if (bgMbps != null && bgMbps > 2) parts.push(`${fmtMbps(bgMbps)} Mbps of traffic while idle`);
       out.push({
         id: 'bulk', impact: 'high', icon: Download,
         title: 'Background transfers are using your connection',
         desc: `${parts.join('; ')}. Any app that fills the line fills the router queue too. Pause it while gaming, or set its own download/upload limit to about 80–90% of your speed (Steam: Settings → Downloads → Limit bandwidth).`,
       });
+    } else if (d.bulk_apps.length) {
+      out.push({
+        id: 'bulk', impact: 'low', icon: Download,
+        title: 'Apps that often transfer in the background are running',
+        desc: `Running now: ${d.bulk_apps.join(', ')}. No significant traffic was measured just now${bgMbps == null ? ' (the adapter counters weren\'t readable)' : ''}, but if one starts a download or sync mid-game it fills the router queue. Pause it or set its own bandwidth limit to about 80–90% of your speed.`,
+      });
     }
     const doOn = d.do_caps.background_kbps != null || d.do_caps.foreground_kbps != null;
-    const downMbps = r?.down_mbps ?? null;
+    const downMbps = validMbps(r, 'down');
     out.push({
-      id: 'do_cap', impact: (d.do_active ?? 0) > 0 ? 'high' : 'medium', icon: Download,
+      id: 'do_cap', impact: doActive ? 'high' : 'medium', icon: Download,
       title: 'Cap Windows Update and Store downloads',
       desc: doOn
         ? `Delivery Optimization is capped at ${d.do_caps.background_kbps ?? '—'} KB/s background / ${d.do_caps.foreground_kbps ?? '—'} KB/s foreground. Turn off to restore the previous setting.`
-        : `Limits Delivery Optimization to 80% of your measured download speed${downMbps ? ` (${fmtMbps(downMbps * 0.8)} Mbps)` : ''}, so updates can't fill the ISP queue mid-game. Updates still download, just not at full line rate.`,
+        : `Limits Delivery Optimization to 80% of your measured download speed${downMbps ? ` (${fmtMbps(downMbps * 0.8)} Mbps)` : ''}, so Windows updates can't fill the line mid-game. Updates still download, just not at full line rate. ${RERUN}`,
       toggle: {
         id: 'do_cap', on: doOn, mbps: downMbps,
-        disabledReason: !doOn && !downMbps ? 'Run the latency test first so the cap can be sized from your speed.' : undefined,
+        disabledReason: !doOn && !downMbps ? 'Run a complete latency test first so the cap can be sized from a valid download measurement.' : undefined,
       },
     });
   }
 
   if (d && (r || (d.qos?.count ?? 0) > 0)) {
     const qosOn = (d.qos?.count ?? 0) > 0;
-    const upMbps = r?.up_mbps ?? null;
+    const upMbps = validMbps(r, 'up');
+    const running = d.qos_running ?? [];
+    const n = Math.max(1, running.length);
+    const covered = qosOn ? (d.qos?.apps ?? []) : running;
     out.push({
-      id: 'qos_upload', impact: r && (r.up_added_ms ?? 0) >= 30 ? 'medium' : 'low', icon: Upload,
+      id: 'qos_upload', impact: graded && (graded.up_added_ms ?? 0) >= 30 ? 'medium' : 'low', icon: Upload,
       title: "Throttle this PC's bulk uploaders",
       desc: qosOn
-        ? `Windows QoS is pacing OBS, OneDrive, Dropbox, Google Drive, torrent clients and Backblaze to ${d.qos?.bps ? fmtMbps(d.qos.bps / 1e6) : '—'} Mbps. Removed automatically when Windows restarts.`
-        : `Uses Windows policy-based QoS to pace uploads from OBS, OneDrive, Dropbox, Google Drive, torrent clients and Backblaze to 85% of your upload speed${upMbps ? ` (${fmtMbps(upMbps * 0.85)} Mbps)` : ''}. It only helps with uploads from this PC, and it lasts until Windows restarts.`,
+        ? `Windows QoS is pacing uploads from ${covered.length ? covered.join(', ') : `${d.qos?.count} app(s)`} to ${d.qos?.bps ? fmtMbps(d.qos.bps / 1e6) : '—'} Mbps each. Removed automatically when Windows restarts. ${RERUN}`
+        : running.length
+          ? `Uses Windows policy-based QoS on the bulk uploaders running now (${running.join(', ')}), sharing one budget of 85% of your measured upload${upMbps ? `: about ${fmtMbps((upMbps * 0.85) / n)} Mbps each` : ''}. It doesn't cover other devices or apps started later, and lasts until Windows restarts. ${RERUN}`
+          : 'None of the bulk uploaders this covers (OBS, OneDrive, Dropbox, Google Drive, torrent clients, Backblaze) is running right now, so there is nothing to throttle.',
       toggle: {
         id: 'qos_upload', on: qosOn, mbps: upMbps,
         disabledReason: !d.elevated ? 'Needs administrator: restart GridLock as administrator.'
-          : !qosOn && !upMbps ? 'Run the latency test first so the throttle can be sized from your upload speed.' : undefined,
+          : !qosOn && !running.length ? 'None of the listed bulk uploaders is running.'
+          : !qosOn && !upMbps ? 'Run a complete latency test first so the throttle can be sized from a valid upload measurement.' : undefined,
       },
     });
   }
@@ -540,15 +706,18 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null): Sug
         title: 'Wi-Fi adapter power saving',
         desc: on
           ? 'Your power plan runs the Wi-Fi adapter at Maximum Performance. Turn off to restore the previous setting.'
-          : `Power saving is set to level ${ac} when plugged in and ${dc} on battery (0 = Maximum Performance). Power-save naps add wake-up delay and ping spikes. The switch sets Maximum Performance for both.`,
+          : `Power saving is set to level ${ac} when plugged in and ${dc} on battery (0 = Maximum Performance). Power-save naps can add wake-up delay and ping spikes. The switch sets Maximum Performance for both. ${RERUN}`,
         toggle: { id: 'wifi_power', on, mbps: null },
       });
     }
-    out.push({
-      id: 'scan', impact: 'medium', icon: Wifi,
-      title: 'Regular ping spikes every few seconds or minutes on Wi-Fi?',
-      desc: 'That pattern is Windows scanning for other networks in the background (common on Intel adapters). Close the Wi-Fi network list, turn off Location if unused, and set the adapter\'s "Roaming Aggressiveness" to Lowest on a single-router home (Device Manager → adapter → Advanced).',
-    });
+    // Only when the last run actually showed repeated, isolated spikes.
+    if ((r?.isolated_spikes ?? 0) >= 2) {
+      out.push({
+        id: 'scan', impact: 'medium', icon: Wifi,
+        title: `Your last test showed ${r?.isolated_spikes} short, isolated ping spikes`,
+        desc: 'One possible cause on Wi-Fi is Windows scanning for other networks in the background (seen often on Intel adapters). If the spikes keep coming back, try closing the Wi-Fi network list, turning off Location if unused, and setting the adapter\'s "Roaming Aggressiveness" to Lowest on a single-router home (Device Manager → adapter → Advanced), then re-run the test.',
+      });
+    }
   }
 
   if (d?.autotuning && d.autotuning.toLowerCase() !== 'normal') {
@@ -596,7 +765,8 @@ function RouterGuide({ open, result }: { open: boolean; result: LatencyResult | 
             <div><b>Gigabit and faster</b>: shaping at that speed needs a strong CPU. You may need a better router or a small dedicated box (OpenWrt on x86/ARM, OPNsense with FQ-CoDel limiters).</div>
           </div>
           <p className="lat-meta">
-            Can't change the router? The switches above throttle this PC's own big uploaders and cap Windows Update downloads. That only helps with traffic from this PC.
+            Can't change the router? The switches above throttle this PC's own big uploaders and cap Windows Update downloads. That only
+            limits traffic from this PC and doesn't remove the queue in the router, so re-run the test to see if it helped. SQM on the router remains the real fix.
           </p>
         </div>
       </details>
@@ -607,8 +777,8 @@ function RouterGuide({ open, result }: { open: boolean; result: LatencyResult | 
 // ── Myths ────────────────────────────────────────────────────────────
 const MYTHS: { name: string; why: string }[] = [
   { name: "Nagle's algorithm / TCPNoDelay / TcpAckFrequency", why: 'Only affect TCP. Most competitive games (CS2, Valorant, Fortnite, Apex, Overwatch) use UDP, so their ping is unchanged. Might matter for a few older TCP-based MMOs.' },
-  { name: 'NetworkThrottlingIndex', why: 'Only limits packet processing while Windows multimedia playback is active, which can cap throughput on fast links. It does not change ping.' },
-  { name: 'SystemResponsiveness', why: 'A CPU scheduling reserve for multimedia tasks, not a network setting. Values below 10 are ignored anyway.' },
+  { name: 'NetworkThrottlingIndex', why: 'Only limits packet processing while Windows multimedia playback is active, which can cap throughput on fast links. There is no controlled evidence that it changes game ping.' },
+  { name: 'SystemResponsiveness', why: 'A CPU reserve for the Windows multimedia scheduler, not a network setting. Microsoft documents that values below 10 are treated as 20.' },
   { name: 'Interrupt moderation off', why: 'Saves microseconds per packet at the cost of more CPU and DPC load. That is invisible next to millisecond ping, and it does not touch bufferbloat.' },
   { name: 'Energy-Efficient / Green Ethernet off', why: 'Waking the link takes microseconds. Turning it off can help if your connection drops, but it is not a ping fix.' },
   { name: 'Bigger NIC buffers, flow control, LSO off', why: 'No latency benefit. Larger receive buffers only help if the adapter reports dropped packets.' },

@@ -125,6 +125,10 @@ pub enum RestoreTarget {
         setting_id: u32,
         original: Option<u32>,
     },
+    /// The Network & Latency panel's Windows QoS upload throttles: policies named
+    /// `GridLock-Throttle-*` in the non-persistent ActiveStore. They didn't exist
+    /// before, so there is no original — restore = remove them all.
+    QosThrottlePolicies {},
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -161,6 +165,7 @@ fn target_identity(t: &RestoreTarget) -> String {
         }
         RestoreTarget::BcdElement { element, .. } => format!("bcd|{}", element.to_ascii_lowercase()),
         RestoreTarget::NvapiDrs { setting_id, .. } => format!("nvdrs|{setting_id:#010x}"),
+        RestoreTarget::QosThrottlePolicies {} => "qos|gridlock-throttle".to_string(),
     }
 }
 
@@ -264,6 +269,7 @@ fn revert_entry(e: &ManifestEntry) -> Result<(), String> {
         RestoreTarget::BcdElement { element, original } => {
             crate::amd::bcd_restore(element, original.as_deref())
         }
+        RestoreTarget::QosThrottlePolicies {} => crate::latency::remove_qos_policies(),
     }
 }
 
@@ -299,6 +305,56 @@ pub(crate) fn restore_one_sync(id: String) -> serde_json::Value {
     m.entries = keep;
     let _ = write_disk_atomic(&m);
     serde_json::json!({ "ok": errors.is_empty(), "restored": restored, "error": errors.join("; ") })
+}
+
+/// `restore_one` for a feature whose capture may have been skipped by
+/// first-write-wins (another feature had already captured the same target under
+/// its own id). Reverts `id`'s entries; when there are none, reverts the entries
+/// whose target matches one of `targets` (identity only — the captured values in
+/// `targets` are ignored). `fallback: true` in the result says which happened.
+pub(crate) fn restore_one_or_matching(id: &str, targets: &[RestoreTarget]) -> serde_json::Value {
+    let _g = match LOCK.lock() {
+        Ok(g) => g,
+        Err(_) => return serde_json::json!({ "ok": false, "error": "manifest lock poisoned" }),
+    };
+    let mut m = read_disk();
+    let idents: Vec<String> = targets.iter().map(target_identity).collect();
+    let (mine, fallback) = select_for_restore(&mut m.entries, id, &idents);
+    if mine.is_empty() {
+        return serde_json::json!({ "ok": false, "error": "No backup found for this item." });
+    }
+    let mut restored = 0u32;
+    let mut errors: Vec<String> = Vec::new();
+    for e in mine {
+        match revert_entry(&e) {
+            Ok(()) => restored += 1,
+            Err(err) => {
+                errors.push(format!("{}: {}", e.label, err));
+                m.entries.push(e); // leave failed entries in the manifest to retry
+            }
+        }
+    }
+    let _ = write_disk_atomic(&m);
+    serde_json::json!({ "ok": errors.is_empty(), "restored": restored, "error": errors.join("; "), "fallback": fallback })
+}
+
+/// Take the entries to revert out of `entries`, newest first: those under `id`,
+/// or — when there are none — those whose target identity is in `idents`.
+fn select_for_restore(entries: &mut Vec<ManifestEntry>, id: &str, idents: &[String]) -> (Vec<ManifestEntry>, bool) {
+    let all = std::mem::take(entries);
+    let (mut mine, keep): (Vec<_>, Vec<_>) = all.into_iter().partition(|e| e.id == id);
+    *entries = keep;
+    let mut fallback = false;
+    if mine.is_empty() {
+        let all = std::mem::take(entries);
+        let (matched, keep): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|e| idents.contains(&target_identity(&e.target)));
+        *entries = keep;
+        mine = matched;
+        fallback = !mine.is_empty();
+    }
+    mine.sort_by_key(|e| std::cmp::Reverse(e.captured_at));
+    (mine, fallback)
 }
 
 #[tauri::command]
@@ -679,6 +735,73 @@ mod tests {
         assert_ne!(target_identity(&a), target_identity(&b), "different ids ⇒ different identity");
         assert_eq!(target_identity(&a), "nvdrs|0x1057eb71");
     }
+
+    // Manifests written before QosThrottlePolicies existed must still parse, and
+    // the new variant round-trips.
+    #[test]
+    fn manifest_back_compat_with_qos_variant() {
+        let old = r#"{"entries":[
+          {"id":"tw","label":"T","captured_at":1,"reboot_to_revert":false,
+           "target":{"domain":"Registry","key":"HKCU:\\Software\\X","name":"V","original":{"type":"Dword","data":3}}},
+          {"id":"pw","label":"P","captured_at":2,"reboot_to_revert":false,
+           "target":{"domain":"PowerValueIndex","sub_guid":"a","setting_guid":"b","original_ac":1,"original_dc":2}},
+          {"id":"nv","label":"N","captured_at":3,"reboot_to_revert":false,
+           "target":{"domain":"NvapiDrs","setting_id":5,"original":null}}
+        ]}"#;
+        let m: Manifest = serde_json::from_str(old).expect("old manifest parses");
+        assert_eq!(m.entries.len(), 3);
+        let mut all = m.entries;
+        all.push(ManifestEntry {
+            id: "latency_qos_upload".into(),
+            label: "GridLock QoS throttle policies (ActiveStore)".into(),
+            captured_at: 4,
+            target: RestoreTarget::QosThrottlePolicies {},
+            reboot_to_revert: false,
+        });
+        let text = serde_json::to_string(&Manifest { entries: all }).unwrap();
+        assert!(text.contains(r#""domain":"QosThrottlePolicies""#), "{text}");
+        let back: Manifest = serde_json::from_str(&text).expect("new manifest parses");
+        assert_eq!(back.entries.len(), 4);
+        assert!(matches!(back.entries[3].target, RestoreTarget::QosThrottlePolicies {}));
+        assert_eq!(target_identity(&back.entries[3].target), "qos|gridlock-throttle");
+    }
+
+    // Off path when first-write-wins kept another feature's capture: our id has
+    // no entries, so the entries for the same target are reverted instead.
+    #[test]
+    fn select_for_restore_falls_back_to_matching_target() {
+        let reg = |id: &str, name: &str, t: u64| ManifestEntry {
+            id: id.into(),
+            label: id.into(),
+            captured_at: t,
+            target: RestoreTarget::Registry { key: "HKLM:\\K".into(), name: name.into(), original: None },
+            reboot_to_revert: false,
+        };
+        // Identity ignores the captured value and key case.
+        let idents = vec![target_identity(&RestoreTarget::Registry {
+            key: "hklm:\\k".into(),
+            name: "A".into(),
+            original: Some(RegValue::Dword(1)),
+        })];
+        let mut v = vec![reg("other", "A", 1), reg("mine", "B", 2)];
+        let (sel, fb) = select_for_restore(&mut v, "mine", &idents);
+        assert!(!fb, "own entries win");
+        assert_eq!(sel.len(), 1);
+        assert_eq!(sel[0].id, "mine");
+        assert_eq!(v.len(), 1);
+        let mut v = vec![reg("other", "A", 1), reg("x", "C", 2)];
+        let (sel, fb) = select_for_restore(&mut v, "mine", &idents);
+        assert!(fb, "fell back to the matching target");
+        assert_eq!(sel.len(), 1);
+        assert_eq!(sel[0].id, "other");
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].id, "x");
+        let mut v = vec![reg("x", "C", 2)];
+        let (sel, fb) = select_for_restore(&mut v, "mine", &idents);
+        assert!(sel.is_empty() && !fb);
+        assert_eq!(v.len(), 1);
+    }
+
 
     #[test]
     fn regvalue_sz_roundtrip_encodes() {
