@@ -1,9 +1,7 @@
 // ════════════════════════════════════════════════════════════
 // FILE SCANNER — signature, hash, entropy, PE inspection + VirusTotal proxy
 // ════════════════════════════════════════════════════════════
-use crate::util::ps_env;
 use once_cell::sync::Lazy;
-use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
 // ── VirusTotal API key (bring-your-own-key) ──────────────────
@@ -125,261 +123,28 @@ pub fn clear_vt_key() -> serde_json::Value {
     serde_json::json!({ "ok": false })
 }
 
-// Known-good SHA256 hashes (lowercase). A match drops risk by 100 → always LOW.
+// Known-good SHA256 hashes (lowercase). A match marks the file trusted.
 // Extend this list with hashes you have personally verified as trusted.
 const WHITELISTED_HASHES: &[&str] = &[];
 
-// Substrings (lowercase) identifying highly-trusted publishers in the cert subject.
-const TRUSTED_SIGNERS: &[&str] = &[
-    "microsoft corporation",
-    "microsoft windows",
-    "google llc",
-    "google inc",
-    "apple inc",
-    "amazon",
-    "mozilla",
-    "intel",
-    "nvidia",
-    "advanced micro devices",
-    "valve",
-    "adobe",
-    "oracle",
-    "dell",
-    "hewlett",
-    "lenovo",
-    "canonical",
-];
-
-// ── Defender engine file scan ────────────────────────────────
-// Real signature-based AV verdict with nothing extra installed: Windows ships
-// MpCmdRun.exe on every box. `-Scan -ScanType 3 -File` is the supported
-// headless single-file scan; exit code 0 = clean, 2 = threat found.
-fn mpcmdrun_exe() -> Option<std::path::PathBuf> {
-    // Prefer the newest Platform build (the one the live engine actually uses).
-    let platform = std::path::Path::new("C:\\ProgramData\\Microsoft\\Windows Defender\\Platform");
-    if let Ok(rd) = std::fs::read_dir(platform) {
-        let mut dirs: Vec<std::path::PathBuf> =
-            rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        dirs.sort(); // version-named folders; lexicographic ≈ version order
-        for dir in dirs.iter().rev() {
-            let exe = dir.join("MpCmdRun.exe");
-            if exe.exists() {
-                return Some(exe);
-            }
-        }
-    }
-    let legacy = std::path::Path::new("C:\\Program Files\\Windows Defender\\MpCmdRun.exe");
-    if legacy.exists() {
-        return Some(legacy.to_path_buf());
-    }
-    None
+pub fn is_whitelisted(sha256: &str) -> bool {
+    !sha256.is_empty() && WHITELISTED_HASHES.iter().any(|h| h.eq_ignore_ascii_case(sha256))
 }
 
+// Async + spawn_blocking: the verdict runs Defender, PowerShell (signer) and a
+// VirusTotal lookup, which would freeze the window for seconds on the main thread.
+// One layered verdict (see verdict.rs) — the same one the interceptor uses.
 #[tauri::command]
-pub async fn defender_scan_file(path: String) -> serde_json::Value {
+pub async fn scan_file(path: String) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
-        if !std::path::Path::new(&path).exists() {
-            return serde_json::json!({ "ok": false, "error": "File not found" });
+        let p = std::path::PathBuf::from(&path);
+        match crate::verdict::inspect(&p, false, |p| crate::verdict::lock_deny_write(p, 3)) {
+            Ok(v) => serde_json::to_value(v).unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() })),
+            Err(e) => serde_json::json!({ "ok": false, "error": e }),
         }
-        let Some(exe) = mpcmdrun_exe() else {
-            return serde_json::json!({ "ok": false, "error": "Windows Defender (MpCmdRun.exe) not found" });
-        };
-        let mut c = std::process::Command::new(exe);
-        c.args(["-Scan", "-ScanType", "3", "-File", &path]);
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            c.creation_flags(crate::util::NO_WINDOW);
-        }
-        let out = match c.output() {
-            Ok(o) => o,
-            Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
-        };
-        let code = out.status.code().unwrap_or(-1);
-        // 0 = no threats, 2 = threats found & actioned; anything else = engine error.
-        if code == 0 {
-            return serde_json::json!({ "ok": true, "infected": false, "threats": [] });
-        }
-        if code == 2 {
-            // Pull the threat name(s) Defender just recorded for this file. The
-            // path reaches the script only as $env:GL_PATH — never as script
-            // text — so no file name can break out, and a plain substring match
-            // (not a -like glob) needs no wildcard escaping.
-            let (names, _, _) = ps_env(
-                "$p = $env:GL_PATH; \
-                 (Get-MpThreatDetection -ErrorAction SilentlyContinue | \
-                  Where-Object { @($_.Resources) | Where-Object { $_ -and $_.ToString().IndexOf($p, [StringComparison]::OrdinalIgnoreCase) -ge 0 } } | \
-                  ForEach-Object { (Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName }) -join '|'",
-                &[("GL_PATH", path.as_str())],
-            );
-            let threats: Vec<&str> = names
-                .split('|')
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .collect();
-            return serde_json::json!({ "ok": true, "infected": true, "threats": threats });
-        }
-        serde_json::json!({
-            "ok": false,
-            "error": format!("Defender engine returned code {} — {}", code,
-                String::from_utf8_lossy(&out.stdout).trim())
-        })
     })
     .await
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
-}
-
-// Async + spawn_blocking: this spawns PowerShell (Authenticode) and a VT HTTP
-// lookup, which would freeze the window for seconds on the main thread.
-#[tauri::command]
-pub async fn scan_file(path: String) -> serde_json::Value {
-    tauri::async_runtime::spawn_blocking(move || scan_file_sync(path))
-        .await
-        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
-}
-
-fn scan_file_sync(path: String) -> serde_json::Value {
-    let p = std::path::Path::new(&path);
-    if !p.exists() {
-        return serde_json::json!({ "ok": false, "error": "File not found" });
-    }
-    let meta = std::fs::metadata(&path).ok();
-    let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-
-    // SHA256 hash (native)
-    let hash = sha256_file(&path).unwrap_or_default();
-
-    // Authenticode signature via hidden PS — one spawn for status + signer. The
-    // path is passed as $env:GL_PATH (never spliced into script text: PowerShell
-    // treats curly quotes as quotes too, so escaping alone isn't enough) and read
-    // with -LiteralPath so `setup[1].exe` isn't wildcard-expanded.
-    let (sig_out, _, _) = ps_env(
-        "$s = Get-AuthenticodeSignature -LiteralPath $env:GL_PATH; \
-         \"$($s.Status)\"; \"$($s.SignerCertificate.Subject)\"",
-        &[("GL_PATH", path.as_str())],
-    );
-    let mut sig_lines = sig_out.lines();
-    let sig_status = sig_lines.next().unwrap_or("").trim().to_string();
-    let signer = sig_lines.next().unwrap_or("").trim().to_string();
-
-    // Entropy (packing indicator)
-    let entropy = file_entropy(&path);
-
-    // PE check — read first 2 bytes for MZ header
-    let is_pe = read_mz_header(&path);
-
-    let signed = sig_status.to_lowercase() == "valid";
-    let signer_lc = signer.to_lowercase();
-    let trusted_signer = signed && TRUSTED_SIGNERS.iter().any(|s| signer_lc.contains(s));
-    let whitelisted = !hash.is_empty()
-        && WHITELISTED_HASHES
-            .iter()
-            .any(|h| h.eq_ignore_ascii_case(&hash));
-
-    // VirusTotal hash reputation lookup (free tier: 4 req/min)
-    let vt = vt_lookup(&hash);
-
-    // ── Weighted risk scoring (can go negative) ───────────────
-    let mut risk: i32 = 0;
-    let mut findings: Vec<String> = vec![];
-
-    if entropy > 5.50 {
-        risk += 30;
-        findings.push(format!(
-            "High entropy ({:.2}) — likely packed/encrypted",
-            entropy
-        ));
-    }
-    if is_pe {
-        risk += 5;
-        findings.push("PE executable".into());
-    }
-    if signed {
-        risk -= 40;
-        findings.push("Valid digital signature".into());
-        if trusted_signer {
-            risk -= 20;
-            findings.push("Signed by a trusted publisher".into());
-        }
-    } else {
-        findings.push(format!(
-            "No valid Authenticode signature (status: {})",
-            if sig_status.is_empty() {
-                "unknown"
-            } else {
-                &sig_status
-            }
-        ));
-    }
-    if whitelisted {
-        risk -= 100;
-        findings.push("Hash is on the trusted whitelist".into());
-    }
-
-    // VirusTotal: malicious detections are a strong positive signal of risk
-    let mut vt_malicious = 0u32;
-    let mut vt_total = 0u32;
-    let vt_status = match &vt {
-        VtResult::Found {
-            malicious,
-            suspicious,
-            total,
-        } => {
-            vt_malicious = malicious + suspicious;
-            vt_total = *total;
-            if vt_malicious > 0 {
-                risk += 60 + (vt_malicious as i32 * 5);
-                findings.push(format!(
-                    "VirusTotal: {}/{} engines flagged this file",
-                    vt_malicious, vt_total
-                ));
-            } else {
-                risk -= 10;
-                findings.push(format!("VirusTotal: clean ({} engines)", vt_total));
-            }
-            "found"
-        }
-        VtResult::NotFound => {
-            findings.push("VirusTotal: hash not previously seen".into());
-            "unknown"
-        }
-        VtResult::RateLimited => {
-            findings.push("VirusTotal: rate limit reached (4/min) — try again shortly".into());
-            "rate_limited"
-        }
-        VtResult::Unavailable => "unavailable",
-    };
-
-    // Thresholds: <21 LOW/safe · 21–50 MEDIUM · 51+ HIGH
-    let risk_label = if risk >= 51 {
-        "HIGH"
-    } else if risk >= 21 {
-        "MEDIUM"
-    } else {
-        "LOW"
-    };
-    let display_risk = risk.clamp(0, 100);
-
-    serde_json::json!({
-        "ok": true,
-        "path": path,
-        "size": size,
-        "sha256": hash,
-        "signature": sig_status,
-        "signer": signer,
-        "signed": signed,
-        "trusted_signer": trusted_signer,
-        "whitelisted": whitelisted,
-        "entropy": (entropy * 100.0).round() / 100.0,
-        "is_pe": is_pe,
-        "risk_raw": risk,
-        "risk": display_risk,
-        "risk_label": risk_label,
-        "vt_status": vt_status,
-        "vt_malicious": vt_malicious,
-        "vt_total": vt_total,
-        "findings": findings
-    })
 }
 
 pub enum VtResult {
@@ -556,67 +321,4 @@ pub async fn scan_url(url: String) -> serde_json::Value {
     })
     .await
     .unwrap_or_else(|e| serde_json::json!({ "ok": false, "status": "error", "error": e.to_string() }))
-}
-
-fn sha256_file(path: &str) -> Option<String> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = file.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Some(format!("{:x}", hasher.finalize()))
-}
-
-fn file_entropy(path: &str) -> f64 {
-    use std::io::Read;
-    let mut file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return 0.0,
-    };
-    let mut counts = [0u64; 256];
-    let mut total = 0u64;
-    let mut buf = [0u8; 8192];
-    // Sample up to ~1MB for speed
-    let mut read_total = 0u64;
-    while let Ok(n) = file.read(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        for &b in &buf[..n] {
-            counts[b as usize] += 1;
-            total += 1;
-        }
-        read_total += n as u64;
-        if read_total > 1_000_000 {
-            break;
-        }
-    }
-    if total == 0 {
-        return 0.0;
-    }
-    let mut entropy = 0.0;
-    for &c in &counts {
-        if c > 0 {
-            let prob = c as f64 / total as f64;
-            entropy -= prob * prob.log2();
-        }
-    }
-    entropy
-}
-
-fn read_mz_header(path: &str) -> bool {
-    use std::io::Read;
-    if let Ok(mut f) = std::fs::File::open(path) {
-        let mut sig = [0u8; 2];
-        if f.read_exact(&mut sig).is_ok() {
-            return sig == [0x4D, 0x5A]; // "MZ"
-        }
-    }
-    false
 }

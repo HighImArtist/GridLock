@@ -9,6 +9,7 @@ import { Overlays } from './shell/Overlays';
 import { AdminBanner } from './shell/AdminBanner';
 import { PanelBoundary } from './shell/PanelBoundary';
 import { CommandPalette } from './shell/CommandPalette';
+import { VerdictAlert } from './shell/VerdictAlert';
 import { titleOf } from './shell/nav';
 
 type PanelProps = { onNavigate: (id: string) => void };
@@ -93,6 +94,7 @@ export function App() {
         </div>
       </main>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={setActive} />
+      <VerdictAlert onNavigate={setActive} />
       <Overlays />
     </>
   );

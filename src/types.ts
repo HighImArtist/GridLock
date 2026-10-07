@@ -92,26 +92,88 @@ export interface UrlScan {
   error?: string;
 }
 
-// Result of the backend `scan_file` command (hash + signature + entropy + VT).
-export interface FileScan {
+// One layered verdict from the backend (verdict.rs) — returned by `scan_file`
+// and carried by the interceptor's `intercept_verdict` event.
+export type VerdictLevel = 'clean' | 'caution' | 'suspicious' | 'malicious';
+export interface VerdictReason { tone: 'bad' | 'warn' | 'good' | 'info'; text: string }
+export type EngineResult =
+  | { state: 'clean' }
+  | { state: 'detected'; threats: string[] }
+  | { state: 'unavailable'; error: string }
+  | { state: 'skipped' };
+export interface FileVerdict {
   ok: boolean;
   error?: string;
-  path?: string;
-  size?: number;
-  sha256?: string;
-  signature?: string;
-  signer?: string;
-  signed?: boolean;
-  trusted_signer?: boolean;
-  whitelisted?: boolean;
-  entropy?: number;
-  is_pe?: boolean;
-  risk?: number;
-  risk_label?: 'LOW' | 'MEDIUM' | 'HIGH';
-  vt_status?: 'found' | 'unknown' | 'rate_limited' | 'unavailable';
-  vt_malicious?: number;
-  vt_total?: number;
-  findings?: string[];
+  level: VerdictLevel;
+  score: number;
+  headline: string;
+  reasons: VerdictReason[];
+  path: string;
+  name: string;
+  kind: string;
+  size: number;
+  sha256: string;
+  entropy: number;
+  signature: string;
+  signer: string;
+  signed: boolean;
+  trusted_signer: boolean;
+  defender: EngineResult;
+  amsi: EngineResult;
+  motw: { zone: number; host_url?: string | null; referrer_url?: string | null } | null;
+  internet: boolean;
+  vt_status: 'found' | 'unknown' | 'rate_limited' | 'unavailable';
+  vt_malicious: number;
+  vt_total: number;
+  pe: { dll: boolean; dotnet: boolean; sections: string[]; packer?: string | null } | null;
+  archive: { entries: number; runnable: number; encrypted: number; encrypted_runnable: number; flagged: string[]; nested: number } | null;
+}
+export type FileScan = FileVerdict | { ok: false; error: string };
+
+/** Payload of the interceptor's `intercept_verdict` event. */
+export interface InterceptVerdict {
+  verdict: FileVerdict;
+  outcome: 'kept' | 'quarantined' | 'removed_by_defender' | 'quarantine_failed';
+  /** Quarantine id when quarantined; the error text when that failed. */
+  detail: string | null;
+}
+
+export interface InterceptConfig { quarantine_malicious: boolean; quarantine_suspicious: boolean }
+
+export interface QuarantineItem {
+  id: string;
+  name: string;
+  original_path: string;
+  sha256: string;
+  size: number;
+  level: string;
+  reason: string;
+  when: number;
+}
+
+export interface Booster {
+  id: string;
+  group: string;
+  name: string;
+  desc: string;
+  caveat: string;
+  recommended: boolean;
+  on: boolean;
+  reversible: boolean;
+}
+export interface BoosterState {
+  ok: boolean;
+  error?: string;
+  elevated?: boolean;
+  boosters?: Booster[];
+  mode?: string;
+  realtime?: boolean;
+  tamper?: boolean;
+  engine_ok?: boolean;
+  signature_age_days?: number;
+  smart_app_control?: 'on' | 'evaluation' | 'off' | 'unsupported';
+  smartscreen?: string;
+  edition?: string;
 }
 
 // Result of `start_interceptor` / `stop_interceptor` / `interceptor_status`.

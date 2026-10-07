@@ -6,6 +6,7 @@ mod anticheat;
 mod capability;
 mod comsec;
 mod debloat;
+mod defense;
 mod display;
 mod eula;
 mod gpu;
@@ -19,6 +20,7 @@ mod policy_guard;
 mod power;
 mod powercore;
 mod precision;
+mod quarantine;
 mod presentmon;
 mod regcore;
 mod restore;
@@ -26,6 +28,7 @@ mod scanner;
 mod troubleshoot;
 mod tweaks;
 mod util;
+mod verdict;
 mod watchdog;
 mod wfp;
 
@@ -1277,7 +1280,6 @@ fn main() {
             troubleshoot::ts_launch_pack,
             troubleshoot::ts_anticheat_check,
             scanner::scan_file,
-            scanner::defender_scan_file,
             scanner::scan_url,
             scanner::vt_key_status,
             scanner::set_vt_key,
@@ -1285,6 +1287,16 @@ fn main() {
             interceptor::start_interceptor,
             interceptor::stop_interceptor,
             interceptor::interceptor_status,
+            interceptor::interceptor_config,
+            interceptor::set_interceptor_config,
+            quarantine::quarantine_list,
+            defense::defender_boosters,
+            defense::open_windows_page,
+            defense::defender_booster_set,
+            defense::defender_boosters_recommended,
+            quarantine::quarantine_file,
+            quarantine::quarantine_restore,
+            quarantine::quarantine_delete,
             malwarebytes::mb_status,
             malwarebytes::mb_detections,
             malwarebytes::mb_launch_scan,
