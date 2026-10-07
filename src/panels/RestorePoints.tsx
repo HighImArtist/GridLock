@@ -51,6 +51,8 @@ function describe(t: RestoreTarget): string {
       return 'Active power plan';
     case 'PowerValueIndex':
       return 'Power-plan value';
+    case 'TcpAutotuning':
+      return `TCP auto-tuning level (back to "${t.original ?? 'normal'}")`;
     case 'QosThrottlePolicies':
       return 'Upload throttle policies (removed on restore, gone after reboot)';
     case 'BcdElement':

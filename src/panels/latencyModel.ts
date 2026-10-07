@@ -289,3 +289,11 @@ export function timelineModel(r: LatencyResult): TimelineModel {
   if (cur.length) segments.push(cur);
   return out;
 }
+
+/** Per-connection TCP download ceiling (Mbit/s) with auto-tuning disabled: the
+ *  receive window stays at 64 KB, so one connection carries ≤ 64 KB per round
+ *  trip. Downloaders that open many connections, or set their own socket
+ *  buffers, can still go faster. Null without a usable round-trip time. */
+export function tcpCapMbps(rttMs: number | null | undefined): number | null {
+  return rttMs != null && Number.isFinite(rttMs) && rttMs > 0 ? (65_535 * 8) / (rttMs / 1000) / 1e6 : null;
+}

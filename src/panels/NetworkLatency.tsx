@@ -13,7 +13,7 @@
 // It doesn't measure game-server ping, frame times or input lag.
 import { useEffect, useState } from 'react';
 import {
-  Activity, ArrowDown, ArrowUp, Cable, CircleCheck, Download, Gauge, History, Info, Play, RefreshCw, Router,
+  Activity, ArrowDown, Gamepad2, ArrowUp, Cable, CircleCheck, Download, Gauge, History, Info, Play, RefreshCw, Router,
   Square, TriangleAlert, Upload, Wifi, Zap, type LucideIcon,
 } from 'lucide-react';
 import { invoke, listen } from '../ipc';
@@ -27,7 +27,7 @@ import type {
   LatencyApplyResult, LatencyDetect, LatencyDirLoad, LatencyPhaseStats, LatencyProgress, LatencyResult,
 } from '../types';
 import {
-  comparePaths, connectionIdentity, gradedResult, historyEntry, historyVerdict, shownVerdict, sizingMbps, timelineModel, verdictOf,
+  comparePaths, connectionIdentity, gradedResult, historyEntry, historyVerdict, shownVerdict, sizingMbps, tcpCapMbps, timelineModel, verdictOf,
   type HistoryEntry, type ShownVerdict,
 } from './latencyModel';
 
@@ -757,11 +757,37 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medi
     }
   }
 
-  if (d?.autotuning && d.autotuning.toLowerCase() !== 'normal') {
+  // Downloads during play: games streaming content, launchers patching. They
+  // share the router queue with the game's own (UDP) traffic.
+  if (d) {
+    const downBloat = delay && (delay.down_added_ms ?? 0) >= 30;
     out.push({
-      id: 'autotune', impact: 'low', icon: Info,
-      title: `TCP receive auto-tuning is "${d.autotuning}"`,
-      desc: 'Usually left over from an old "latency tweak". It caps the TCP receive window, which limits download speed on fast or distant connections. Any drop in download bufferbloat comes from that slowdown; router SQM limits the queue without slowing every download. To restore the Windows default, from an admin terminal: netsh int tcp set global autotuninglevel=normal',
+      id: 'ingame_dl', impact: downBloat ? 'medium' : 'low', icon: Gamepad2,
+      title: 'Lag when the action starts? Check for downloads during play',
+      desc: `Some games download while you play, and so do launchers.${downBloat ? ` Your last test added +${fmtMs(delay!.down_added_ms)} ms while downloading, so a download during a match can lag the game the same way.` : ''} Call of Duty's on-demand texture streaming (a graphics setting in recent titles) downloads textures mid-match, and Battle.net, Steam or Epic may patch in the background. To check, open Resource Monitor (Win+R → resmon → Network → Network Activity) while playing: if the game or a launcher is receiving a lot of data when the lag hits, that's the likely cause. Turn the streaming setting off or pause the launcher first; the TCP download cap below is the blunt fallback.`,
+    });
+  }
+
+  if (d?.autotuning) {
+    const level = d.autotuning;
+    const capped = !!d.autotuning_capped;
+    const rtt = r?.idle?.p50 ?? null;
+    const cap = tcpCapMbps(rtt);
+    const downBloat = delay && (delay.down_added_ms ?? 0) >= 30;
+    const capText = cap != null
+      ? `With your ${fmtMs(rtt)} ms idle ping, each TCP download connection tops out near ${fmtMbps(cap)} Mbps`
+      : 'Each TCP download connection is limited to about 64 KB per round trip (≈ 21 Mbps at 25 ms ping)';
+    out.push({
+      id: 'tcp_autotune', impact: downBloat ? 'medium' : 'low', icon: Gauge,
+      title: capped ? `TCP downloads are capped (auto-tuning "${level}")` : 'Cap TCP downloads (turn off receive-window auto-tuning)',
+      desc: capped
+        ? `${capText}. That keeps big downloads (game content, launcher patches, updates) from filling your router queue, but it slows every download on this PC. ${d.autotuning_backup ? 'Switching off restores the level GridLock backed up.' : 'GridLock has no backup of the earlier level, so switching off sets the Windows default ("normal").'} Re-run the test to compare.`
+        : `The "low latency" script trick: sets auto-tuning to "disabled". ${capText}, so one big download can't fill the router queue your game shares. It doesn't lower ping by itself (games mostly use UDP); it helps only when something downloads while you play, and it slows every TCP download on this PC. Apps that set their own buffers aren't capped. Your current level ("${level}") is backed up and restored exactly when you switch off. Router SQM does this properly without slowing downloads.`,
+      toggle: {
+        id: 'tcp_autotune', on: capped, mbps: null,
+        disabledReason: d.autotuning_policy ? 'A Windows Group Policy controls this setting on this PC.'
+          : !d.elevated ? 'Needs administrator: restart GridLock as administrator.' : undefined,
+      },
     });
   }
 
@@ -827,7 +853,6 @@ const MYTHS: { name: string; why: string }[] = [
   { name: 'Bigger NIC buffers, flow control, LSO off', why: 'Adapter-level trade-offs, not bufferbloat fixes. Larger receive buffers mainly matter when the adapter reports discarded packets. GridLock doesn\'t measure their effect.' },
   { name: '"Fastest" DNS server', why: 'DNS affects how quickly a name is looked up when a connection opens, not the round trip of an established game connection.' },
   { name: 'DSCP / "QoS priority" for games', why: 'ISPs usually reset these markings. They only help if your own router runs a DSCP-aware shaper (for example CAKE diffserv).' },
-  { name: 'Disabling TCP auto-tuning', why: 'Caps the TCP receive window, which lowers download speed on fast or distant links. Any bloat reduction comes from that slowdown; keep it at "normal" and use SQM instead.' },
 ];
 
 function MythsCard() {

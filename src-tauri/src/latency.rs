@@ -1877,6 +1877,7 @@ try {
   adapter = if ($a) { [pscustomobject]@{ name = [string]$a.Name; desc = [string]$a.InterfaceDescription; media = [string]$a.MediaType; physical = [string]$a.PhysicalMediaType; ndis = [int]$a.NdisPhysicalMedium; link = [string]$a.LinkSpeed; driver = [string]$a.DriverVersionString; driver_date = [string]$a.DriverDate } } else { $null }
   rx_bps = $rx; tx_bps = $tx
   autotuning = if ($tcp) { [string]$tcp.AutoTuningLevelLocal } else { $null }
+  autotuning_policy = if ($tcp) { [string]$tcp.AutoTuningLevelEffective -eq 'GroupPolicy' } else { $null }
   ecn = if ($tcp) { [string]$tcp.EcnCapability } else { $null }
   do_active = $do
   qos = $qos
@@ -1950,6 +1951,9 @@ pub async fn latency_detect() -> Value {
             "rx_bps": ps.get("rx_bps").cloned().unwrap_or(Value::Null),
             "tx_bps": ps.get("tx_bps").cloned().unwrap_or(Value::Null),
             "autotuning": ps.get("autotuning").cloned().unwrap_or(Value::Null),
+            "autotuning_policy": ps.get("autotuning_policy").cloned().unwrap_or(Value::Null),
+            "autotuning_capped": ps.get("autotuning").and_then(|v| v.as_str()).and_then(normalize_autotune).map(|l| AUTOTUNE_CAPPED.contains(&l)),
+            "autotuning_backup": crate::restore::has_entry(AUTOTUNE_ID),
             "ecn": ps.get("ecn").cloned().unwrap_or(Value::Null),
             "do_active": ps.get("do_active").cloned().unwrap_or(Value::Null),
             "qos": ps.get("qos").cloned().unwrap_or(Value::Null),
@@ -2306,6 +2310,128 @@ fn apply_qos(on: bool, mbps: Option<f64>) -> Value {
     }
 }
 
+// ── TCP download cap (receive-window auto-tuning) ────────────
+// The classic "low latency" tweak: `netsh int tcp set global
+// autotuninglevel=disabled`. It does NOT lower ping by itself — game traffic is
+// mostly UDP. What it does is pin each TCP connection's receive window at about
+// 64 KB, so a single download can carry at most ~64 KB per round trip
+// (≈ 21 Mbps at 25 ms). That stops one big TCP download (a game streaming
+// textures, a launcher patching, Windows Update) from filling the router queue
+// the game shares — at the price of slower downloads for everything on this PC.
+// Apps that set their own socket buffers aren't capped. GridLock backs up the
+// current level first and restores exactly that level when switched off.
+
+const AUTOTUNE_ID: &str = "latency_tcp_autotune";
+/// Levels netsh accepts, lowercase (also the only strings ever passed to it).
+const AUTOTUNE_LEVELS: &[&str] = &["disabled", "highlyrestricted", "restricted", "normal", "experimental"];
+/// Levels that count as "capped" for the switch.
+const AUTOTUNE_CAPPED: &[&str] = &["disabled", "highlyrestricted", "restricted"];
+/// What the switch applies — the same level as the well-known script.
+const AUTOTUNE_CAP_LEVEL: &str = "disabled";
+
+/// Map Windows' spelling ("HighlyRestricted", "Normal" …) to netsh's.
+pub fn normalize_autotune(level: &str) -> Option<&'static str> {
+    let l: String = level.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+    AUTOTUNE_LEVELS.iter().copied().find(|x| *x == l)
+}
+
+const AUTOTUNE_READ_PS: &str = r#"
+$t = Get-NetTCPSetting -SettingName Internet -ErrorAction Stop
+[pscustomobject]@{ local = [string]$t.AutoTuningLevelLocal; policy = [string]$t.AutoTuningLevelGroupPolicy; effective = [string]$t.AutoTuningLevelEffective } | ConvertTo-Json -Compress
+"#;
+
+struct AutotuneState {
+    level: &'static str,
+    /// A Group Policy sets the effective level; netsh changes wouldn't apply.
+    policy_controlled: bool,
+}
+
+fn read_autotune() -> Result<AutotuneState, String> {
+    let (out, err, _) = crate::util::ps(AUTOTUNE_READ_PS);
+    let v: Value = serde_json::from_str(out.trim())
+        .map_err(|_| if err.trim().is_empty() { "Couldn't read the TCP auto-tuning level".to_string() } else { err.trim().to_string() })?;
+    let level = v["local"].as_str().and_then(normalize_autotune).ok_or("Windows reported an unknown auto-tuning level")?;
+    let policy_controlled = v["effective"].as_str().is_some_and(|e| e.eq_ignore_ascii_case("GroupPolicy"));
+    Ok(AutotuneState { level, policy_controlled })
+}
+
+/// Set the global auto-tuning level (allowlisted values only) and read it back.
+/// Also the revert of the restore manifest's TcpAutotuning entry.
+pub fn set_autotuning(level: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let Some(level) = normalize_autotune(level) else {
+        return Err(format!("'{level}' isn't a valid auto-tuning level"));
+    };
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let out = std::process::Command::new(format!("{root}\\System32\\netsh.exe"))
+        .args(["interface", "tcp", "set", "global"])
+        .arg(format!("autotuninglevel={level}"))
+        .creation_flags(crate::util::NO_WINDOW)
+        .output()
+        .map_err(|e| format!("couldn't run netsh: {e}"))?;
+    if !out.status.success() {
+        // netsh reports errors on stdout, in the system's OEM code page.
+        let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Err(if msg.is_empty() { format!("netsh failed (code {:?})", out.status.code()) } else { msg });
+    }
+    match read_autotune()?.level {
+        l if l == level => Ok(()),
+        l => Err(format!("Windows still reports '{l}' after setting '{level}'")),
+    }
+}
+
+fn apply_autotune(on: bool) -> Value {
+    if !crate::regcore::is_elevated() {
+        return admin_err();
+    }
+    let cur = match read_autotune() {
+        Ok(c) => c,
+        Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    if cur.policy_controlled {
+        return json!({ "ok": false, "error": "A Windows Group Policy sets TCP auto-tuning on this PC, so it can't be changed here. Nothing was changed.", "state": cur.level });
+    }
+    if !on {
+        let target = crate::restore::RestoreTarget::TcpAutotuning { original: String::new() };
+        let r = crate::restore::restore_one_or_matching(AUTOTUNE_ID, &[target]);
+        if r.get("restored").is_some() {
+            let now = read_autotune().map(|s| s.level).unwrap_or("unknown");
+            return json!({
+                "ok": r["ok"], "error": r["error"],
+                "msg": format!("TCP auto-tuning restored to '{now}'{}", fallback_note(&r)),
+                "state": now,
+            });
+        }
+        // No backup (set by another tool or by hand): go back to the Windows default.
+        return match set_autotuning("normal") {
+            Ok(()) => json!({ "ok": true, "msg": "No GridLock backup existed, so TCP auto-tuning was set to the Windows default ('normal').", "error": "", "state": "normal" }),
+            Err(e) => json!({ "ok": false, "error": e, "state": cur.level }),
+        };
+    }
+    if cur.level == AUTOTUNE_CAP_LEVEL {
+        return json!({ "ok": true, "msg": "TCP auto-tuning was already disabled. Nothing changed.", "error": "", "state": cur.level });
+    }
+    // 1. Back up first; without a backup nothing changes.
+    let backup = crate::restore::RestoreTarget::TcpAutotuning { original: cur.level.to_string() };
+    if let Err(e) = crate::restore::capture(AUTOTUNE_ID, "TCP download cap (receive-window auto-tuning)", backup, false) {
+        return json!({ "ok": false, "error": format!("Couldn't save a restore point, so nothing was changed: {e}") });
+    }
+    // 2. Apply and read back; on failure put the old level back.
+    let previous = cur.level;
+    match set_autotuning(AUTOTUNE_CAP_LEVEL) {
+        Ok(()) => json!({
+            "ok": true,
+            "msg": format!("TCP auto-tuning disabled (was '{previous}'). Each TCP download connection now carries at most ~64 KB per round trip, so downloads on this PC are slower. Re-run the test, and play, to see if it helped; switch off to restore '{previous}'."),
+            "error": "",
+            "state": AUTOTUNE_CAP_LEVEL,
+        }),
+        Err(e) => {
+            let rb = rollback(AUTOTUNE_ID, move || set_autotuning(previous));
+            json!({ "ok": false, "error": format!("{e}. {rb}"), "state": read_autotune().map(|s| s.level).unwrap_or(previous) })
+        }
+    }
+}
+
 /// Apply or revert one of the panel's evidence-based switches. `id` selects a
 /// fixed action; `mbps` (the last measured speed) only sizes the cap.
 #[tauri::command]
@@ -2314,6 +2440,7 @@ pub async fn latency_apply(id: String, on: bool, mbps: Option<f64>) -> Value {
         "do_cap" => apply_do_cap(on, mbps),
         "wifi_power" => apply_wifi_power(on),
         "qos_upload" => apply_qos(on, mbps),
+        "tcp_autotune" => apply_autotune(on),
         _ => json!({ "ok": false, "error": "Unknown latency action" }),
     })
     .await
@@ -2322,6 +2449,17 @@ pub async fn latency_apply(id: String, on: bool, mbps: Option<f64>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autotune_levels_are_normalised_and_allowlisted() {
+        assert_eq!(normalize_autotune("HighlyRestricted"), Some("highlyrestricted"));
+        assert_eq!(normalize_autotune(" Normal "), Some("normal"));
+        assert_eq!(normalize_autotune("Disabled"), Some("disabled"));
+        assert_eq!(normalize_autotune("normal & calc"), None);
+        assert_eq!(normalize_autotune(""), None);
+        assert!(AUTOTUNE_CAPPED.contains(&AUTOTUNE_CAP_LEVEL));
+        assert!(AUTOTUNE_CAPPED.iter().all(|l| AUTOTUNE_LEVELS.contains(l)));
+    }
 
     #[test]
     fn grades_follow_waveform_thresholds() {

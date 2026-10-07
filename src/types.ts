@@ -542,6 +542,12 @@ export interface LatencyDetect {
   rx_bps: number | null;
   tx_bps: number | null;
   autotuning: string | null;
+  /** A Group Policy sets the effective auto-tuning level (GridLock can't change it). */
+  autotuning_policy?: boolean | null;
+  /** Level is disabled / highlyrestricted / restricted. */
+  autotuning_capped?: boolean | null;
+  /** GridLock holds a backup of the level from before it capped it. */
+  autotuning_backup?: boolean;
   ecn: string | null;
   do_active: number | null;
   /** null = couldn't be read (usually needs admin). bps is per app. */

@@ -172,6 +172,15 @@ test('legacy timelines read as partial records', () => {
   assert.equal(t.segments.length, 2);
 });
 
+// ── TCP download cap (auto-tuning disabled) ──
+test('the 64 KB-window cap scales with round-trip time', () => {
+  assert.ok(Math.abs(m.tcpCapMbps(25) - 20.97) < 0.05);
+  assert.ok(Math.abs(m.tcpCapMbps(10) - 52.43) < 0.05);
+  assert.equal(m.tcpCapMbps(0), null);
+  assert.equal(m.tcpCapMbps(null), null);
+  assert.equal(m.tcpCapMbps(Number.NaN), null);
+});
+
 let failed = 0;
 for (const [name, fn] of cases) {
   try { fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); }
