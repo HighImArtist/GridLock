@@ -2,6 +2,9 @@
 // risk tiers (Safe · Advanced · Caution). All writes go through the allowlisted
 // apply_registry and read live state via read_registry (see <TweakRows>).
 import { useState } from 'react';
+import { TriangleAlert } from 'lucide-react';
+import { Seg } from '../components/Controls';
+import { pendingTweak } from '../ui/focus';
 import { TweakRows } from '../components/TweakRows';
 import type { RegTweak } from '../ui/tweakrows';
 
@@ -40,31 +43,41 @@ const CAUTION: RegTweak[] = [
 export const CATALOG: RegTweak[] = [...SAFE, ...ADVANCED, ...CAUTION];
 
 
-const TABS: { id: Tab; label: string; title: string; data: RegTweak[] }[] = [
-  { id: 'safe', label: '✅ Safe', title: 'Safe — how Windows looks and behaves. Every one flips straight back.', data: SAFE },
-  { id: 'advanced', label: '⚙️ Advanced', title: 'Advanced — turns whole Windows features on and off.', data: ADVANCED },
-  { id: 'caution', label: '⚠️ Caution', title: 'Caution — each of these costs you something. Read it first.', data: CAUTION },
+const TABS: { id: Tab; name: string; sub: string; data: RegTweak[] }[] = [
+  { id: 'safe', name: 'Safe', sub: 'How Windows looks and behaves. Every one flips straight back.', data: SAFE },
+  { id: 'advanced', name: 'Advanced', sub: 'Turns whole Windows features on and off.', data: ADVANCED },
+  { id: 'caution', name: 'Caution', sub: 'Each of these costs you something. Read it first.', data: CAUTION },
 ];
 
+function tabOf(id: string | null): Tab | null {
+  if (!id) return null;
+  return TABS.find((t) => t.data.some((d) => d.id === id))?.id ?? null;
+}
+
 export function RegistryEditor() {
-  const [tab, setTab] = useState<Tab>('safe');
+  const [tab, setTab] = useState<Tab>(() => tabOf(pendingTweak()) ?? 'safe');
   const current = TABS.find((t) => t.id === tab)!;
   return (
     <>
       <div className="page-header">
         <div className="page-title">Registry Editor</div>
-        <div className="page-sub">Windows settings that normally need the registry editor, laid out as plain switches that show you their current state. No hunting through regedit and hoping for the best.</div>
+        <div className="page-sub">Settings that normally need regedit, as plain switches that show their live state.</div>
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
-        {TABS.map((t) => (
-          <button key={t.id} className={`btn ${tab === t.id ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(t.id)}>{t.label}</button>
-        ))}
-      </div>
+      <Seg<Tab>
+        label="Risk tier"
+        value={tab}
+        onChange={setTab}
+        options={TABS.map((t) => ({
+          id: t.id,
+          label: t.id === 'caution' ? <><TriangleAlert aria-hidden strokeWidth={1.75} /> {t.name}</> : t.name,
+        }))}
+      />
 
-      <div className="card mb8">
-        <div className="card-title">{current.title}</div>
-        <TweakRows tweaks={current.data} auditTag="REGISTRY" />
+      <div className="card">
+        <div className="card-title">{current.name}<span className="meta">{current.data.length} settings</span></div>
+        <div className="opt-card-sub">{current.sub}</div>
+        <TweakRows key={tab} tweaks={current.data} auditTag="REGISTRY" />
       </div>
     </>
   );

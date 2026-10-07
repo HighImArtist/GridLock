@@ -46,13 +46,11 @@ export class PanelBoundary extends Component<Props, State> {
           <div className="page-sub">This panel hit an error and was stopped. The rest of GridLock is unaffected.</div>
         </div>
         <div className="card" role="alert">
-          <div className="card-title">Something went wrong</div>
-          <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: 0.8, margin: '8px 0 12px' }}>
-            {error.message || String(error)}
-          </pre>
-          <div className="btn-row">
-            <button type="button" className="btn btn-primary" onClick={this.retry}>Try again</button>
+          <div className="card-title">
+            Something went wrong
+            <button type="button" className="btn btn-ghost" onClick={this.retry}>Try again</button>
           </div>
+          <pre className="terminal panel-error">{error.message || String(error)}</pre>
         </div>
       </>
     );

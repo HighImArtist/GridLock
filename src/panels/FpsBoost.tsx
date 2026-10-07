@@ -3,6 +3,7 @@
 // drivers, so EAC/BattlEye/Vanguard run unaffected. Same registry tweaks and
 // apply_oc_profile power-plan switch as v2.
 import { useRef } from 'react';
+import { RotateCcw, ShieldCheck, Zap } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -88,57 +89,52 @@ export function FpsBoost() {
     <>
       <div className="page-header">
         <div className="page-title">Game FPS Boost</div>
-        <div className="page-sub">Every safe way to squeeze out more frames, in one place. One click to apply them all, one click to put everything back.</div>
-      </div>
-
-      <div className="card mb8" style={{ borderLeft: '3px solid var(--accent)' }}>
-        <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          🛡 <b>Safe to use with anti-cheat:</b> everything on this page is an ordinary Windows or graphics-driver setting. None of it
-          touches the parts of your PC that anti-cheat software guards — Secure Boot, TPM, memory integrity or system drivers — so
-          Valorant, Fortnite, Apex, Rainbow Six and Call of Duty all carry on as normal. Any setting that changes how a game itself
-          behaves (like Fullscreen Optimizations) says so in its own description.
+        <div className="page-sub">Every safe frame-rate setting in one place. Apply them all at once, or put everything back.</div>
+        <div className="page-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => void applyAll('off')} title="Put every setting on this page back exactly as Windows had it, and switch to Balanced">
+            <RotateCcw aria-hidden strokeWidth={1.75} /> Revert all
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => void applyAll('on')} title="Flip every switch to its faster setting and use the High Performance power plan">
+            <Zap aria-hidden strokeWidth={1.75} /> Boost everything
+          </button>
         </div>
       </div>
 
-      <div className="card mb8">
-        <div className="card-title">One-Click Boost</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>
-          Flips every switch on this page to its faster setting and puts Windows on the High Performance power plan.
-          <b> Revert All</b> puts every one of them back exactly as Windows had it.
-        </div>
-        <div className="btn-row">
-          <button className="btn btn-primary" onClick={() => void applyAll('on')}>🚀 Boost Everything</button>
-          <button className="btn btn-ghost" onClick={() => void applyAll('off')}>↩ Revert All to Defaults</button>
+      <div className="alert alert-info">
+        <span className="alert-icon"><ShieldCheck size={16} strokeWidth={1.75} aria-hidden /></span>
+        <div>
+          <b>Safe with anti-cheat.</b> Ordinary Windows and graphics-driver settings only — nothing touches Secure Boot, TPM, memory
+          integrity or system drivers. Settings that change how a game itself behaves (like Fullscreen Optimizations) say so.
         </div>
       </div>
 
       <ProofRun lever="fps-boost" label="FPS Boost" />
 
       <div className="card mb8">
-        <div className="card-title">Game Recording &amp; Fullscreen</div>
+        <div className="card-title">Game recording and fullscreen<span className="meta">{PIPELINE.length} settings</span></div>
         <TweakRows ref={pipeline} tweaks={PIPELINE} auditTag="FPS BOOST" />
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Processor &amp; Network Priority</div>
+        <div className="card-title">Processor and network priority<span className="meta">{SCHEDULER.length} settings</span></div>
         <TweakRows ref={scheduler} tweaks={SCHEDULER} auditTag="FPS BOOST" />
       </div>
 
       <div className="card mb8">
-        <div className="card-title">Input &amp; Visuals</div>
+        <div className="card-title">Input and visuals<span className="meta">{INPUT.length} settings</span></div>
         <TweakRows ref={input} tweaks={INPUT} auditTag="FPS BOOST" />
       </div>
 
-      <div className="card mb8">
-        <div className="card-title">Power Plan</div>
+      <div className="card">
+        <div className="card-title">Power plan</div>
         <div className="sec-item">
           <div className="sec-text">
             <div className="sec-name">High Performance power plan</div>
-            <div className="sec-desc">Stops the processor idling down between frames to save power, so it is always ready for the next one. Balanced puts the normal Windows setting back.</div>
+            <div className="sec-desc">Stops the processor idling down between frames, so it is always ready for the next one. Balanced puts the normal Windows setting back.</div>
           </div>
-          <div className="btn-row" style={{ margin: 0 }}>
-            <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void setPower('performance')}>High Performance</button>
-            <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => void setPower('balanced')}>Balanced</button>
+          <div className="flex-gap8">
+            <button type="button" className="btn btn-ghost" onClick={() => void setPower('performance')}>High Performance</button>
+            <button type="button" className="btn btn-quiet" onClick={() => void setPower('balanced')}>Balanced</button>
           </div>
         </div>
       </div>
