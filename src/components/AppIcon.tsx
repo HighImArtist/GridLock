@@ -14,10 +14,11 @@ import {
   siProtonvpn, siPython, siQbittorrent, siRainmeter, siRoblox, siRust, siSharex, siSignal, siSlack, siSpotify,
   siSteam, siSublimetext, siTailscale, siTeamspeak, siTelegram, siThunderbird, siTorbrowser, siUbisoft,
   siUnity, siUv, siVencord, siVivaldi, siVlcmediaplayer, siVscodium, siWireguard, siWireshark, siZedindustries,
-  siZoom, siZotero, type SimpleIcon,
+  siZoom, siZotero, siClaude, siOpenai, siSst, siGooglegemini, siLogitechg, siPlaystation, siDeno, siLinux,
+  siFfmpeg, siWhatsapp, siIcloud, siTeamviewer, siMalwarebytes, siKde, type SimpleIcon,
 } from 'simple-icons';
 import {
-  Activity, AlarmClock, AppWindow, ArrowUpWideNarrow, BookOpen, BrickWall, Box, Calculator, CalendarDays,
+  Activity, AlarmClock, AudioLines, Bot, BrainCircuit, Download, Joystick, Layers, Mountain, Wand2, Wallpaper, AppWindow, ArrowUpWideNarrow, BookOpen, BrickWall, Box, Calculator, CalendarDays,
   Camera, Cast, ChartPie, CircuitBoard, Clapperboard, CloudSun, CodeXml, Cpu, Eraser, EyeOff, FileArchive,
   FileStack, FileText, Film, FolderOpen, Gamepad2, Gauge, Glasses, Globe, HardDrive, Headset, Image, Images,
   LayoutDashboard, LayoutGrid, LayoutPanelLeft, Library, LifeBuoy, Lightbulb, ListTodo, ListTree, Mail, Map,
@@ -37,6 +38,22 @@ const L = (line: ComponentType<LucideProps>): Glyph => ({ line });
 // every catalog entry has one). A brand logo only where simple-icons
 // ships that exact brand (no look-alikes); everything else gets a line icon.
 const GLYPHS: Record<string, Glyph> = {
+  // From the user's own setup
+  claude: B(siClaude), claudecode: B(siClaude), chatgpt: B(siOpenai), codexcli: B(siOpenai), codexapp: B(siOpenai),
+  opencode: B(siSst), opencodedesktop: B(siSst), t3code: L(Bot), gemini: B(siGooglegemini), lmstudio: L(BrainCircuit),
+  llamacpp: L(BrainCircuit), wisprflow: L(MicVocal), herdr: L(SquareTerminal), munderdifflin: L(Users),
+  vsbuildtools: L(Wrench), deno: B(siDeno), python312: B(siPython), pymanager: B(siPython), rustup: B(siRust),
+  wsl: B(siLinux), innosetup: L(PackageCheck), jq: L(Terminal), ripgrep: L(Search), ffmpeg: B(siFfmpeg),
+  winsdk: L(CodeXml), superfile: L(FolderOpen), ghub: B(siLogitechg), psaccessories: B(siPlaystation),
+  hidhide: L(EyeOff), vigembus: L(Joystick), wand: L(Wand2), flowlauncher: L(Search), dwmblurglass: L(Layers),
+  voicemeeter: L(AudioLines), voicemeeterbanana: L(AudioLines), voicemeeterpotato: L(AudioLines),
+  whatsapp: B(siWhatsapp), outlook: L(Mail), icloud: B(siIcloud), teamviewer: B(siTeamviewer),
+  malwarebytes: B(siMalwarebytes), edge: L(Globe), fdm: L(Download), filelight: B(siKde),
+  wallpaperengine: L(Wallpaper), mydockfinder: L(PanelBottom), dsx: B(siPlaystation),
+  palworld: L(Gamepad2), enshrouded: L(Mountain), fallout76: L(Gamepad2), zomboid: L(Gamepad2),
+  deadisland2: L(Gamepad2), conanexiles: L(Gamepad2), lordsofthefallen: L(Gamepad2), chernobylite: L(Gamepad2),
+  sonsoftheforest: L(Gamepad2), thelongdark: L(Gamepad2), schedule1: L(Gamepad2), shiftatmidnight: L(Gamepad2),
+  aniimo: L(Gamepad2),
   // Browsers
   brave: B(siBrave), chrome: B(siGooglechrome), firefox: B(siFirefoxbrowser), librewolf: B(siLibrewolf),
   vivaldi: B(siVivaldi), waterfox: L(Globe), zen: L(Globe), torbrowser: B(siTorbrowser),
