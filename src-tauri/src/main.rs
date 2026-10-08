@@ -601,14 +601,22 @@ async fn vpn_killswitch(app: tauri::AppHandle, enable: bool) -> serde_json::Valu
 
 fn vpn_killswitch_sync(app: tauri::AppHandle, enable: bool) -> serde_json::Value {
     let result = if enable { wfp::enable() } else { wfp::disable() };
+    if enable && result["ok"].as_bool() != Some(true) {
+        let err = result["error"].as_str().unwrap_or("arm failed");
+        interceptor::emit_security_event(&app, "KILL SWITCH NOT ARMED", err, "warn");
+    }
     if result["ok"].as_bool() == Some(true) {
         if enable {
+            let n = result["endpoints"].as_array().map_or(0, Vec::len);
             let detail = if result["tunnel_found"].as_bool() == Some(true) {
-                "WFP filters live — only loopback, the VPN tunnel and its endpoint may pass"
+                format!("WFP filters live — only loopback, the VPN tunnel and {n} endpoint address(es) may pass")
             } else {
-                "WFP filters live — NO tunnel up: all non-loopback traffic is blocked"
+                format!("WFP filters live — NO tunnel up: only loopback and {n} VPN endpoint address(es) may pass")
             };
-            interceptor::emit_security_event(&app, "KILL SWITCH ARMED", detail, "ok");
+            match result["warning"].as_str() {
+                Some(w) => interceptor::emit_security_event(&app, "KILL SWITCH ARMED", &format!("{detail}. {w}"), "warn"),
+                None => interceptor::emit_security_event(&app, "KILL SWITCH ARMED", &detail, "ok"),
+            }
         } else {
             interceptor::emit_security_event(
                 &app,
