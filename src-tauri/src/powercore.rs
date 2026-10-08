@@ -211,6 +211,37 @@ pub fn apply_profile(profile: &str) -> Result<&'static str, String> {
     }
 }
 
+/// True when the tests run under Wine (ntdll exports `wine_get_version`). Wine
+/// imitates the Windows APIs but ships no power plans and only a handful of
+/// services, so tests that check REAL system state skip themselves there and
+/// still run on an actual Windows install.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) fn under_wine() -> bool {
+    use windows::core::{s, w};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    unsafe {
+        match GetModuleHandleW(w!("ntdll.dll")) {
+            Ok(h) => GetProcAddress(h, s!("wine_get_version")).is_some(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// Skip a real-system test under Wine, saying so in the test output.
+#[cfg(all(test, target_os = "windows"))]
+macro_rules! skip_under_wine {
+    () => {
+        if crate::powercore::under_wine() {
+            println!("skipped: needs a real Windows install (running under Wine)");
+            return;
+        }
+    };
+}
+// Re-exported for anticheat's tests; the native binary shares this file without them.
+#[cfg(all(test, target_os = "windows"))]
+#[allow(unused_imports)]
+pub(crate) use skip_under_wine;
+
 #[cfg(test)]
 #[cfg(target_os = "windows")]
 mod tests {
@@ -228,12 +259,14 @@ mod tests {
     // not just that it compiles. Every Windows box has an active scheme.
     #[test]
     fn active_scheme_reads() {
+        skip_under_wine!();
         assert!(get_active_scheme().is_some(), "no active power scheme?");
     }
 
     // PowerReadACValueIndex against a setting present in every scheme.
     #[test]
     fn processor_index_reads() {
+        skip_under_wine!();
         const SUB_PROCESSOR: &str = "54533251-82be-4824-96c1-47b60b740d00";
         const PROCTHROTTLEMAX: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
         assert!(read_index(SUB_PROCESSOR, PROCTHROTTLEMAX, true).is_some());
