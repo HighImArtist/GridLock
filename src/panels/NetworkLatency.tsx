@@ -10,7 +10,8 @@
 // A gateway ping alongside gives a likely (not certain) split between
 // Wi-Fi/LAN delay and router/ISP queueing. The switches are reversible changes,
 // each sized only from a valid measurement of GridLock's own transfer.
-// It doesn't measure game-server ping, frame times or input lag.
+// The bufferbloat test doesn't measure game-server ping, frame times or input
+// lag; the Game server A/B test below (GamePathTest.tsx) measures the ping part.
 import { useEffect, useState } from 'react';
 import {
   Activity, ArrowDown, Gamepad2, ArrowUp, Cable, CircleCheck, Download, Gauge, History, Info, Play, RefreshCw, Router,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { invoke, listen } from '../ipc';
 import { showNotif } from '../ui/notify';
+import { GamePathTest, useGamePathBusy } from './GamePathTest';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
 import { restartAsAdmin } from '../ui/elevation';
@@ -138,6 +140,7 @@ const SCOPE = 'This measures TCP connection time to a Cloudflare edge while Grid
 // ── Panel ─────────────────────────────────────────────────────────────
 export function NetworkLatency() {
   const { running, progress, result, error } = useStore(job);
+  const gpBusy = useGamePathBusy();
   const hist = useStore(history);
   const [detect, setDetect] = useState<LatencyDetect | null>(null);
   const [detecting, setDetecting] = useState(false);
@@ -170,7 +173,7 @@ export function NetworkLatency() {
   }
 
   const start = () => {
-    if (running) return;
+    if (running || gpBusy) return;
     showConfirm('Run the latency test?',
       `About ${TOTAL_SECS} seconds. GridLock loads your connection through Cloudflare's public speed-test servers (speed.cloudflare.com), first downloading, then uploading, while measuring latency. On a fast line this can use up to about 1.5 GB down and 0.75 GB up; on a 100 Mbps line roughly 150 MB. Pause games, calls and big downloads first for a clean result.`,
       () => { void startTest(); }, undefined, { confirmLabel: 'Start test' });
@@ -202,7 +205,7 @@ export function NetworkLatency() {
             <span className="meta">uses Cloudflare's public speed-test servers</span>
             {running
               ? <button type="button" className="btn btn-ghost" onClick={cancel}><Square aria-hidden strokeWidth={1.75} /> Cancel</button>
-              : <button type="button" className="btn btn-primary" onClick={start}><Play aria-hidden strokeWidth={1.75} /> {result ? 'Run again' : 'Start test'}</button>}
+              : <button type="button" className="btn btn-primary" disabled={gpBusy} title={gpBusy ? 'An A/B round is running' : undefined} onClick={start}><Play aria-hidden strokeWidth={1.75} /> {result ? 'Run again' : 'Start test'}</button>}
           </div>
         </div>
         <div className="opt-card-sub">
@@ -252,6 +255,8 @@ export function NetworkLatency() {
             </div>
           ))}
       </div>
+
+      <GamePathTest otherRunning={running} />
 
       <RouterGuide open={showRouter} result={result} live={detect?.route ?? null} />
       <MythsCard />

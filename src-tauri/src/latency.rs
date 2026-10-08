@@ -103,8 +103,8 @@ pub const QUEUE_MS: f64 = 30.0;
 /// GridLock's payload bytes.
 const WIRE_OVERHEAD: f64 = 1.06;
 
-static RUNNING: AtomicBool = AtomicBool::new(false);
-static CANCEL: AtomicBool = AtomicBool::new(false);
+pub(crate) static RUNNING: AtomicBool = AtomicBool::new(false);
+pub(crate) static CANCEL: AtomicBool = AtomicBool::new(false);
 
 // ── Pure statistics ──────────────────────────────────────────
 
@@ -151,7 +151,7 @@ pub enum Probe {
 }
 
 impl Probe {
-    fn answered(&self) -> Option<f64> {
+    pub(crate) fn answered(&self) -> Option<f64> {
         match self {
             Probe::Ok(v) => Some(*v),
             _ => None,
@@ -911,7 +911,7 @@ pub fn parse_netsh_wlan(text: &str) -> Vec<WlanIface> {
 
 /// Best IPv4 route to `dest`: (interface index, next hop). The next hop is None
 /// when the destination is on-link (no gateway in between).
-fn route_v4(dest: Ipv4Addr) -> Option<(u32, Option<Ipv4Addr>)> {
+pub(crate) fn route_v4(dest: Ipv4Addr) -> Option<(u32, Option<Ipv4Addr>)> {
     use windows::Win32::NetworkManagement::IpHelper::{GetBestRoute, MIB_IPFORWARDROW};
     let d = u32::from_ne_bytes(dest.octets());
     let mut row = MIB_IPFORWARDROW::default();
@@ -937,7 +937,7 @@ fn if_row(index: u32) -> Option<windows::Win32::NetworkManagement::IpHelper::MIB
 }
 
 /// (InOctets, OutOctets) of interface `index` — all traffic on that adapter.
-fn if_octets(index: u32) -> Option<(u64, u64)> {
+pub(crate) fn if_octets(index: u32) -> Option<(u64, u64)> {
     if_row(index).map(|r| (r.InOctets, r.OutOctets))
 }
 
@@ -960,7 +960,7 @@ pub struct PathInfo {
     pub vpn: bool,
 }
 
-fn path_info(if_index: u32) -> PathInfo {
+pub(crate) fn path_info(if_index: u32) -> PathInfo {
     let Some(row) = if_row(if_index) else {
         return PathInfo { if_index: Some(if_index), ..Default::default() };
     };
@@ -994,7 +994,7 @@ fn path_info(if_index: u32) -> PathInfo {
 
 /// (start t_ms since the test's t0, outcome). Pushed on completion, so the Vec
 /// is not in order — `window` sorts by start time.
-type Samples = Arc<Mutex<Vec<(u64, Probe)>>>;
+pub(crate) type Samples = Arc<Mutex<Vec<(u64, Probe)>>>;
 
 fn push(s: &Samples, t_ms: u64, p: Probe) {
     if let Ok(mut v) = s.lock() {
@@ -1002,13 +1002,13 @@ fn push(s: &Samples, t_ms: u64, p: Probe) {
     }
 }
 
-type ProbeFn = Arc<dyn Fn() -> Probe + Send + Sync>;
+pub(crate) type ProbeFn = Arc<dyn Fn() -> Probe + Send + Sync>;
 
 /// Launch `probe` on a fixed 100 ms schedule, each in its own thread, with at
 /// most MAX_IN_FLIGHT outstanding. A probe's timestamp is its START, so it
 /// belongs to the phase it was sent in. Slots that can't launch (too many in
 /// flight, or the scheduler itself fell behind) are recorded as skipped.
-fn spawn_scheduler(t0: Instant, stop: Arc<AtomicBool>, out: Samples, probe: ProbeFn) -> JoinHandle<()> {
+pub(crate) fn spawn_scheduler(t0: Instant, stop: Arc<AtomicBool>, out: Samples, probe: ProbeFn) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let in_flight = Arc::new(AtomicUsize::new(0));
         let mut workers: Vec<JoinHandle<()>> = Vec::new();
@@ -1056,7 +1056,7 @@ fn spawn_scheduler(t0: Instant, stop: Arc<AtomicBool>, out: Samples, probe: Prob
     })
 }
 
-fn tcp_probe(addr: SocketAddr) -> ProbeFn {
+pub(crate) fn tcp_probe(addr: SocketAddr) -> ProbeFn {
     Arc::new(move || {
         let start = Instant::now();
         match TcpStream::connect_timeout(&addr, PROBE_TIMEOUT) {
@@ -1070,7 +1070,7 @@ fn tcp_probe(addr: SocketAddr) -> ProbeFn {
     })
 }
 
-fn icmp_probe(gw: Ipv4Addr) -> ProbeFn {
+pub(crate) fn icmp_probe(gw: Ipv4Addr) -> ProbeFn {
     use windows::Win32::NetworkManagement::IpHelper::{IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY};
     /// IP_REQ_TIMED_OUT (ipexport.h).
     const IP_REQ_TIMED_OUT: u32 = 11010;
@@ -1124,13 +1124,13 @@ fn agent(ip: IpAddr) -> ureq::Agent {
 
 /// State shared by one direction's load streams.
 #[derive(Default)]
-struct LoadShared {
+pub(crate) struct LoadShared {
     stop: AtomicBool,
     /// App-level bytes (download: received; upload: handed to the HTTP body —
     /// not proof of delivery, so only a fallback/diagnostic).
-    bytes: AtomicU64,
+    pub(crate) bytes: AtomicU64,
     /// Every failed request or read: transport, TLS, reset, timeout, HTTP status.
-    errors: AtomicU32,
+    pub(crate) errors: AtomicU32,
     /// The subset of `errors` that were HTTP error statuses (refusal, 429…).
     status_errors: AtomicU32,
     http_status: AtomicU16,
@@ -1161,13 +1161,13 @@ impl LoadShared {
     }
 }
 
-struct Load {
-    sh: Arc<LoadShared>,
+pub(crate) struct Load {
+    pub(crate) sh: Arc<LoadShared>,
     handles: Vec<JoinHandle<()>>,
 }
 
 impl Load {
-    fn finish(self) -> Arc<LoadShared> {
+    pub(crate) fn finish(self) -> Arc<LoadShared> {
         self.sh.stop.store(true, Ordering::Relaxed);
         for h in self.handles {
             let _ = h.join();
@@ -1176,7 +1176,7 @@ impl Load {
     }
 }
 
-fn start_download(ip: IpAddr) -> Load {
+pub(crate) fn start_download(ip: IpAddr) -> Load {
     let sh = Arc::new(LoadShared::default());
     let url = format!("https://{HOST}/__down?bytes={DOWN_REQ_BYTES}");
     let handles = (0..DOWN_STREAMS)
@@ -1235,7 +1235,7 @@ impl Read for UpBody {
     }
 }
 
-fn start_upload(ip: IpAddr) -> Load {
+pub(crate) fn start_upload(ip: IpAddr) -> Load {
     let sh = Arc::new(LoadShared::default());
     // Incompressible-looking filler, generated once (xorshift).
     let mut x: u32 = 0x9E37_79B9;
@@ -1325,7 +1325,7 @@ struct Ctx<'a> {
 }
 
 /// Most recent answered probe (by start time) for the live readout.
-fn last_rtt(s: &Samples) -> Option<f64> {
+pub(crate) fn last_rtt(s: &Samples) -> Option<f64> {
     s.lock().ok().and_then(|v| v.iter().filter_map(|(t, p)| p.answered().map(|r| (*t, r))).max_by_key(|(t, _)| *t).map(|(_, r)| r))
 }
 
@@ -1394,26 +1394,26 @@ fn run_phase(
 
 /// Coarse CPU check during load: a saturated CPU (TLS, slow machine) can be the
 /// bottleneck instead of the line, and user-space probe timing suffers too.
-struct CpuMeter {
+pub(crate) struct CpuMeter {
     sys: sysinfo::System,
     last: Instant,
     readings: Vec<f32>,
 }
 
 impl CpuMeter {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut sys = sysinfo::System::new();
         sys.refresh_cpu_usage();
         CpuMeter { sys, last: Instant::now(), readings: Vec::new() }
     }
-    fn tick(&mut self) {
+    pub(crate) fn tick(&mut self) {
         if self.last.elapsed() >= Duration::from_secs(1) {
             self.sys.refresh_cpu_usage();
             self.readings.push(self.sys.global_cpu_usage());
             self.last = Instant::now();
         }
     }
-    fn mean(&self) -> Option<f32> {
+    pub(crate) fn mean(&self) -> Option<f32> {
         (!self.readings.is_empty()).then(|| self.readings.iter().sum::<f32>() / self.readings.len() as f32)
     }
 }
@@ -1469,7 +1469,7 @@ pub struct LatencyResult {
 }
 
 /// Probes that STARTED in [from, to), in start order.
-fn window(s: &Samples, from: u64, to: u64) -> Vec<Probe> {
+pub(crate) fn window(s: &Samples, from: u64, to: u64) -> Vec<Probe> {
     let mut v: Vec<(u64, Probe)> =
         s.lock().map(|v| v.iter().filter(|(t, _)| *t >= from && *t < to).copied().collect()).unwrap_or_default();
     v.sort_by_key(|(t, _)| *t);
@@ -1496,7 +1496,7 @@ fn gw_usable(s: &PhaseStats, min_answered: usize) -> bool {
 
 /// IPv4 first: the gateway probe is IPv4, and the route used for it and for the
 /// interface counters must be the test address's own.
-fn resolve_host() -> Result<SocketAddr, String> {
+pub(crate) fn resolve_host() -> Result<SocketAddr, String> {
     let addrs: Vec<SocketAddr> = (HOST, 443)
         .to_socket_addrs()
         .map_err(|e| format!("Couldn't resolve {HOST}: {e}"))?
@@ -1795,7 +1795,7 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
     Ok(r)
 }
 
-struct RunGuard;
+pub(crate) struct RunGuard;
 impl Drop for RunGuard {
     fn drop(&mut self) {
         RUNNING.store(false, Ordering::SeqCst);
@@ -1914,13 +1914,13 @@ fn reg_dword(key: &str, name: &str) -> Option<u32> {
     crate::regcore::read_value(key, name).ok().flatten().and_then(|v| v.trim().parse::<u32>().ok())
 }
 
-fn wifi_power() -> Value {
+pub(crate) fn wifi_power() -> Value {
     let ac = crate::powercore::read_index(WIFI_SUB, WIFI_PS, true);
     let dc = crate::powercore::read_index(WIFI_SUB, WIFI_PS, false);
     json!({ "ac": ac, "dc": dc })
 }
 
-fn do_state() -> Value {
+pub(crate) fn do_state() -> Value {
     json!({ "background_kbps": reg_dword(DO_KEY, DO_BG), "foreground_kbps": reg_dword(DO_KEY, DO_FG) })
 }
 
@@ -2251,7 +2251,7 @@ pub fn verify_qos(expected_apps: &[&str], rate: u64, got: &[QosPolicy]) -> Resul
     Ok(())
 }
 
-fn read_qos() -> Result<Vec<QosPolicy>, String> {
+pub(crate) fn read_qos() -> Result<Vec<QosPolicy>, String> {
     let (out, err, ok) = crate::util::ps(QOS_READ_PS);
     if !ok {
         return Err(if err.is_empty() { "couldn't read the QoS policies".into() } else { err });
@@ -2371,13 +2371,13 @@ $t = Get-NetTCPSetting -SettingName Internet -ErrorAction Stop
 [pscustomobject]@{ local = [string]$t.AutoTuningLevelLocal; policy = [string]$t.AutoTuningLevelGroupPolicy; effective = [string]$t.AutoTuningLevelEffective } | ConvertTo-Json -Compress
 "#;
 
-struct AutotuneState {
-    level: &'static str,
+pub(crate) struct AutotuneState {
+    pub(crate) level: &'static str,
     /// A Group Policy sets the effective level; netsh changes wouldn't apply.
     policy_controlled: bool,
 }
 
-fn read_autotune() -> Result<AutotuneState, String> {
+pub(crate) fn read_autotune() -> Result<AutotuneState, String> {
     let (out, err, _) = crate::util::ps(AUTOTUNE_READ_PS);
     let v: Value = serde_json::from_str(out.trim())
         .map_err(|_| if err.trim().is_empty() { "Couldn't read the TCP auto-tuning level".to_string() } else { err.trim().to_string() })?;
