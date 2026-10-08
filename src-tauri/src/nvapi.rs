@@ -231,19 +231,18 @@ fn drs_restore_id(setting_id: u32) -> String {
 /// FIRST, so every NVAPI 3D-setting write is reversible from the Restore Points
 /// UI exactly like a registry tweak. `id` groups the entry in that UI (use
 /// `drs_restore_id`); `label` is the human name shown there. Capture is
-/// best-effort and first-write-wins — a manifest hiccup never blocks the apply.
+/// first-write-wins, and a backup that can't be saved means nothing is written.
 /// `None` original ⇒ the setting was at the driver default ⇒ its restore is
 /// `drs_restore_default`.
 fn drs_set_tracked(id: &str, label: &str, setting_id: u32, value: u32) -> Result<(), String> {
-    // Refuse rather than record an unreadable setting as "driver default".
-    let original = drs_read_all(&[setting_id])?.pop().flatten();
-    let _ = crate::restore::capture(
-        id,
-        label,
-        crate::restore::RestoreTarget::NvapiDrs { setting_id, original },
-        false,
-    );
-    drs_set(setting_id, value)
+    crate::restore::change_with_backup(
+        // Refuse rather than record an unreadable setting as "driver default".
+        || Ok(drs_read_all(&[setting_id])?.pop().flatten()),
+        |original| {
+            crate::restore::capture(id, label, crate::restore::RestoreTarget::NvapiDrs { setting_id, original }, false)
+        },
+        || drs_set(setting_id, value),
+    )
 }
 
 // ════════════════════════════════════════════════════════════

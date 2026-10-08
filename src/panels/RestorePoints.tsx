@@ -6,8 +6,13 @@
 // Entries are keyed by tweak `id`; a multi-value tweak produces several manifest
 // entries that share one id (each a distinct key\name). restore_one(id) reverts
 // the whole group, so the UI groups by id = one logical restore point per tweak.
+//
+// The backend keeps two stores — the protected system one (elevated GridLock)
+// and a per-user one (HKCU tweaks made without admin) — and lists both; each
+// entry says which it came from in `store`. `note` explains when the system one
+// can't be read without admin.
 import { useEffect, useState } from 'react';
-import { History, RefreshCw, RotateCcw, TriangleAlert, Undo2 } from 'lucide-react';
+import { History, Info, RefreshCw, RotateCcw, TriangleAlert, Undo2 } from 'lucide-react';
 import { invoke } from '../ipc';
 import { showNotif } from '../ui/notify';
 import { addAudit } from '../ui/audit';
@@ -21,7 +26,7 @@ interface RestoreTarget {
   setting_id?: number;          // NvapiDrs
   element?: string;             // BcdElement
 }
-interface ManifestEntry { id: string; label: string; captured_at: number; target: RestoreTarget; reboot_to_revert: boolean }
+interface ManifestEntry { id: string; label: string; captured_at: number; target: RestoreTarget; reboot_to_revert: boolean; store?: 'machine' | 'user' }
 
 // `watchdog_status`: a reboot-to-revert change (MSI / IRQ affinity) waiting for
 // its first boot. gridlock-svc rolls it back if `threshold` boots in a row
@@ -80,14 +85,15 @@ export function RestorePoints() {
   const [points, setPoints] = useState<RestorePoint[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // id being restored, or '*' for all
   const [warning, setWarning] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [wd, setWd] = useState<WatchdogStatus | null>(null);
 
   async function refresh() {
     const [res, w] = await Promise.all([
-      invoke<{ ok: boolean; entries?: ManifestEntry[]; error?: string; warning?: string | null }>('list_manifest'),
+      invoke<{ ok: boolean; entries?: ManifestEntry[]; error?: string; warning?: string | null; note?: string | null }>('list_manifest'),
       invoke<WatchdogStatus>('watchdog_status'),
     ]);
-    if (res?.ok) { setPoints(group(res.entries ?? [])); setWarning(res.warning ?? null); }
+    if (res?.ok) { setPoints(group(res.entries ?? [])); setWarning(res.warning ?? null); setNote(res.note ?? null); }
     else { setPoints([]); showNotif(res?.error || 'Could not read restore manifest', '✕'); }
     setWd(w ?? null);
   }
@@ -181,6 +187,13 @@ export function RestorePoints() {
         <div className="alert alert-warn" role="status">
           <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
           <div>{warning}</div>
+        </div>
+      )}
+
+      {note && (
+        <div className="alert alert-info" role="status">
+          <span className="alert-icon"><Info size={16} strokeWidth={1.75} aria-hidden /></span>
+          <div>{note}</div>
         </div>
       )}
 
