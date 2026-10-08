@@ -622,11 +622,15 @@ fn vpn_killswitch_sync(app: tauri::AppHandle, enable: bool) -> serde_json::Value
 }
 
 #[tauri::command]
-async fn import_wg_config(raw: String, name: String) -> serde_json::Value {
-    crate::util::blocking(move || import_wg_config_sync(raw, name)).await
+async fn import_wg_config(raw: String, name: String, replace: Option<bool>) -> serde_json::Value {
+    crate::util::blocking(move || import_wg_config_sync(raw, name, replace.unwrap_or(false))).await
 }
 
-fn import_wg_config_sync(raw: String, name: String) -> serde_json::Value {
+/// Imports under the CANONICAL tunnel name (`vpn_tunnel_name`) and returns it:
+/// "New York" and "NewYork" are the same tunnel/adapter, so the UI must key its
+/// records by the returned name. An existing config is never overwritten unless
+/// the caller explicitly confirms with `replace`.
+fn import_wg_config_sync(raw: String, name: String, replace: bool) -> serde_json::Value {
     let clean: String = raw
         .chars()
         .filter(|c| (*c >= ' ' && *c <= '~') || *c == '\n' || *c == '\r')
@@ -651,8 +655,22 @@ fn import_wg_config_sync(raw: String, name: String) -> serde_json::Value {
     // inherits the restricted ACL and no other standard user can read it.
     harden_vpn_dir_acls(&dir);
     let path = dir.join(format!("{safe}.conf"));
-    match std::fs::write(&path, clean) {
+    let written = if replace {
+        std::fs::write(&path, &clean)
+    } else {
+        // create_new: refuse to silently replace another tunnel's keys.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, clean.as_bytes()))
+    };
+    match written {
         Ok(_) => serde_json::json!({ "ok": true, "path": path, "name": safe }),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => serde_json::json!({
+            "ok": false, "exists": true, "name": safe,
+            "error": format!("A tunnel saved as \"{safe}\" already exists."),
+        }),
         Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
     }
 }
