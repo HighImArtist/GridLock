@@ -154,15 +154,16 @@ pub fn remove_registry(key: String, name: String, id: String, label: Option<Stri
         return serde_json::json!({ "ok": true, "error": "" });
     }
     let entry_label = label.unwrap_or_else(|| name.clone());
-    if let Err(e) = crate::restore::capture(
-        &id,
-        &entry_label,
-        crate::restore::RestoreTarget::Registry { key: key.clone(), name: name.clone(), original },
-        false,
-    ) {
-        eprintln!("[restore] capture failed for {id}: {e}");
-    }
-    match crate::regcore::delete_value(&key, &name) {
+    // No saved backup ⇒ no delete: the row's Undo relies on it.
+    let res = crate::restore::change_with_backup(
+        || Ok(original),
+        |original| {
+            let target = crate::restore::RestoreTarget::Registry { key: key.clone(), name: name.clone(), original };
+            crate::restore::capture(&id, &entry_label, target, false)
+        },
+        || crate::regcore::delete_value(&key, &name),
+    );
+    match res {
         Ok(()) => serde_json::json!({ "ok": true, "error": "" }),
         Err(e) => serde_json::json!({ "ok": false, "error": e }),
     }
@@ -226,7 +227,7 @@ fn delete_hkcu_tree(key: &str) -> Result<(), String> {
     use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
     let sub = key.strip_prefix("HKCU:\\").ok_or("HKCU keys only")?;
-    let w: Vec<u16> = sub.encode_utf16().chain(std::iter::once(0)).collect();
+    let w = crate::regcore::wide_checked(sub)?;
     let st = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(w.as_ptr())) };
     if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
         Ok(())
@@ -283,13 +284,19 @@ pub fn ultimate_set(on: bool) -> serde_json::Value {
             None => return serde_json::json!({ "ok": false,
                 "error": "Windows couldn't say whether this PC has a battery, so GridLock won't enable Ultimate Performance." }),
         }
-        if let Some(orig) = crate::powercore::get_active_scheme() {
-            let _ = crate::restore::capture(
-                ULTIMATE_ID,
-                "Ultimate Performance power plan",
-                crate::restore::RestoreTarget::PowerActiveScheme { original_guid: orig },
-                false,
-            );
+        // The plan to go back to is saved first; without it, nothing changes.
+        let Some(orig) = crate::powercore::get_active_scheme() else {
+            return serde_json::json!({ "ok": false, "active": crate::powercore::ultimate_active(),
+                "error": "Couldn't read the active power plan to back it up, so nothing was changed." });
+        };
+        if let Err(e) = crate::restore::capture(
+            ULTIMATE_ID,
+            "Ultimate Performance power plan",
+            crate::restore::RestoreTarget::PowerActiveScheme { original_guid: orig },
+            false,
+        ) {
+            return serde_json::json!({ "ok": false, "active": crate::powercore::ultimate_active(),
+                "error": crate::restore::not_saved(&e) });
         }
         return match crate::powercore::apply_profile("ultra") {
             Ok(_) => serde_json::json!({ "ok": true, "active": crate::powercore::ultimate_active(),

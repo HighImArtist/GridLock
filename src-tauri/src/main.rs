@@ -177,42 +177,31 @@ fn apply_registry(
         return serde_json::json!({ "ok": false, "error": denied.message(),
             "needs_admin": denied == regcore::Denied::NeedsAdmin });
     }
-    // Capture the ORIGINAL value BEFORE we change it, so this tweak is
-    // individually reversible (and part of a full rollback). First-write-wins,
-    // so re-applying never clobbers the true original; a value that did not
-    // exist is recorded as None ⇒ its restore deletes the value. Only when the
-    // caller supplies a tweak `id` — free-form registry-editor writes opt out.
-    if let Some(tweak_id) = id.as_deref() {
-        // An unreadable original must not be recorded as "absent" (restore would
-        // then delete a value that existed) — refuse instead.
-        let original = match restore::reg_read_original(&key, &name) {
-            Ok(v) => v,
-            Err(e) => {
-                return serde_json::json!({ "ok": false,
-                    "error": format!("Couldn't back up the current value, so nothing was changed: {e}") })
-            }
-        };
-        let entry_label = label.clone().unwrap_or_else(|| name.clone());
-        if let Err(e) = restore::capture(
-            tweak_id,
-            &entry_label,
-            restore::RestoreTarget::Registry {
-                key: key.clone(),
-                name: name.clone(),
-                original,
-            },
-            false,
-        ) {
-            // A manifest hiccup must not block the apply, but it MUST be visible
-            // — a silent failure here means an unbackuppable change.
-            eprintln!("[restore] capture failed for {tweak_id}: {e}");
-        }
-    }
     // Native typed write — no PowerShell spawn, no string interpolation into a
     // shell. The value is type-checked into REG_SZ/REG_DWORD bytes before it ever
     // reaches the Win32 registry API, so a frontend value can never alter which
     // key/op runs.
-    match regcore::write_value(&key, &name, &value, &kind) {
+    let write = || regcore::write_value(&key, &name, &value, &kind);
+    // Capture the ORIGINAL value BEFORE we change it, so this tweak is
+    // individually reversible (and part of a full rollback). First-write-wins,
+    // so re-applying never clobbers the true original; a value that did not
+    // exist is recorded as None ⇒ its restore deletes the value. An original that
+    // can't be read or saved means NOTHING is written — the UI treats an ok
+    // apply as undoable. Only when the caller supplies a tweak `id` — free-form
+    // registry-editor writes opt out.
+    let result = match id.as_deref() {
+        Some(tweak_id) => restore::change_with_backup(
+            || restore::reg_read_original(&key, &name),
+            |original| {
+                let entry_label = label.clone().unwrap_or_else(|| name.clone());
+                let target = restore::RestoreTarget::Registry { key: key.clone(), name: name.clone(), original };
+                restore::capture(tweak_id, &entry_label, target, false)
+            },
+            write,
+        ),
+        None => write(),
+    };
+    match result {
         Ok(()) => serde_json::json!({ "ok": true, "error": "" }),
         Err(e) => serde_json::json!({ "ok": false, "error": e }),
     }

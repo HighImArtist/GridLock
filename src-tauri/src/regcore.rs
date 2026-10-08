@@ -73,6 +73,8 @@ pub enum Denied {
     NotAllowed,
     Protected,
     NeedsAdmin,
+    /// Empty key, a control character in the key, or a NUL in the value name.
+    InvalidName,
 }
 
 impl Denied {
@@ -81,14 +83,27 @@ impl Denied {
             Denied::NotAllowed => "Registry path not in allowlist",
             Denied::Protected => "Blocked: this key controls VBS/HVCI, Secure Boot, code integrity, LSA/Credential Guard, Defender, UAC, an anti-cheat/security service, or an execution-hijack vector — GridLock never modifies these.",
             Denied::NeedsAdmin => "This is a system-wide setting — restart GridLock as administrator to change it.",
+            Denied::InvalidName => "Refused: the registry key or value name is empty or contains a NUL or control character.",
         }
     }
 }
 
-/// Allowlist + protected-key deny-list + elevation — the one boundary both UIs
-/// enforce. The deny-list is checked regardless of the allowlist, because the
-/// broad HKLM subtrees would otherwise reach protected keys.
+/// Shape check that runs before any allowlist / deny-list matching. The native
+/// API takes NUL-terminated strings, so `EnableLUA\0x` would pass a deny-list
+/// match on the full Rust string yet write `EnableLUA`: anything with a NUL is
+/// refused outright. Keys also may not be empty or carry other control
+/// characters (no real key needs one; they only serve to confuse matching).
+pub fn names_are_valid(key: &str, name: &str) -> bool {
+    !key.is_empty() && !key.chars().any(char::is_control) && !name.contains('\0')
+}
+
+/// Name check + allowlist + protected-key deny-list + elevation — the one
+/// boundary both UIs enforce. The deny-list is checked regardless of the
+/// allowlist, because the broad HKLM subtrees would otherwise reach protected keys.
 pub fn check(key: &str, name: &str) -> Result<(), Denied> {
+    if !names_are_valid(key, name) {
+        return Err(Denied::InvalidName);
+    }
     if !is_allowed(key) {
         return Err(Denied::NotAllowed);
     }
@@ -110,11 +125,14 @@ pub fn gate(key: &str, name: &str) -> Result<(), String> {
 
 /// Typed native write: kind=="string" → REG_SZ (UTF-16 + NUL); else REG_DWORD
 /// (32-bit, negatives as two's-complement). Does NOT gate — call `check()` first
-/// or use `apply`.
+/// or use `apply`. A key, name or string value with an embedded NUL is refused.
 pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(), String> {
-    let (root, sub) = split_root(key)?;
+    let (root, sub_w) = native_key(key)?;
+    let name_w = wide_checked(name)?;
     let (ty, bytes): (REG_VALUE_TYPE, Vec<u8>) = if kind == "string" {
-        let units: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+        // REG_SZ ends at its first NUL: text with one inside would be stored
+        // truncated, not as what was asked for.
+        let units = wide_checked(value)?;
         (REG_SZ, units.iter().flat_map(|u| u.to_le_bytes()).collect())
     } else {
         let n = match value.trim().parse::<i64>() {
@@ -124,8 +142,6 @@ pub fn write_value(key: &str, name: &str, value: &str, kind: &str) -> Result<(),
         let d = if n < 0 { n as i32 as u32 } else { n as u32 };
         (REG_DWORD, d.to_le_bytes().to_vec())
     };
-    let sub_w = wide(sub);
-    let name_w = wide(name);
     unsafe {
         let mut hkey = HKEY::default();
         let status = RegCreateKeyExW(
@@ -154,9 +170,8 @@ pub fn read_value(key: &str, name: &str) -> Result<Option<String>, String> {
     if !is_allowed(key) {
         return Err(Denied::NotAllowed.message().into());
     }
-    let (root, sub) = split_root(key)?;
-    let sub_w = wide(sub);
-    let name_w = wide(name);
+    let (root, sub_w) = native_key(key)?;
+    let name_w = wide_checked(name)?;
     let mut ty = REG_VALUE_TYPE(0);
     let mut buf = vec![0u8; 2048];
     for _ in 0..3 {
@@ -206,9 +221,8 @@ pub fn delete_value(key: &str, name: &str) -> Result<(), String> {
     use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows::Win32::System::Registry::RegDeleteKeyValueW;
     check(key, name).map_err(|d| d.message().to_string())?;
-    let (root, sub) = split_root(key)?;
-    let sub_w = wide(sub);
-    let name_w = wide(name);
+    let (root, sub_w) = native_key(key)?;
+    let name_w = wide_checked(name)?;
     let st = unsafe { RegDeleteKeyValueW(root, PCWSTR(sub_w.as_ptr()), PCWSTR(name_w.as_ptr())) };
     if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
         Ok(())
@@ -217,18 +231,28 @@ pub fn delete_value(key: &str, name: &str) -> Result<(), String> {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+/// UTF-16 with the terminating NUL a Win32 `PCWSTR` needs — or an error when
+/// `s` already contains a NUL. The API stops reading at the first NUL, so an
+/// embedded one would make the native call act on a shorter string than the one
+/// every check above it saw. Registry keys, value names and REG_SZ text become
+/// native strings only through this.
+pub fn wide_checked(s: &str) -> Result<Vec<u16>, String> {
+    if s.contains('\0') {
+        return Err("Refused: a registry key, value name or text value contains a NUL character.".into());
+    }
+    Ok(s.encode_utf16().chain(std::iter::once(0)).collect())
 }
 
-fn split_root(key: &str) -> Result<(HKEY, &str), String> {
-    if let Some(s) = key.strip_prefix("HKCU:\\") {
-        Ok((HKEY_CURRENT_USER, s))
+/// Root hive + the checked native subkey path of a `HKCU:\…` / `HKLM:\…` key.
+pub fn native_key(key: &str) -> Result<(HKEY, Vec<u16>), String> {
+    let (root, sub) = if let Some(s) = key.strip_prefix("HKCU:\\") {
+        (HKEY_CURRENT_USER, s)
     } else if let Some(s) = key.strip_prefix("HKLM:\\") {
-        Ok((HKEY_LOCAL_MACHINE, s))
+        (HKEY_LOCAL_MACHINE, s)
     } else {
-        Err("Unsupported registry root".into())
-    }
+        return Err("Unsupported registry root".into());
+    };
+    Ok((root, wide_checked(sub)?))
 }
 
 /// gate + write_value — the native app's single entry point for a registry tweak.
@@ -272,5 +296,49 @@ mod tests {
             Err(Denied::Protected)
         );
         assert_eq!(check("HKCU:\\Software\\GridLock\\__test__", "x"), Ok(()));
+    }
+
+    // An embedded NUL must never get past the gate: the native API stops at it
+    // and would act on the protected name the deny-list was matched against.
+    #[test]
+    fn check_refuses_embedded_nul_and_control_chars() {
+        let uac = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
+        assert_eq!(check(uac, "EnableLUA\0x"), Err(Denied::InvalidName));
+        assert_eq!(check(uac, "\0"), Err(Denied::InvalidName));
+        // NUL in the key: `…\Run\0x` would otherwise dodge the Run-segment match.
+        assert_eq!(
+            check("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\0x", "Updater"),
+            Err(Denied::InvalidName)
+        );
+        assert_eq!(check("HKCU:\\Software\\GridLock\\__test__\0", "x"), Err(Denied::InvalidName));
+        assert_eq!(check("", "x"), Err(Denied::InvalidName));
+        assert_eq!(check("HKCU:\\Software\\Grid\nLock", "x"), Err(Denied::InvalidName));
+        assert_eq!(gate(uac, "EnableLUA\0x"), Err(Denied::InvalidName.message().to_string()));
+        // An ordinary empty value name (the key's default value) is still fine.
+        assert_eq!(check("HKCU:\\Software\\GridLock\\__test__", ""), Ok(()));
+    }
+
+    #[test]
+    fn wide_checked_refuses_interior_nul() {
+        assert!(wide_checked("EnableLUA\0x").is_err());
+        assert!(wide_checked("\0").is_err());
+        assert_eq!(wide_checked("Ab").unwrap(), vec![b'A' as u16, b'b' as u16, 0]);
+        assert_eq!(wide_checked("").unwrap(), vec![0]);
+        assert!(native_key("HKCU:\\Software\\X\0Y").is_err());
+        assert!(native_key("HKU:\\X").is_err());
+        assert!(native_key("HKCU:\\Software\\X").is_ok());
+    }
+
+    // The native paths refuse before any registry call is made, so this test
+    // never touches the registry.
+    #[test]
+    fn native_paths_refuse_nul_before_any_call() {
+        let k = "HKCU:\\Software\\GridLock\\__nul_test__";
+        assert!(write_value(k, "EnableLUA\0x", "0", "dword").is_err());
+        assert!(write_value(&format!("{k}\0x"), "v", "0", "dword").is_err());
+        assert!(write_value(k, "v", "a\0b", "string").is_err(), "REG_SZ text with a NUL is refused");
+        assert!(read_value(k, "v\0x").is_err());
+        assert!(delete_value(k, "v\0x").is_err());
+        assert!(apply(k, "v\0x", "1", "dword").is_err());
     }
 }

@@ -207,7 +207,7 @@ fn marker_owner_trusted(path: &Path) -> bool {
         IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid,
         OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     };
-    let w = wide(&path.to_string_lossy());
+    let Ok(w) = wide_checked(&path.to_string_lossy()) else { return false };
     let mut owner = PSID::default();
     let mut sd = PSECURITY_DESCRIPTOR::default();
     let status = unsafe {
@@ -424,8 +424,15 @@ pub fn status_json() -> Value {
 }
 
 // ── Self-contained registry writer (mirror of restore::reg_apply) ──
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+/// UTF-16 + terminating NUL for a Win32 `PCWSTR`, refusing a string that already
+/// contains a NUL: the API would stop there and act on a shorter key/name than
+/// the one the deny-list and scope checks matched. (Self-contained twin of
+/// `regcore::wide_checked` — this file can't reference `crate::` items.)
+fn wide_checked(s: &str) -> Result<Vec<u16>, String> {
+    if s.contains('\0') {
+        return Err("refused: registry key or value name contains a NUL character".into());
+    }
+    Ok(s.encode_utf16().chain(std::iter::once(0)).collect())
 }
 
 fn split_root(key: &str) -> Option<(HKEY, &str)> {
@@ -441,7 +448,7 @@ fn split_root(key: &str) -> Option<(HKEY, &str)> {
 // Normalize a registry key for deny-list matching: lowercase, unify `/`→`\`, and
 // collapse runs of `\` to one. Defeats case / forward-slash / doubled-separator
 // spellings that would otherwise slip a forbidden key past a raw `contains`.
-fn normalize_reg_key(key: &str) -> String {
+pub fn normalize_reg_key(key: &str) -> String {
     let mut out = String::with_capacity(key.len());
     let mut last_sep = false;
     for ch in key.chars() {
@@ -468,6 +475,12 @@ fn normalize_reg_key(key: &str) -> String {
 /// The curated tweak catalog never touches these, so this only stops a malicious
 /// or compromised caller (or a forged pending-revert marker).
 pub fn is_protected_reg_write(key: &str, name: &str) -> bool {
+    // Fail closed on an embedded NUL (or a control character in the key): the
+    // native API reads only up to the first NUL, so `EnableLUA\0x` or `…\Run\0x`
+    // would slip past every match below yet write the protected value.
+    if name.contains('\0') || key.chars().any(char::is_control) {
+        return true;
+    }
     let k = normalize_reg_key(key);
     let n = name.trim().to_ascii_lowercase();
 
@@ -573,8 +586,8 @@ pub fn apply_regop(op: &RegOp) -> Result<(), String> {
         return Err(format!("refused protected registry key: {key}\\{name}"));
     }
     let (root, sub) = split_root(key).ok_or("Unsupported registry root")?;
-    let sub_w = wide(sub);
-    let name_w = wide(name);
+    let sub_w = wide_checked(sub)?;
+    let name_w = wide_checked(name)?;
     unsafe {
         let mut hkey = HKEY::default();
         let status = RegCreateKeyExW(
@@ -753,6 +766,24 @@ mod tests {
             "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\Run", "1"));
     }
 
+    // An embedded NUL fails closed: the native API would stop at it, so the
+    // name/key it actually writes is the protected one the matches never saw.
+    #[test]
+    fn deny_list_fails_closed_on_nul() {
+        let uac = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
+        assert!(is_protected_reg_write(uac, "EnableLUA\0x"));
+        assert!(is_protected_reg_write("HKCU:\\Software\\GridLock", "harmless\0"));
+        assert!(is_protected_reg_write("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\0x", "Updater"));
+        assert!(is_protected_reg_write("HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Foo\0", "Description"));
+        assert!(is_protected_reg_write("HKCU:\\Software\\Grid\rLock", "x"), "control characters in a key");
+        assert!(wide_checked("EnableLUA\0x").is_err());
+        assert_eq!(wide_checked("A").unwrap(), vec![b'A' as u16, 0]);
+        // The SYSTEM replay refuses it too, before any native call.
+        let irq = "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\PCI\\X\\Device Parameters\\Interrupt Management\\Affinity Policy";
+        assert!(apply_regop(&RegOp::Delete { key: irq.into(), name: "DevicePolicy\0x".into() }).is_err());
+        assert!(apply_regop(&RegOp::Delete { key: format!("{irq}\0x"), name: "DevicePolicy".into() }).is_err());
+    }
+
     // The deny-list must NOT flag the curated levers (no false positives that would
     // break a legitimate tweak or its auto-rollback).
     #[test]
@@ -837,8 +868,8 @@ mod tests {
     fn read_dword(key: &str, name: &str) -> Option<u32> {
         use windows::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_DWORD};
         let (root, sub) = split_root(key)?;
-        let sub_w = wide(sub);
-        let name_w = wide(name);
+        let sub_w = wide_checked(sub).ok()?;
+        let name_w = wide_checked(name).ok()?;
         let mut buf = 0u32;
         let mut size = 4u32;
         let status = unsafe {
