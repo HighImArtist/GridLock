@@ -543,9 +543,31 @@ fn vpn_connect_sync(server: String) -> serde_json::Value {
     let Some(name) = vpn_tunnel_name(&server) else {
         return serde_json::json!({ "ok": false, "error": "Invalid server name" });
     };
-    let conf = vpn_dir().join(format!("{name}.conf"));
+    let mut conf = vpn_dir().join(format!("{name}.conf"));
     if !conf.exists() {
         return serde_json::json!({ "ok": false, "error": "No config imported for this server" });
+    }
+    // Kill switch armed + hostname endpoint: DNS is blocked until a tunnel is up,
+    // so WireGuard couldn't resolve it. Connect via the address the filters
+    // already permit instead (a copy in vpn\pinned, same tunnel name, inside
+    // the hardened key directory). Not armed / IP endpoints: the original file.
+    let text = match std::fs::read_to_string(&conf) {
+        Ok(t) => t,
+        Err(e) => return serde_json::json!({ "ok": false, "error": format!("Couldn't read the config: {e}") }),
+    };
+    let mut pinned_note = None;
+    match wfp::pin_endpoints_if_armed(&text) {
+        Ok(None) => {}
+        Ok(Some(pinned)) => {
+            let dir = vpn_dir().join("pinned");
+            let path = dir.join(format!("{name}.conf"));
+            if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, pinned)) {
+                return serde_json::json!({ "ok": false, "error": format!("Couldn't prepare the config for the armed kill switch: {e}") });
+            }
+            conf = path;
+            pinned_note = Some("Connected by IP address: the kill switch blocks DNS until the tunnel is up.");
+        }
+        Err(e) => return serde_json::json!({ "ok": false, "error": e }),
     }
     // Argument vector, no shell: the path never passes through a parser.
     let out = std::process::Command::new(WIREGUARD_EXE)
@@ -561,7 +583,7 @@ fn vpn_connect_sync(server: String) -> serde_json::Value {
     // failed re-arm leaves the previous filters in force — say so.
     let killswitch_error = if ok { wfp::rearm_if_armed() } else { None };
     serde_json::json!({ "ok": ok, "error": stderr, "tunnel": name,
-        "killswitch_error": killswitch_error })
+        "killswitch_error": killswitch_error, "note": if ok { pinned_note } else { None } })
 }
 
 #[tauri::command]
@@ -757,6 +779,9 @@ fn validate_wg_config(text: &str) -> Result<(), String> {
             return Err("[Peer] Endpoint must be in host:port form".into());
         }
     }
+    // Every [Peer] Endpoint, with the kill switch's rules (e.g. IPv6 needs
+    // brackets), so a config that can't connect while armed is caught here.
+    wfp::validate_endpoints(text)?;
     Ok(())
 }
 

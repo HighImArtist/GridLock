@@ -168,9 +168,9 @@ export function VpnManager() {
   const markCycled = () => { setCanReconnect(true); try { localStorage.setItem(CYCLED_KEY, '1'); } catch { /* best-effort */ } };
 
   const doConnect = useCallback(async (server: string): Promise<boolean> => {
-    const res = await invoke<{ ok: boolean; error?: string; killswitch_error?: string | null }>('vpn_connect', { server });
+    const res = await invoke<{ ok: boolean; error?: string; killswitch_error?: string | null; note?: string | null }>('vpn_connect', { server });
     if (res?.ok) {
-      connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}`, 'ok'); void refreshKs();
+      connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}${res.note ? ` (${res.note})` : ''}`, 'ok'); void refreshKs();
       // The tunnel is up but the kill switch couldn't add its permit — the
       // previous filters stay armed, so traffic may be blocked until re-armed.
       if (res.killswitch_error) {

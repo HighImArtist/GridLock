@@ -225,6 +225,67 @@ fn parse_endpoint(v: &str) -> Result<EndpointTarget, String> {
     Ok(EndpointTarget::Host(host.to_ascii_lowercase(), port))
 }
 
+/// Import-time check: every `[Peer] Endpoint` must be one WireGuard — and the
+/// kill switch — can use. The error names the offending value.
+pub fn validate_endpoints(text: &str) -> Result<(), String> {
+    for v in endpoint_values(text) {
+        parse_endpoint(&v).map_err(|e| format!("[Peer] Endpoint \"{v}\" {e}"))?;
+    }
+    Ok(())
+}
+
+/// Replace each hostname `[Peer] Endpoint` with an address from `snap` (what the
+/// armed filters permit), keeping every other line as written. Ok(None) when
+/// the config has no hostname endpoints. Pure; unit-tested.
+fn pin_endpoints(text: &str, snap: &Snapshot) -> Result<Option<String>, String> {
+    let mut in_peer = false;
+    let mut changed = false;
+    let mut out = Vec::new();
+    for raw in text.lines() {
+        let (body, comment) = match raw.find('#') {
+            Some(i) => (&raw[..i], Some(&raw[i..])),
+            None => (raw, None),
+        };
+        let line = body.trim();
+        if line.starts_with('[') {
+            in_peer = line.eq_ignore_ascii_case("[Peer]");
+        } else if in_peer {
+            if let Some((k, v)) = line.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("endpoint") {
+                    if let Ok(EndpointTarget::Host(h, p)) = parse_endpoint(v.trim()) {
+                        let key = format!("{h}:{p}");
+                        let Some(addr) = snap.get(&key).and_then(|a| a.first()) else {
+                            return Err(format!(
+                                "{key} has no address the kill switch permits. Disarm it, connect, then arm it again."
+                            ));
+                        };
+                        out.push(match comment {
+                            Some(c) => format!("Endpoint = {addr} {c}"),
+                            None => format!("Endpoint = {addr}"),
+                        });
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(raw.to_string());
+    }
+    Ok(changed.then(|| out.join("\r\n") + "\r\n"))
+}
+
+/// While the kill switch is armed, DNS is blocked until a tunnel is up, so
+/// WireGuard can't resolve a hostname endpoint itself. Returns the config with
+/// hostnames replaced by the addresses the live filters already permit;
+/// Ok(None) when not armed or nothing needs pinning.
+pub fn pin_endpoints_if_armed(text: &str) -> Result<Option<String>, String> {
+    let guard = lock(&KILLSWITCH);
+    match guard.as_ref() {
+        Some(armed) => pin_endpoints(text, &armed.plan.snapshot),
+        None => Ok(None),
+    }
+}
+
 // ── Lookups: configs → addresses ────────────────────────────────────────────
 
 /// What a configured endpoint resolved to.
@@ -929,6 +990,32 @@ pub fn killswitch_status() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_validation_names_the_bad_endpoint() {
+        let ok = "[Interface]\nPrivateKey = k\n[Peer]\nEndpoint = [2001:db8::1]:51820\n[Peer]\nEndpoint = vpn.example.com:51820\n";
+        assert!(validate_endpoints(ok).is_ok());
+        let bad = "[Peer]\nEndpoint = 1.2.3.4:51820\n[Peer]\nEndpoint = 2001:db8::1:51820\n";
+        let e = validate_endpoints(bad).unwrap_err();
+        assert!(e.contains("2001:db8::1:51820") && e.contains("without brackets"), "{e}");
+    }
+
+    #[test]
+    fn hostname_endpoints_are_pinned_to_permitted_addresses() {
+        let text = "[Interface]\nPrivateKey = k # keep\n\n[Peer]\nPublicKey = p\nEndpoint = VPN.example.com:51820 # home\nAllowedIPs = 0.0.0.0/0\n";
+        let mut snap = Snapshot::new();
+        snap.insert("vpn.example.com:51820".into(), vec!["[2001:db8::7]:51820".parse().unwrap(), "203.0.113.9:51820".parse().unwrap()]);
+        let pinned = pin_endpoints(text, &snap).unwrap().unwrap();
+        assert!(pinned.contains("Endpoint = [2001:db8::7]:51820 # home"), "{pinned}");
+        assert!(pinned.contains("PrivateKey = k # keep") && pinned.contains("AllowedIPs = 0.0.0.0/0"));
+        assert!(!pinned.contains("example.com"));
+        // IP literals need nothing; an unpermitted hostname is refused, not leaked to DNS.
+        assert_eq!(pin_endpoints("[Peer]\nEndpoint = 1.2.3.4:51820\n", &snap).unwrap(), None);
+        let e = pin_endpoints("[Peer]\nEndpoint = other.example:51820\n", &snap).unwrap_err();
+        assert!(e.contains("other.example:51820"), "{e}");
+        // An Endpoint outside [Peer] isn't WireGuard's and is left alone.
+        assert_eq!(pin_endpoints("[Interface]\nEndpoint = x.example:1\n", &Snapshot::new()).unwrap(), None);
+    }
 
     fn sa(s: &str) -> SocketAddr {
         s.parse().unwrap()
