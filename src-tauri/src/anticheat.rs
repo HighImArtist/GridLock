@@ -586,6 +586,7 @@ mod tests {
 
     #[test]
     fn service_enumeration_is_readable() {
+        crate::powercore::skip_under_wine!();
         // The new signal is useless if the enumeration itself fails — that would
         // silently fail the gate closed forever. Every Windows box has services.
         let names = restore::reg_subkey_names("HKLM:\\SYSTEM\\CurrentControlSet\\Services")
