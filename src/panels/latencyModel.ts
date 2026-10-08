@@ -39,13 +39,59 @@ const dirLoad = (r: LatencyResult, dir: 'down' | 'up'): LatencyDirLoad | undefin
  * traffic), from a VALID direction. `doubted` = the load may have fallen short,
  * so the figure may underestimate the line. One run is still one run.
  */
-export function sizingMbps(r: LatencyResult | null | undefined, dir: 'down' | 'up'): { mbps: number; doubted: boolean } | null {
+export function sizingMbps(
+  r: LatencyResult | null | undefined,
+  dir: 'down' | 'up',
+  ctx?: SizingContext,
+): { mbps: number; doubted: boolean } | null {
   if (!r || !isCurrent(r)) return null;
+  if (ctx && sizingBlock(r, ctx)) return null;
   const d = dirLoad(r, dir);
   if (!d?.valid) return null;
   const m = dir === 'down' ? r.down_mbps : r.up_mbps;
   if (m == null || !Number.isFinite(m) || m <= 0) return null;
   return { mbps: m, doubted: (d.doubts?.length ?? 0) > 0 };
+}
+
+/** What a speed is about to size: the live route now, and the clock. */
+export interface SizingContext {
+  /** The adapter the route to the internet uses right now (detection). */
+  live: LatencyPath | null | undefined;
+  nowMs: number;
+}
+
+/** A measurement older than this doesn't size a limit: connections change. */
+export const SIZING_MAX_AGE_MS = 60 * 60 * 1000;
+
+/** Same connection, as far as GridLock can tell: adapter alias + hardware,
+ *  medium, Wi-Fi band and VPN state all match. */
+export function samePath(a: LatencyPath | null | undefined, b: LatencyPath | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a.adapter === b.adapter
+    && a.adapter_desc === b.adapter_desc
+    && a.medium === b.medium
+    && !!a.vpn === !!b.vpn
+    && (a.medium !== 'wifi' || a.band === b.band);
+}
+
+/** Why a result may NOT size a limit right now (null = it may): too old, or
+ *  measured on a different connection than the one in use. */
+export function sizingBlock(r: LatencyResult | null | undefined, ctx: SizingContext): string | null {
+  if (!r || !isCurrent(r)) return null; // sizingMbps already refuses these
+  const age = ctx.nowMs - (r.finished_at ?? 0) * 1000;
+  if (!(r.finished_at > 0) || age > SIZING_MAX_AGE_MS || age < -60_000) {
+    return 'The last complete test is over an hour old. Run it again so the limit matches your connection now.';
+  }
+  if (!ctx.live) return "GridLock can't see which connection is in use right now, so it can't confirm the last test was on it. Refresh, or run the test again.";
+  if (!samePath(r.path ?? null, ctx.live)) {
+    return 'The last test ran on a different connection (adapter, Wi-Fi band or VPN changed). Run the test again on this one.';
+  }
+  return null;
+}
+
+/** Only "disabled" pins the receive window; the restricted levels still let it grow. */
+export function tcpLevelIsFixedWindow(level: string | null | undefined): boolean {
+  return (level ?? '').toLowerCase() === 'disabled';
 }
 
 // ── History ───────────────────────────────────────────────────────────

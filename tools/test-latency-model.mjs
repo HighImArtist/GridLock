@@ -181,6 +181,32 @@ test('the 64 KB-window cap scales with round-trip time', () => {
   assert.equal(m.tcpCapMbps(Number.NaN), null);
 });
 
+// ── Sizing is bound to a recent test on the connection in use ──
+test('an old valid-looking result no longer sizes a limit', () => {
+  const r = result({ finished_at: 1_800_000_000, up_mbps: 100 });
+  const live = path0;
+  const fresh = { live, nowMs: 1_800_000_000 * 1000 + 5 * 60_000 };
+  assert.equal(m.sizingMbps(r, 'up', fresh)?.mbps, 100, 'same connection, 5 min old: sizes');
+  const stale = { live, nowMs: 1_800_000_000 * 1000 + 3 * 3600_000 };
+  assert.equal(m.sizingMbps(r, 'up', stale), null, '3 h old: refused');
+  assert.match(m.sizingBlock(r, stale), /over an hour old/);
+});
+test('a result from another connection no longer sizes a limit', () => {
+  const r = result({ finished_at: 1_800_000_000 });
+  const now = 1_800_000_000 * 1000 + 60_000;
+  const hotspot = { ...path0, adapter: 'Wi-Fi', adapter_desc: 'Intel(R) Wi-Fi 6E AX211', medium: 'wifi', band: '5 GHz' };
+  assert.equal(m.sizingMbps(r, 'down', { live: hotspot, nowMs: now }), null);
+  assert.match(m.sizingBlock(r, { live: hotspot, nowMs: now }), /different connection/);
+  assert.equal(m.sizingMbps(r, 'down', { live: { ...path0, vpn: true }, nowMs: now }), null, 'VPN toggled');
+  assert.equal(m.sizingMbps(r, 'down', { live: null, nowMs: now }), null, 'live route unknown');
+  assert.equal(m.sizingMbps(r, 'down', { live: path0, nowMs: now })?.mbps, 100);
+});
+test('only "disabled" is a fixed receive window', () => {
+  assert.equal(m.tcpLevelIsFixedWindow('Disabled'), true);
+  assert.equal(m.tcpLevelIsFixedWindow('HighlyRestricted'), false);
+  assert.equal(m.tcpLevelIsFixedWindow('restricted'), false);
+});
+
 let failed = 0;
 for (const [name, fn] of cases) {
   try { fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); }

@@ -118,10 +118,13 @@ pub fn percentile_censored(answered: &[f64], censored: usize, bound: f64, p: f64
     if n == 0 {
         return None;
     }
+    // Lost probes are only known to be >= `bound`. Answers below `bound` sort
+    // before them for certain; an answer at or above `bound` can't be ordered
+    // against them, so any rank from there up is only known to be >= `bound`.
     let at = |i: usize| -> (f64, bool) {
         match answered.get(i) {
-            Some(v) => (*v, false),
-            None => (bound.max(answered.last().copied().unwrap_or(bound)), true),
+            Some(v) if censored == 0 || *v < bound => (*v, false),
+            _ => (bound, true),
         }
     };
     let pos = p.clamp(0.0, 1.0) * (n - 1) as f64;
@@ -156,12 +159,12 @@ impl Probe {
     }
 }
 
-/// Classify a failed probe: a timeout (or a failure that took about as long as
-/// the timeout) is "lost" at its real elapsed time, never less than the
-/// timeout; anything quicker is an immediate error.
-pub fn classify_failure(timed_out: bool, elapsed: Duration, timeout: Duration) -> Probe {
-    if timed_out || elapsed >= timeout.mul_f64(0.9) {
-        Probe::Timeout(elapsed.max(timeout).as_secs_f64() * 1000.0)
+/// Classify a failed probe from what the OS REPORTED: a timeout is "lost",
+/// known only to be at least the time actually waited; every other error is an
+/// error, however long it took (a late refusal is not a lost probe).
+pub fn classify_failure(timed_out: bool, elapsed: Duration) -> Probe {
+    if timed_out {
+        Probe::Timeout(elapsed.as_secs_f64() * 1000.0)
     } else {
         Probe::Error
     }
@@ -1062,7 +1065,7 @@ fn tcp_probe(addr: SocketAddr) -> ProbeFn {
                 drop(s);
                 Probe::Ok(ms)
             }
-            Err(e) => classify_failure(e.kind() == std::io::ErrorKind::TimedOut, start.elapsed(), PROBE_TIMEOUT),
+            Err(e) => classify_failure(e.kind() == std::io::ErrorKind::TimedOut, start.elapsed()),
         }
     })
 }
@@ -1092,13 +1095,15 @@ fn icmp_probe(gw: Ipv4Addr) -> ProbeFn {
         let elapsed = start.elapsed();
         let _ = unsafe { IcmpCloseHandle(handle) };
         if n == 0 {
-            return classify_failure(false, elapsed, PROBE_TIMEOUT);
+            // IcmpSendEcho reports why it got no reply through GetLastError.
+            let code = unsafe { windows::Win32::Foundation::GetLastError() }.0;
+            return classify_failure(code == IP_REQ_TIMED_OUT, elapsed);
         }
         let r = unsafe { std::ptr::read_unaligned(reply.as_ptr() as *const ICMP_ECHO_REPLY) };
         match r.Status {
             // Timed here rather than from RoundTripTime, which is whole ms only.
             0 => Probe::Ok(elapsed.as_secs_f64() * 1000.0),
-            IP_REQ_TIMED_OUT => classify_failure(true, elapsed, PROBE_TIMEOUT),
+            IP_REQ_TIMED_OUT => classify_failure(true, elapsed),
             _ => Probe::Error,
         }
     })
@@ -1715,6 +1720,7 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
         r.warnings.push("The test reached its 40-second limit and was cut short.".into());
     }
     let mut extra_doubts = Vec::new();
+    let cpu_busy = cpu.mean().is_some_and(|c| c > 85.0);
     if let Some(c) = cpu.mean() {
         if c > 85.0 {
             extra_doubts.push(format!(
@@ -1765,6 +1771,12 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
     );
     r.bottleneck = verdict.into();
     r.bottleneck_dir = dir;
+    if cpu_busy && matches!(verdict, "router" | "lan" | "both") {
+        // Busy-CPU scheduling delays the probes themselves; don't pin the delay
+        // on the router or Wi-Fi when the PC may have caused part of it.
+        r.bottleneck = "unknown".into();
+        r.bottleneck_note = Some("The CPU was nearly saturated during the test, so part of the delay may come from this PC rather than the network. Re-test with fewer programs running.".into());
+    }
     r.gw_added_ms = match dir {
         Some("upload") => r.gw_up_added_ms,
         Some(_) => r.gw_down_added_ms,
@@ -1998,17 +2010,32 @@ fn qos_running() -> Vec<&'static str> {
 // ── Apply / revert ───────────────────────────────────────────
 
 /// KB/s cap for Delivery Optimization: 80% of the measured download speed.
-pub fn do_cap_kbps(down_mbps: f64) -> u32 {
-    let m = down_mbps.clamp(1.0, 10_000.0);
+/// None when that rounds below 1 KB/s (0 would mean "unlimited" to Windows) —
+/// never a cap above what was measured.
+pub fn do_cap_kbps(down_mbps: f64) -> Option<u32> {
+    if !down_mbps.is_finite() || down_mbps <= 0.0 {
+        return None;
+    }
     // Mbit/s → kB/s is ×125; DO's limits are in kilobytes per second.
-    (m * 125.0 * 0.8).round() as u32
+    let k = (down_mbps.min(10_000.0) * 125.0 * 0.8).floor();
+    (k >= 1.0).then_some(k as u32)
 }
 
 /// Per-app outbound throttle: ONE budget of 85% of the measured upload speed,
 /// split evenly between the `apps` throttled bulk uploaders.
-pub fn qos_rate_bps(up_mbps: f64, apps: usize) -> u64 {
-    (up_mbps.clamp(1.0, 10_000.0) * 0.85 * 1e6 / apps.max(1) as f64).round() as u64
+/// None when a share would fall below `QOS_MIN_BPS` — never a limit above the
+/// measured speed.
+pub fn qos_rate_bps(up_mbps: f64, apps: usize) -> Option<u64> {
+    if !up_mbps.is_finite() || up_mbps <= 0.0 {
+        return None;
+    }
+    let r = (up_mbps.min(10_000.0) * 0.85 * 1e6 / apps.max(1) as f64).floor();
+    (r >= QOS_MIN_BPS as f64).then_some(r as u64)
 }
+
+/// Smallest per-app throttle GridLock will set (8 kbit/s): below this a
+/// policy would starve the app rather than pace it.
+pub const QOS_MIN_BPS: u64 = 8_000;
 
 fn admin_err() -> Value {
     json!({ "ok": false, "needs_admin": true, "error": crate::regcore::Denied::NeedsAdmin.message() })
@@ -2058,7 +2085,9 @@ fn apply_do_cap(on: bool, mbps: Option<f64>) -> Value {
             return if d == crate::regcore::Denied::NeedsAdmin { admin_err() } else { json!({ "ok": false, "error": d.message() }) };
         }
     }
-    let kbps = do_cap_kbps(m);
+    let Some(kbps) = do_cap_kbps(m) else {
+        return json!({ "ok": false, "error": format!("80% of {m:.2} Mbps is under 1 KB/s, the smallest limit Windows accepts (0 means unlimited). Nothing was changed.") });
+    };
     // 1. Back up EVERY target before changing anything.
     let mut originals = Vec::new();
     for name in [DO_BG, DO_FG] {
@@ -2268,7 +2297,9 @@ fn apply_qos(on: bool, mbps: Option<f64>) -> Value {
     if apps.is_empty() {
         return json!({ "ok": false, "error": "None of the listed bulk uploaders is running right now, so there is nothing to throttle. Nothing was changed." });
     }
-    let rate = qos_rate_bps(m, apps.len());
+    let Some(rate) = qos_rate_bps(m, apps.len()) else {
+        return json!({ "ok": false, "error": format!("85% of {m:.2} Mbps shared by {} app(s) is under {} kbit/s each, too little to pace rather than starve them. Nothing was changed.", apps.len(), QOS_MIN_BPS / 1000) });
+    };
     // Restore Points' "restore all" removes these policies through this entry.
     if let Err(e) = crate::restore::capture(QOS_ID, "GridLock QoS throttle policies (ActiveStore)", crate::restore::RestoreTarget::QosThrottlePolicies {}, false) {
         return json!({ "ok": false, "error": format!("Couldn't save a restore point, so nothing was changed: {e}") });
@@ -2527,13 +2558,26 @@ mod tests {
 
     #[test]
     fn classify_failure_separates_timeouts_from_errors() {
-        let t = Duration::from_millis(1000);
-        assert_eq!(classify_failure(false, Duration::from_millis(3), t), Probe::Error);
-        assert_eq!(classify_failure(true, Duration::from_millis(1004), t), Probe::Timeout(1004.0));
-        // A timeout reported slightly early still counts as at least the timeout.
-        assert_eq!(classify_failure(true, Duration::from_millis(990), t), Probe::Timeout(1000.0));
-        // An unclassified failure that took ~the whole timeout is a timeout.
-        assert_eq!(classify_failure(false, Duration::from_millis(950), t), Probe::Timeout(1000.0));
+        assert_eq!(classify_failure(false, Duration::from_millis(3)), Probe::Error);
+        assert_eq!(classify_failure(true, Duration::from_millis(1004)), Probe::Timeout(1004.0));
+        // A timeout is "at least the time actually waited" — never rounded up.
+        assert_eq!(classify_failure(true, Duration::from_millis(990)), Probe::Timeout(990.0));
+        // A late error that ISN'T a timeout stays an error, not a lost probe.
+        assert_eq!(classify_failure(false, Duration::from_millis(950)), Probe::Error);
+    }
+
+    #[test]
+    fn answers_above_the_lost_bound_are_not_overstated() {
+        // Two answers, one lost probe known only as >= 990 ms, and an answer at
+        // 1003 ms (scheduling overhead) that can't be ordered against it.
+        let ok = [10.0, 1003.0];
+        // Old behaviour placed the lost probe above 1003 and reported 1003 as an
+        // exact max-rank value; the only safe statement is ">= 990".
+        assert_eq!(percentile_censored(&ok, 1, 990.0, 1.0), Some((990.0, true)));
+        assert_eq!(percentile_censored(&ok, 1, 990.0, 0.5), Some((990.0, true)));
+        assert_eq!(percentile_censored(&ok, 1, 990.0, 0.0), Some((10.0, false)));
+        // Without lost probes every answer is exact.
+        assert_eq!(percentile_censored(&ok, 0, 0.0, 1.0), Some((1003.0, false)));
     }
 
     #[test]
@@ -3044,13 +3088,19 @@ mod tests {
 
     #[test]
     fn caps_are_sized_from_measured_speed() {
-        assert_eq!(do_cap_kbps(100.0), 10_000); // 100 Mbps = 12 500 kB/s, ×0.8
-        assert_eq!(do_cap_kbps(0.0), 100); // clamped to 1 Mbps
+        assert_eq!(do_cap_kbps(100.0), Some(10_000)); // 100 Mbps = 12 500 kB/s, ×0.8
+        // Below 1 Mbps the cap stays BELOW the measured speed (no 1 Mbps floor).
+        assert_eq!(do_cap_kbps(0.5), Some(50)); // 0.5 Mbps = 62.5 kB/s, ×0.8
+        assert_eq!(do_cap_kbps(0.005), None); // < 1 KB/s: refused, 0 would mean unlimited
+        assert_eq!(do_cap_kbps(0.0), None);
         // One 85% budget shared by the throttled apps.
-        assert_eq!(qos_rate_bps(20.0, 1), 17_000_000);
-        assert_eq!(qos_rate_bps(20.0, 4), 4_250_000);
-        assert_eq!(qos_rate_bps(20.0, 0), 17_000_000);
-        assert_eq!(qos_rate_bps(f64::INFINITY, 1), 8_500_000_000);
+        assert_eq!(qos_rate_bps(20.0, 1), Some(17_000_000));
+        assert_eq!(qos_rate_bps(20.0, 4), Some(4_250_000));
+        assert_eq!(qos_rate_bps(20.0, 0), Some(17_000_000));
+        assert_eq!(qos_rate_bps(0.5, 1), Some(425_000)); // not 850 000
+        assert_eq!(qos_rate_bps(0.02, 4), None); // 4.25 kbit/s each: refused
+        assert_eq!(qos_rate_bps(f64::INFINITY, 1), None);
+        assert_eq!(qos_rate_bps(f64::NAN, 1), None);
     }
 
     #[test]

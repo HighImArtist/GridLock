@@ -24,10 +24,10 @@ import { restartAsAdmin } from '../ui/elevation';
 import { createStore, useStore } from '../ui/jobs';
 import { Switch } from '../components/Controls';
 import type {
-  LatencyApplyResult, LatencyDetect, LatencyDirLoad, LatencyPhaseStats, LatencyProgress, LatencyResult,
+  LatencyApplyResult, LatencyDetect, LatencyDirLoad, LatencyPath, LatencyPhaseStats, LatencyProgress, LatencyResult,
 } from '../types';
 import {
-  comparePaths, connectionIdentity, gradedResult, historyEntry, historyVerdict, shownVerdict, sizingMbps, tcpCapMbps, timelineModel, verdictOf,
+  comparePaths, connectionIdentity, gradedResult, historyEntry, historyVerdict, shownVerdict, sizingBlock, sizingMbps, tcpCapMbps, tcpLevelIsFixedWindow, timelineModel, verdictOf,
   type HistoryEntry, type ShownVerdict,
 } from './latencyModel';
 
@@ -253,7 +253,7 @@ export function NetworkLatency() {
           ))}
       </div>
 
-      <RouterGuide open={showRouter} result={result} />
+      <RouterGuide open={showRouter} result={result} live={detect?.route ?? null} />
       <MythsCard />
     </>
   );
@@ -481,7 +481,7 @@ function ResultView({ r, verdict, doubts }: { r: LatencyResult; verdict: ShownVe
                   <td className="r num">{row.s.spikes ?? '—'}</td>
                   <td className="r num">{fmtPct(row.s.loss_pct)}%</td>
                   <td className="r num">{row.s.errors ?? '—'} / {row.s.skipped ?? '—'}</td>
-                  <td className="r num">{row.added == null || legacy ? '—' : `+${fmtMs(row.added)} ms`}{!legacy && row.added != null && row.added90 != null && <small className="lat-sub"> p90 +{fmtMs(row.added90)}</small>}</td>
+                  <td className="r num">{row.added == null || legacy ? '—' : `${al?.p50 ? '≥' : ''}+${fmtMs(row.added)} ms`}{!legacy && row.added != null && row.added90 != null && <small className="lat-sub"> p90 {al?.p90 ? '≥' : ''}+{fmtMs(row.added90)}</small>}</td>
                   <td className="r num">
                     {row.mbps == null ? '—' : `${fmtMbps(row.mbps)} Mbps`}
                     {legacy && row.mbps != null && <small className="lat-sub"> adapter</small>}
@@ -641,6 +641,8 @@ const RERUN = 'Re-run the test to see what it did. It only touches traffic from 
 
 function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medium: string | null, verdict: ShownVerdict | null): Suggestion[] {
   const out: Suggestion[] = [];
+  // Limits are sized only from a recent test on the connection in use now.
+  const sizing = { live: d?.route ?? null, nowMs: Date.now() };
   const wifi = medium === 'wifi';
   // Grade-based advice only from a current-schema run that MEASURED delay.
   const delay = verdict === 'delay' ? gradedResult(r) : null;
@@ -695,7 +697,7 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medi
       });
     }
     const doOn = d.do_caps.background_kbps != null || d.do_caps.foreground_kbps != null;
-    const down = sizingMbps(r, 'down');
+    const down = sizingMbps(r, 'down', sizing);
     out.push({
       id: 'do_cap', impact: doActive ? 'high' : 'medium', icon: Download,
       title: 'Cap Windows Update and Store downloads',
@@ -704,14 +706,16 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medi
         : `Limits Delivery Optimization to 80% of the download speed GridLock's last valid test reached${down ? ` (${fmtMbps(down.mbps * 0.8)} Mbps)` : ''}, so Windows updates can't fill the line mid-game. From one run, so it may be below your real speed${down?.doubted ? ', and that run\'s load was in doubt' : ''}; updates still download, just slower. ${RERUN}`,
       toggle: {
         id: 'do_cap', on: doOn, mbps: down?.mbps ?? null,
-        disabledReason: !doOn && !down ? 'Run a complete latency test first so the cap can be sized from a valid measurement of GridLock\'s own download.' : undefined,
+        disabledReason: !doOn && !down
+          ? (sizingBlock(r, sizing) ?? 'Run a complete latency test first so the cap can be sized from a valid measurement of GridLock\'s own download.')
+          : undefined,
       },
     });
   }
 
   if (d && (r || (d.qos?.count ?? 0) > 0)) {
     const qosOn = (d.qos?.count ?? 0) > 0;
-    const up = sizingMbps(r, 'up');
+    const up = sizingMbps(r, 'up', sizing);
     const upMbps = up?.mbps ?? null;
     const running = d.qos_running ?? [];
     const n = Math.max(1, running.length);
@@ -728,7 +732,7 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medi
         id: 'qos_upload', on: qosOn, mbps: upMbps,
         disabledReason: !d.elevated ? 'Needs administrator: restart GridLock as administrator.'
           : !qosOn && !running.length ? 'None of the listed bulk uploaders is running.'
-          : !qosOn && !upMbps ? 'Run a complete latency test first so the throttle can be sized from a valid measurement of GridLock\'s own upload.' : undefined,
+          : !qosOn && !upMbps ? (sizingBlock(r, sizing) ?? 'Run a complete latency test first so the throttle can be sized from a valid measurement of GridLock\'s own upload.') : undefined,
       },
     });
   }
@@ -771,18 +775,25 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medi
   if (d?.autotuning) {
     const level = d.autotuning;
     const capped = !!d.autotuning_capped;
+    const fixed = tcpLevelIsFixedWindow(level);
     const rtt = r?.idle?.p50 ?? null;
     const cap = tcpCapMbps(rtt);
     const downBloat = delay && (delay.down_added_ms ?? 0) >= 30;
-    const capText = cap != null
-      ? `With your ${fmtMs(rtt)} ms idle ping, each TCP download connection tops out near ${fmtMbps(cap)} Mbps`
-      : 'Each TCP download connection is limited to about 64 KB per round trip (≈ 21 Mbps at 25 ms ping)';
+    // An illustration for ONE endpoint, never a guarantee: other servers sit at
+    // other distances, connections add up, apps can set their own buffers, and
+    // QUIC/UDP downloads have no TCP receive window at all.
+    const example = cap != null
+      ? `For example, at the ${fmtMs(rtt)} ms GridLock measured to Cloudflare's edge, one connection would top out near ${fmtMbps(cap)} Mbps`
+      : 'For example, at 25 ms one connection would top out near 21 Mbps';
+    const limits = 'Several connections add up, a server farther away is slower and a nearer one faster, apps that set their own receive buffers ignore it, and QUIC/UDP downloads (used by many browsers and some launchers) aren\'t affected at all';
     out.push({
       id: 'tcp_autotune', impact: downBloat ? 'medium' : 'low', icon: Gauge,
-      title: capped ? `TCP downloads are capped (auto-tuning "${level}")` : 'Cap TCP downloads (turn off receive-window auto-tuning)',
+      title: capped ? `TCP downloads are limited (auto-tuning "${level}")` : 'Limit TCP downloads (turn off receive-window auto-tuning)',
       desc: capped
-        ? `${capText}. That keeps big downloads (game content, launcher patches, updates) from filling your router queue, but it slows every download on this PC. ${d.autotuning_backup ? 'Switching off restores the level GridLock backed up.' : 'GridLock has no backup of the earlier level, so switching off sets the Windows default ("normal").'} Re-run the test to compare.`
-        : `The "low latency" script trick: sets auto-tuning to "disabled". ${capText}, so one big download can't fill the router queue your game shares. It doesn't lower ping by itself (games mostly use UDP); it helps only when something downloads while you play, and it slows every TCP download on this PC. Apps that set their own buffers aren't capped. Your current level ("${level}") is backed up and restored exactly when you switch off. Router SQM does this properly without slowing downloads.`,
+        ? `${fixed
+            ? `"Disabled" keeps each TCP connection's receive window at about 64 KB, so it moves at most ~64 KB per round trip. ${example}.`
+            : `"${level}" still lets the receive window grow, just more slowly than "normal", so there is no fixed per-connection limit to quote.`} ${limits}. That can lower how hard a download pushes while you play, at the cost of slower downloads on this PC; whether it actually helps your game depends on what is downloading. ${d.autotuning_backup ? 'Switching off restores the level GridLock backed up.' : 'GridLock has no backup of the earlier level, so switching off sets the Windows default ("normal").'} Re-run the test and compare the speed it reaches, not only the grade.`
+        : `The "low latency" script trick: sets auto-tuning to "disabled", which keeps each TCP connection's receive window at about 64 KB (~64 KB per round trip). ${example}. ${limits}. So it can reduce how much a single TCP download competes with your game, but it can't guarantee the router queue stays short. It doesn't lower ping by itself (games mostly use UDP), and it slows TCP downloads on this PC. Your current level ("${level}") is backed up and restored exactly when you switch off. Router SQM manages the queue for every device without this trade-off. If the test grade improves after turning it on, check the speed beside it: less delay at a lower speed is a trade-off, not a fix.`,
       toggle: {
         id: 'tcp_autotune', on: capped, mbps: null,
         disabledReason: d.autotuning_policy ? 'A Windows Group Policy controls this setting on this PC.'
@@ -796,10 +807,12 @@ function buildSuggestions(d: LatencyDetect | null, r: LatencyResult | null, medi
 }
 
 // ── Router guidance ──────────────────────────────────────────────────
-function RouterGuide({ open, result }: { open: boolean; result: LatencyResult | null }) {
-  // Only speeds fit for sizing: current-schema, valid, GridLock's own traffic.
-  const down = sizingMbps(result, 'down');
-  const up = sizingMbps(result, 'up');
+function RouterGuide({ open, result, live }: { open: boolean; result: LatencyResult | null; live: LatencyPath | null }) {
+  // Only speeds fit for sizing: current-schema, valid, GridLock's own traffic,
+  // from a recent test on the connection in use now.
+  const sizing = { live, nowMs: Date.now() };
+  const down = sizingMbps(result, 'down', sizing);
+  const up = sizingMbps(result, 'up', sizing);
   return (
     <div className="card mb8">
       <details className="lat-details" open={open}>
