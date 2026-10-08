@@ -94,7 +94,14 @@ impl Denied {
 /// refused outright. Keys also may not be empty or carry other control
 /// characters (no real key needs one; they only serve to confuse matching).
 pub fn names_are_valid(key: &str, name: &str) -> bool {
-    !key.is_empty() && !key.chars().any(char::is_control) && !name.contains('\0')
+    // ASCII only: every key/value GridLock writes is ASCII, and non-ASCII
+    // look-alikes (`ı`, `ſ`, Kelvin `K`) are how a name could match a protected
+    // value under Windows' case folding while dodging a plain-text comparison.
+    !key.is_empty()
+        && key.is_ascii()
+        && name.is_ascii()
+        && !key.chars().any(|c| c.is_ascii_control())
+        && !name.contains('\0')
 }
 
 /// Name check + allowlist + protected-key deny-list + elevation — the one
@@ -268,6 +275,13 @@ pub fn apply(key: &str, name: &str, value: &str, kind: &str) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_ascii_names_are_refused() {
+        let k = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
+        assert_eq!(check(k, "Enab\u{0131}eLUA"), Err(Denied::InvalidName));
+        assert_eq!(check("HKCU:\\Software\\Gr\u{0131}dLock", "x"), Err(Denied::InvalidName));
+    }
 
     #[test]
     fn allowlist_matches_on_segment_boundary() {

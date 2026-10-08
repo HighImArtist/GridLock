@@ -76,6 +76,10 @@ Legacy token names (`--bg3`, `--text2`, `--accent`, `--surface*`, `--yellow`,
 - **Callout** (`.alert`): `--bg4` with 1px border tinted by tone; icon left.
   Never a thick coloured left border.
 - **Icons**: lucide, 16px, stroke 1.75, `currentColor`. No emoji anywhere in UI.
+  One deliberate exception: country flags in the VPN location list are data,
+  not decoration. They render from the bundled Twemoji Country Flags font
+  (`src/styles/flags.css`, regional-indicator range only, works offline) with
+  `aria-hidden`, because the country name is always shown as text beside them.
 - **Titlebar**: 36px. Left: app mark + breadcrumb. Centre: palette trigger with
   `Ctrl K` keycaps. Right: live CPU/RAM (mono), VPN state, Windows caption
   buttons (46px each; close hover `#c42b1c`).

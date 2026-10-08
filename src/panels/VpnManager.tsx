@@ -275,10 +275,26 @@ export function VpnManager() {
     }
   };
 
+  // Forget deletes the imported config (and its keys) from disk too, so a
+  // stale or broken config can't keep blocking the kill switch.
   const forget = (name: string) => {
-    const next = configs.filter((c) => c.name !== name);
-    setConfigs(next); saveConfigs(next);
-    if (selected === name) setSelected(next[0]?.name ?? '');
+    const label = labelFor(name);
+    showConfirm(
+      `Forget "${label}"?`,
+      'Removes it from the list and deletes its WireGuard configuration and keys from this PC. You can import it again later.',
+      async () => {
+        const res = await invoke<{ ok: boolean; error?: string; killswitch_error?: string | null }>('vpn_forget', { name });
+        if (!res?.ok) { showNotif(res?.error || 'Could not forget this server', '✕'); return; }
+        const next = configs.filter((c) => c.name !== name);
+        setConfigs(next); saveConfigs(next);
+        if (selected === name) setSelected(next[0]?.name ?? '');
+        addAudit('VPN', `Forgot ${label}: config deleted`, 'ok');
+        if (res.killswitch_error) showNotif(`Kill switch couldn't update: ${res.killswitch_error}`, '⚠');
+        else showNotif(`Forgot "${label}"`, '✓');
+      },
+      undefined,
+      { confirmLabel: 'Forget and delete' },
+    );
   };
 
   const toggleKillswitch = async () => {
