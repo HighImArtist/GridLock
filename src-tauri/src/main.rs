@@ -44,7 +44,7 @@ use tauri::{
 };
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
-use util::{nvidia_smi, nvidia_smi_exe, ps};
+use util::{nvidia_smi, nvidia_smi_exe, ps, ps_env};
 
 // ── Elevation ────────────────────────────────────────────────
 // True when the current process token is elevated (running as admin). HKCU
@@ -601,6 +601,38 @@ fn vpn_disconnect_sync() -> serde_json::Value {
         }
     }
     serde_json::json!({ "ok": errors.is_empty(), "stopped": stopped, "error": errors.join("; ") })
+}
+
+/// Forget a tunnel: delete its imported config (and the kill switch's pinned
+/// copy) so a broken or unwanted config can't keep blocking the kill switch.
+/// Refuses while that tunnel's service exists — disconnect first. If the kill
+/// switch is armed it is rebuilt without the forgotten endpoint.
+#[tauri::command]
+async fn vpn_forget(name: String) -> serde_json::Value {
+    crate::util::blocking(move || vpn_forget_sync(name)).await
+}
+
+fn vpn_forget_sync(name: String) -> serde_json::Value {
+    let Some(name) = vpn_tunnel_name(&name) else {
+        return serde_json::json!({ "ok": false, "error": "Invalid server name" });
+    };
+    let (out, _, _) = ps_env(
+        "@(Get-Service -Name ('WireGuardTunnel$' + $env:GL_NAME) -ErrorAction SilentlyContinue).Count",
+        &[("GL_NAME", name.as_str())],
+    );
+    if out.trim() != "0" {
+        return serde_json::json!({ "ok": false, "error": format!("\"{name}\" is connected (or its tunnel service still exists). Disconnect it first.") });
+    }
+    let mut removed = 0;
+    for path in [vpn_dir().join(format!("{name}.conf")), vpn_dir().join("pinned").join(format!("{name}.conf"))] {
+        match std::fs::remove_file(&path) {
+            Ok(()) => removed += 1,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return serde_json::json!({ "ok": false, "error": format!("Couldn't delete {}: {e}", path.display()) }),
+        }
+    }
+    let killswitch_error = wfp::rearm_if_armed();
+    serde_json::json!({ "ok": true, "removed": removed, "killswitch_error": killswitch_error })
 }
 
 // Phase 5: real WFP filters (dynamic BFE session) replace the old
@@ -1288,6 +1320,7 @@ fn main() {
             defender_eta,
             vpn_connect,
             vpn_disconnect,
+            vpn_forget,
             vpn_killswitch,
             vpn_ping,
             vpn_traffic,

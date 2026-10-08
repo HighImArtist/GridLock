@@ -448,11 +448,28 @@ fn split_root(key: &str) -> Option<(HKEY, &str)> {
 // Normalize a registry key for deny-list matching: lowercase, unify `/`→`\`, and
 // collapse runs of `\` to one. Defeats case / forward-slash / doubled-separator
 // spellings that would otherwise slip a forbidden key past a raw `contains`.
+/// Case-fold one character the way the registry compares names: Windows
+/// upper-cases both sides (so `ı` matches `I` and `ſ` matches `S`), then we
+/// lower-case ASCII for matching against the lowercase deny-list.
+fn fold_char(ch: char) -> char {
+    let mut up = ch.to_uppercase();
+    let c = match (up.next(), up.next()) {
+        (Some(u), None) => u,
+        _ => ch, // multi-char uppercase (e.g. ß) — Windows keeps these as-is
+    };
+    c.to_ascii_lowercase()
+}
+
+/// A value name folded like `normalize_reg_key` folds keys.
+pub fn fold_name(name: &str) -> String {
+    name.trim().chars().map(fold_char).collect()
+}
+
 pub fn normalize_reg_key(key: &str) -> String {
     let mut out = String::with_capacity(key.len());
     let mut last_sep = false;
     for ch in key.chars() {
-        let c = if ch == '/' { '\\' } else { ch.to_ascii_lowercase() };
+        let c = if ch == '/' { '\\' } else { fold_char(ch) };
         if c == '\\' {
             if !last_sep {
                 out.push('\\');
@@ -482,7 +499,7 @@ pub fn is_protected_reg_write(key: &str, name: &str) -> bool {
         return true;
     }
     let k = normalize_reg_key(key);
-    let n = name.trim().to_ascii_lowercase();
+    let n = fold_name(name);
 
     const FORBIDDEN_KEY: &[&str] = &[
         "deviceguard",                  // VBS / HVCI / Credential Guard (Control + Policies)
@@ -636,6 +653,18 @@ pub fn apply_regop(op: &RegOp) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn look_alike_letters_fold_like_windows() {
+        // Windows upper-cases names to compare them: dotless ı -> I, long ſ -> S.
+        let dg = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard";
+        let dg_lookalike = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Dev\u{0131}ceGuard";
+        assert!(is_protected_reg_write(dg, "x"));
+        assert!(is_protected_reg_write(dg_lookalike, "x"), "dotless-i spelling must still be protected");
+        assert_eq!(normalize_reg_key(dg_lookalike), normalize_reg_key(dg));
+        assert_eq!(fold_name("Enable\u{017F}omething"), "enablesomething");
+        assert_eq!(fold_name(" Debugger "), "debugger");
+    }
     use std::ffi::c_void as _cv;
 
     fn tmp(name: &str) -> PathBuf {
