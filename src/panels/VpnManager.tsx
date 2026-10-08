@@ -18,7 +18,7 @@ import { Modal } from '../components/Modal';
 import { COUNTRIES, flagEmoji, countryName, deriveCountryCode } from '../ui/countries';
 import type { KillswitchStatus } from '../types';
 import { Switch } from '../components/Controls';
-import { Plug, Unplug, RefreshCw, MapPin, Download, Globe, Info, ShieldCheck, Network, Ban } from 'lucide-react';
+import { Plug, Unplug, RefreshCw, MapPin, Download, Globe, Info, ShieldCheck, Network, Ban, TriangleAlert } from 'lucide-react';
 
 interface VpnConfig { name: string; host: string; location: string; country?: string }
 
@@ -90,6 +90,9 @@ export function VpnManager() {
   // Dashboard card update the moment this panel connects or disconnects.
   const { status: ks, refresh: refreshKs } = useKillswitchStatus();
   const [ksBusy, setKsBusy] = useState(false);
+  // Last arm failure, kept on screen (a toast is too short-lived for a list of
+  // endpoints that couldn't be resolved). Cleared by the next successful change.
+  const [ksError, setKsError] = useState<{ msg: string; items: string[]; dir?: string } | null>(null);
   const armed = ks?.armed ?? false;
   const tunnelUp = ks?.tunnel_found ?? false;
   const tunnelKnown = ks !== undefined;
@@ -250,14 +253,33 @@ export function VpnManager() {
       setKsBusy(true);
       const res = await invoke<KillswitchStatus>('vpn_killswitch', { enable: enabling });
       setKsBusy(false);
-      if (res?.ok) showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', '✓');
-      else { const msg = res?.error || 'Kill switch change failed (desktop app / admin required)'; showNotif(msg, '✕'); addAudit('KILL SWITCH', msg, 'warn'); }
+      if (res?.ok) {
+        setKsError(null);
+        if (res.armed && res.warning) {
+          showNotif('Kill switch armed — with a caveat, see the kill switch card', '⚠');
+          addAudit('KILL SWITCH', res.warning, 'warn');
+        } else {
+          showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', '✓');
+        }
+      } else {
+        const msg = res?.error || 'Kill switch change failed (desktop app / admin required)';
+        setKsError({ msg, items: res?.endpoint_errors ?? [], dir: res?.config_dir });
+        showNotif(enabling ? 'Kill switch NOT armed — see the kill switch card' : msg, '✕');
+        addAudit('KILL SWITCH', msg, 'warn');
+      }
       void refreshKs();
     };
     if (enabling && !tunnelUp) {
       showConfirm('Arm kill switch with no tunnel up?', 'No WireGuard tunnel is detected. Arming now blocks ALL non-loopback traffic at the kernel network layer until a tunnel comes up — your internet will appear to stop. Continue?', () => void act());
     } else { void act(); }
   };
+
+  // What the live filters let through to reach the VPN server(s): hostnames
+  // with the addresses they resolved to, flagged when last-known addresses
+  // stand in for a failed lookup.
+  const permitText = (ks?.endpoint_hosts ?? [])
+    .map((h) => (h.source === 'literal' ? h.endpoint : `${h.endpoint} → ${h.addrs.join(', ')}${h.source === 'snapshot' ? ' (last-known)' : ''}`))
+    .join('; ') || (ks?.endpoints ?? []).join(', ');
 
   const tunnelText = !ks && !connected ? 'unknown' : connected ? 'up' : 'down';
   const tunnelName = connected ? (activeName ?? 'unidentified tunnel') : (selected || '—');
@@ -346,12 +368,34 @@ export function VpnManager() {
             <div className="sec-name">Block traffic outside the tunnel</div>
             <div className="sec-desc">
               {tunnelUp ? <span className="hw-tone-ok">tunnel detected ({ks?.tunnel_count ?? 1})</span> : <span className="hw-tone-warn">no tunnel up</span>}
-              {ks?.endpoints?.length ? <> · permitted endpoints: <span className="mono">{ks.endpoints.join(', ')}</span></> : null}
+              {armed ? (permitText
+                ? <> · VPN endpoints permitted: <span className="mono">{permitText}</span></>
+                : <> · <span className="hw-tone-warn">no VPN endpoint permitted</span></>) : null}
             </div>
           </div>
           <span className={`sec-badge ${armed ? 'badge-ok' : 'badge-neutral'}`} aria-hidden>{ksBusy ? 'saving' : armed ? 'armed' : 'off'}</span>
           <Switch label={`Kill switch: ${armed ? 'armed' : 'off'}`} checked={armed} disabled={ksBusy} onChange={(next) => { if (next !== armed) void toggleKillswitch(); }} />
         </div>
+        {armed && ks?.warning && (
+          <div className="alert alert-warn mt8" role="status">
+            <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+            <div>{ks.warning}</div>
+          </div>
+        )}
+        {ksError && (
+          <div className="alert alert-danger mt8" role="alert">
+            <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+            {ksError.items.length ? (
+              <div>
+                <b>Kill switch not armed.</b> No address could be permitted for these VPN endpoints, so those servers could not connect while armed:
+                {ksError.items.map((x) => <div key={x} className="mono">{x}</div>)}
+                Check your connection/DNS, or fix or delete that <span className="mono">.conf</span>
+                {ksError.dir ? <> in <span className="mono">{ksError.dir}</span></> : null} (Forget only hides a server
+                from the list above), then try again.
+              </div>
+            ) : <div>{ksError.msg}</div>}
+          </div>
+        )}
         <p className="hw-para">
           Installs Windows Filtering Platform (WFP) filters in a dynamic Base Filtering Engine session, evaluated in the
           kernel network stack. When the tunnel drops, every non-loopback packet not going through the tunnel or to its
