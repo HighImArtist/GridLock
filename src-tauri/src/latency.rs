@@ -1,32 +1,41 @@
 // ════════════════════════════════════════════════════════════
 // Network & Latency — a bufferbloat test plus evidence-based suggestions
 // ════════════════════════════════════════════════════════════
-// The test works the way Waveform's bufferbloat test does: latency is measured at
-// idle, then while the line is loaded in each direction, and the grade is the
-// latency ADDED under load (A+ <5 ms … F ≥400 ms), on the worse direction. The
-// Waveform-comparable grade uses the median; a 90th-percentile grade, per-phase
-// max and a spike count sit beside it, because a good median can hide spikes.
+// What it measures: TCP connection-establishment time to a Cloudflare edge
+// (speed.cloudflare.com) at idle, then while GridLock itself loads the line in
+// each direction. The grade is the latency ADDED under that load, on the worse
+// direction, using Waveform's published thresholds (A+ <5 ms … F ≥400 ms). The
+// thresholds are borrowed; the method is not Waveform's or Cloudflare's (their
+// browser tests time HTTP requests), so the results aren't interchangeable.
 //
-//   • Load: Cloudflare's public speed-test endpoints (speed.cloudflare.com
-//     `__down` / `__up`), 6 parallel download streams / 4 parallel upload
-//     streams. Nothing is posted to Cloudflare's results endpoint.
-//   • Internet probe: TCP connect time to the pinned Cloudflare edge IP, launched
-//     on a fixed 100 ms schedule (up to MAX_IN_FLIGHT at once, so a slow probe
-//     never lowers the sampling rate; a slot that can't launch is counted as
-//     skipped). This is the time to the Cloudflare edge, NOT to a game server,
-//     and it's measured in user space, so a busy PC under load can add delay of
-//     its own (hence the CPU warning). No answer within 1 s = lost; an immediate
-//     failure (refused / unreachable) = error, reported separately and kept out
-//     of the latency figures and the loss rate.
+// What it does NOT measure: game-server RTT, game packet delivery, server tick,
+// frame times or input lag. A good grade doesn't rule those out.
+//
+//   • Load: Cloudflare's public speed-test endpoints (`__down` / `__up`), 6
+//     download / 4 upload streams. Nothing is posted to Cloudflare's results
+//     endpoint. Validity rests on GridLock's OWN transfer (bytes its streams
+//     moved, continuously, without the endpoint refusing them). The adapter's
+//     counters include unrelated traffic (NAS, casting, other apps), so they are
+//     context only: they corroborate upload bytes and estimate "other traffic".
+//   • Saturation can't be proven from here: a server limit, a weak PC or a
+//     transfer cap can keep the load below the line's capacity. A large added
+//     delay is evidence of a queue whatever the load; a SMALL added delay is only
+//     "low at the speed reached". Anything that suggests the load fell short is
+//     listed as a load doubt and makes a good grade provisional.
+//   • Internet probe: TCP connect launched on a fixed 100 ms schedule (up to
+//     MAX_IN_FLIGHT at once; a slot that can't launch is "skipped"). Timed in
+//     user space, so a busy PC adds delay of its own. No answer within 1 s =
+//     lost: an INCOMPLETE observation (≥1 s), never treated as an exact RTT.
+//     Percentiles that fall among lost probes are reported as lower bounds.
+//     Immediate failures (refused/unreachable) are errors: not latency, not loss,
+//     but they and skipped slots count against a phase's coverage.
+//   • ~100 probes per measured load window and ~50 at idle: enough for a median
+//     and a 90th percentile, not for a 99th, so none is reported.
 //   • Gateway probe: ICMP echo to the next hop of the route to the TEST address
-//     (IcmpSendEcho, no admin), same schedule. Routers answer ping at low
-//     priority, so its timing is an indication of where the queue is, not proof.
-//   • Throughput: the OS interface counters (GetIfEntry2) of the adapter that
-//     routes to the test address, so it includes other traffic on that adapter;
-//     GridLock's own byte count is only a fallback.
-//   • A direction is graded only when its load was really established (enough
-//     data, a long enough window, enough answered probes). The overall grade
-//     needs BOTH directions; otherwise the result is "incomplete" with reasons.
+//     (IcmpSendEcho, no admin). Routers answer ping at low priority, so its
+//     timing is an indication of where the queue is, not proof.
+//   • The idle baseline must be reliable (mostly answered, steady, not undercut
+//     by the loaded figures) and both directions valid, or there's no grade.
 //
 // Safety: one test at a time (RUNNING), cancellable (CANCEL), hard 40 s cap,
 // per-direction byte caps, honest User-Agent. Detection and the few Apply
@@ -66,38 +75,62 @@ const UP_BODY_BYTES: usize = 10_000_000;
 const DOWN_BYTES_CAP: u64 = 1_500_000_000;
 const UP_BYTES_CAP: u64 = 750_000_000;
 
-// A direction counts only when its load was really established.
+/// Version of the result's measurement rules. The UI treats anything saved
+/// without it (or older) as legacy evidence: viewable, never graded or used to
+/// size a change under the current rules.
+pub const SCHEMA: u32 = 2;
+
+// Measurement validity (is there enough trustworthy data?). None of these is a
+// claim that the line was saturated — that can't be shown from here.
 /// Minimum measured (post-ramp) window.
 pub const MIN_MEASURE_MS: u64 = 6_000;
-/// Minimum data moved in the measured window.
-pub const MIN_LOAD_BYTES: u64 = 2_000_000;
-/// Minimum throughput in the measured window.
-pub const MIN_LOAD_MBPS: f64 = 1.0;
-/// Minimum answered latency probes in the measured window.
+/// GridLock's own transfer must make progress in at least this share of the
+/// measured window's whole seconds (a stalled or failing generator fails).
+pub const MIN_ACTIVE_SHARE: f64 = 0.8;
+/// Share of a phase's schedule slots that must yield a latency observation
+/// (answered or lost). Errors and skipped slots are holes in the record.
+pub const MIN_COVERAGE: f64 = 0.8;
+/// Minimum answered latency probes in a measured load window.
 pub const MIN_ANSWERED: usize = 30;
 /// Minimum answered probes at idle (the baseline everything is compared with).
 pub const MIN_IDLE_ANSWERED: usize = 20;
-/// A sample this far above the idle median counts as a spike.
+/// A sample this far above the idle median counts as a spike. Also the idle
+/// spread (p90 − min) above which the baseline counts as unsteady.
 pub const SPIKE_MS: f64 = 50.0;
-/// p99 is only meaningful with this many samples.
-const P99_MIN_SAMPLES: usize = 200;
+/// Added delay at or above this is a measured queue (grade B or worse).
+pub const QUEUE_MS: f64 = 30.0;
+/// Overhead allowance (TCP/IP/TLS framing) when comparing adapter octets with
+/// GridLock's payload bytes.
+const WIRE_OVERHEAD: f64 = 1.06;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
 // ── Pure statistics ──────────────────────────────────────────
 
-/// Linear-interpolated percentile of an ascending-sorted slice (p in 0..=1).
-pub fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
-    if sorted.is_empty() {
+/// Percentile over answered RTTs plus `censored` lost probes, each known only to
+/// be ≥ `bound` ms. Lost probes sort above every answer. When the requested rank
+/// touches a lost probe the result is a LOWER BOUND (`true`): the interpolation
+/// uses `bound` for the unknown value, so the real percentile is at least that.
+/// `answered` must be sorted ascending.
+pub fn percentile_censored(answered: &[f64], censored: usize, bound: f64, p: f64) -> Option<(f64, bool)> {
+    let n = answered.len() + censored;
+    if n == 0 {
         return None;
     }
-    let p = p.clamp(0.0, 1.0);
-    let pos = p * (sorted.len() - 1) as f64;
-    let lo = pos.floor() as usize;
-    let hi = pos.ceil() as usize;
+    let at = |i: usize| -> (f64, bool) {
+        match answered.get(i) {
+            Some(v) => (*v, false),
+            None => (bound.max(answered.last().copied().unwrap_or(bound)), true),
+        }
+    };
+    let pos = p.clamp(0.0, 1.0) * (n - 1) as f64;
+    let (lo, hi) = (pos.floor() as usize, pos.ceil() as usize);
     let frac = pos - lo as f64;
-    Some(sorted[lo] + (sorted[hi] - sorted[lo]) * frac)
+    let (a, a_b) = at(lo);
+    let (b, b_b) = at(hi);
+    let bounded = a_b || (b_b && frac > 0.0);
+    Some((a + (b - a) * frac, bounded))
 }
 
 /// One latency probe's outcome, in launch order.
@@ -105,7 +138,8 @@ pub fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
 pub enum Probe {
     /// Answered; round-trip in ms.
     Ok(f64),
-    /// No answer within the timeout ("lost"); the real time waited, in ms.
+    /// No answer within the timeout ("lost"); the real time waited, in ms. The
+    /// RTT is unknown: only that it exceeded this.
     Timeout(f64),
     /// Failed straight away (refused, unreachable, no route…). Not latency, not loss.
     Error,
@@ -147,24 +181,37 @@ pub fn jitter(seq: &[Option<f64>]) -> Option<f64> {
     (!diffs.is_empty()).then(|| diffs.iter().sum::<f64>() / diffs.len() as f64)
 }
 
+/// Which reported figures are lower bounds (they rest on lost probes).
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AtLeast {
+    pub p50: bool,
+    pub p90: bool,
+    pub max: bool,
+}
+
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct PhaseStats {
-    /// Probes that count for latency: answered + lost (timeouts).
+    /// Every schedule slot in the window: answered + lost + errors + skipped.
+    pub scheduled: usize,
+    /// Probes that are latency observations: answered + lost (lost = censored).
     pub samples: usize,
     pub answered: usize,
-    /// Timed out (no answer within 1 s).
+    /// Timed out (no answer within 1 s): RTT unknown, ≥ 1 s.
     pub lost: usize,
     /// Failed immediately (refused / unreachable). Excluded from latency and loss.
     pub errors: usize,
     /// Schedule slots not launched because too many probes were in flight.
     pub skipped: usize,
+    /// samples / scheduled (0 when nothing was scheduled).
+    pub coverage: f64,
     /// lost / (answered + lost).
     pub loss_pct: f64,
+    /// Over answered + lost (lost as ≥ 1 s); see `at_least`.
     pub p50: Option<f64>,
     pub p90: Option<f64>,
-    /// Only with ≥200 samples (fewer can't say anything about the 99th).
-    pub p99: Option<f64>,
     pub max: Option<f64>,
+    pub at_least: AtLeast,
+    /// min / mean / jitter: answered probes only.
     pub min: Option<f64>,
     pub mean: Option<f64>,
     pub jitter: Option<f64>,
@@ -172,37 +219,57 @@ pub struct PhaseStats {
     pub spikes: usize,
 }
 
-/// Stats over one phase's probes, in launch order. Percentiles and max include
-/// lost probes at the time they really waited (≥ the timeout); min/mean/jitter
-/// describe the probes that answered. Errors and skipped slots are only counted.
+/// Stats over one phase's probes, in launch order. Percentiles and max cover
+/// answered AND lost probes, a lost probe being known only as "≥ the time
+/// waited" — so a figure that rests on one is flagged in `at_least`, never
+/// presented as an exact RTT. min/mean/jitter describe answered probes only.
+/// Errors and skipped slots are counted and lower `coverage`.
 pub fn phase_stats(seq: &[Probe]) -> PhaseStats {
-    let ok: Vec<f64> = seq.iter().filter_map(|p| p.answered()).collect();
-    let mut lat: Vec<f64> = seq
+    let mut ok: Vec<f64> = seq.iter().filter_map(|p| p.answered()).collect();
+    ok.sort_by(|a, b| a.total_cmp(b));
+    let waited: Vec<f64> = seq
         .iter()
         .filter_map(|p| match p {
-            Probe::Ok(v) | Probe::Timeout(v) => Some(*v),
+            Probe::Timeout(v) => Some(*v),
             _ => None,
         })
         .collect();
-    lat.sort_by(|a, b| a.total_cmp(b));
-    let lost = seq.iter().filter(|p| matches!(p, Probe::Timeout(_))).count();
+    let lost = waited.len();
+    // The weakest statement every lost probe supports: it took at least the
+    // SHORTEST wait among them.
+    let bound = waited.iter().copied().reduce(f64::min).unwrap_or(0.0);
     let errors = seq.iter().filter(|p| matches!(p, Probe::Error)).count();
     let skipped = seq.iter().filter(|p| matches!(p, Probe::Skipped)).count();
     let has_ok = !ok.is_empty();
-    let samples = lat.len();
+    let samples = ok.len() + lost;
     let seq_opt: Vec<Option<f64>> = seq.iter().map(|p| p.answered()).collect();
+    let pc = |p: f64| if has_ok { percentile_censored(&ok, lost, bound, p) } else { None };
+    let (p50, p90) = (pc(0.5), pc(0.9));
+    let max = if !has_ok {
+        None
+    } else if lost > 0 {
+        Some((bound.max(*ok.last().unwrap_or(&0.0)), true))
+    } else {
+        ok.last().map(|v| (*v, false))
+    };
     PhaseStats {
+        scheduled: seq.len(),
         samples,
         answered: ok.len(),
         lost,
         errors,
         skipped,
+        coverage: if seq.is_empty() { 0.0 } else { samples as f64 / seq.len() as f64 },
         loss_pct: if samples == 0 { 0.0 } else { lost as f64 * 100.0 / samples as f64 },
-        p50: if has_ok { percentile(&lat, 0.5) } else { None },
-        p90: if has_ok { percentile(&lat, 0.9) } else { None },
-        p99: if has_ok && samples >= P99_MIN_SAMPLES { percentile(&lat, 0.99) } else { None },
-        max: if has_ok { lat.last().copied() } else { None },
-        min: ok.iter().copied().reduce(f64::min),
+        p50: p50.map(|x| x.0),
+        p90: p90.map(|x| x.0),
+        max: max.map(|x| x.0),
+        at_least: AtLeast {
+            p50: p50.is_some_and(|x| x.1),
+            p90: p90.is_some_and(|x| x.1),
+            max: max.is_some_and(|x| x.1),
+        },
+        min: ok.first().copied(),
         mean: if has_ok { Some(ok.iter().sum::<f64>() / ok.len() as f64) } else { None },
         jitter: jitter(&seq_opt),
         spikes: 0,
@@ -260,7 +327,7 @@ pub fn isolated_spike_runs(seq: &[Probe], threshold: f64) -> usize {
     runs
 }
 
-/// Waveform's bufferbloat grade for an added-latency figure (ms).
+/// Bufferbloat grade for an added-latency figure (ms), on Waveform's thresholds.
 pub fn grade_for(added_ms: f64) -> &'static str {
     match added_ms {
         a if a < 5.0 => "A+",
@@ -292,57 +359,369 @@ pub fn overall_grade(down_added: Option<f64>, up_added: Option<f64>, loaded_loss
     Some((g, false))
 }
 
-/// Why a load direction can't be graded (empty = valid). `ran` = the phase
-/// started; `stop` = how it ended ("done", "capped", "deadline"); `bytes`/`mbps`
-/// cover the measured window; `answered` = internet probes answered in it.
-pub fn direction_reasons(dir: &str, ran: bool, stop: &str, measured_ms: u64, bytes: u64, mbps: Option<f64>, answered: usize) -> Vec<String> {
-    if !ran {
-        return vec![format!("The {dir} phase didn't run: the test reached its 40-second limit first.")];
+fn sentence_case(s: String) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => s,
     }
+}
+
+/// Why a phase's latency record is too thin to use (empty = usable): too few
+/// answers, or too many slots that produced no observation at all.
+pub fn coverage_reasons(label: &str, s: &PhaseStats, min_answered: usize) -> Vec<String> {
     let mut v = Vec::new();
-    if measured_ms < MIN_MEASURE_MS {
-        let why = match stop {
-            "capped" => ": it was cut short by GridLock's data cap",
-            "deadline" => ": it was cut short by the 40-second test limit",
-            _ => "",
-        };
+    if s.answered < min_answered {
+        v.push(format!("only {} latency probes answered during {label} (needs at least {min_answered})", s.answered));
+    }
+    if s.scheduled > 0 && s.coverage < MIN_COVERAGE {
         v.push(format!(
-            "Only {:.1} s of {dir} load was measured (needs at least {} s){why}.",
-            measured_ms as f64 / 1000.0,
-            MIN_MEASURE_MS / 1000
+            "{} of {} probe slots during {label} gave no latency observation ({} failed immediately, {} skipped)",
+            s.errors + s.skipped,
+            s.scheduled,
+            s.errors,
+            s.skipped
         ));
     }
-    if bytes < MIN_LOAD_BYTES {
-        v.push(format!(
-            "Only {:.1} MB moved during the {dir} measurement (needs at least {} MB), so the line wasn't loaded.",
-            bytes as f64 / 1e6,
-            MIN_LOAD_BYTES / 1_000_000
+    v
+}
+
+/// Is the idle baseline fit to compare against? Returns (reasons it is NOT —
+/// no grade, doubts — a good grade becomes provisional). Sample count alone
+/// isn't enough: a baseline dominated by lost probes, or a median that is
+/// itself a lower bound, says nothing about the unloaded connection.
+pub fn baseline_check(idle: &PhaseStats) -> (Vec<String>, Vec<String>) {
+    let mut bad: Vec<String> = coverage_reasons("idle", idle, MIN_IDLE_ANSWERED)
+        .into_iter()
+        .map(|r| sentence_case(format!("idle baseline: {r}.")))
+        .collect();
+    let answered_share = if idle.scheduled == 0 { 0.0 } else { idle.answered as f64 / idle.scheduled as f64 };
+    if idle.scheduled > 0 && answered_share < MIN_COVERAGE {
+        bad.push(format!(
+            "Idle baseline: only {} of {} probes answered ({} lost), so the connection was already failing before any load.",
+            idle.answered, idle.scheduled, idle.lost
         ));
     }
-    match mbps {
-        Some(m) if m >= MIN_LOAD_MBPS => {}
-        Some(m) => v.push(format!("{dir} throughput was only {m:.2} Mbps (needs at least {MIN_LOAD_MBPS:.0} Mbps).")),
-        None => v.push(format!("No {dir} throughput could be measured.")),
+    if idle.at_least.p50 {
+        bad.push("Idle baseline: the median rests on lost probes, so the baseline is unknown.".into());
     }
-    if answered < MIN_ANSWERED {
-        v.push(format!("Only {answered} latency probes answered during the {dir} load (needs at least {MIN_ANSWERED})."));
+    let mut doubts = Vec::new();
+    if let (Some(p90), Some(min)) = (idle.p90, idle.min) {
+        if p90 - min >= SPIKE_MS && bad.is_empty() {
+            doubts.push(format!(
+                "The idle baseline was unsteady ({min:.0} to {p90:.0} ms at the 90th percentile): something was probably already using the line, which would hide added delay."
+            ));
+        }
     }
-    // Sentence-case the first letter of messages that start with the direction.
-    v.into_iter()
-        .map(|s| {
-            let mut c = s.chars();
-            match c.next() {
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => s,
-            }
-        })
-        .collect()
+    (bad, doubts)
+}
+
+/// A loaded median well BELOW the idle median means the baseline was raised by
+/// something else (another transfer, a burst of loss): clamping the difference
+/// to zero would turn that into a perfect score.
+pub fn baseline_undercut(idle_p50: f64, loaded_p50: f64) -> bool {
+    loaded_p50 < idle_p50 - (idle_p50 * 0.25).max(10.0)
 }
 
 /// Second half of the measured window more than 15% faster than the first: the
 /// connection was still ramping, so the line may not have been fully loaded.
 pub fn still_climbing(first_mbps: f64, second_mbps: f64) -> bool {
     first_mbps > 0.0 && second_mbps > first_mbps * 1.15
+}
+
+/// Everything known about one load direction's measured window, as plain
+/// numbers (so the validity rules are testable without a network).
+#[derive(Clone, Debug, Default)]
+pub struct LoadEvidence {
+    /// The phase started.
+    pub ran: bool,
+    /// "done" / "capped" / "deadline".
+    pub stop: &'static str,
+    /// GridLock's own byte counter at the start of the measured window, at each
+    /// whole second after it, and at its end: (t_ms, bytes). Download: payload
+    /// received. Upload: payload handed to Windows (not proof of delivery).
+    pub app: Vec<(u64, u64)>,
+    /// Adapter octets for this direction at the window's start and end (None:
+    /// unreadable). All traffic on the adapter, not just GridLock's.
+    pub iface: Option<(u64, u64)>,
+    /// Failed requests/reads during the measured window, and how many of them
+    /// were HTTP error statuses (the endpoint refusing or limiting the test).
+    pub errors: u32,
+    pub status_errors: u32,
+    pub http_status: Option<u16>,
+    pub last_error: Option<String>,
+    /// GridLock's byte count for the whole phase.
+    pub app_total: u64,
+}
+
+/// One load direction: what GridLock moved, whether the measurement is usable,
+/// and why the load may not have filled the line.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct DirLoad {
+    pub ran: bool,
+    /// The measurement is usable: GridLock's transfer ran through the window,
+    /// it was long enough and the latency record is complete enough. NOT a
+    /// claim that the line was saturated.
+    pub valid: bool,
+    /// Why this direction can't be graded (empty when valid).
+    pub reasons: Vec<String>,
+    /// Reasons the load may have fallen short of the line's capacity. A large
+    /// added delay stands regardless; a small one becomes provisional.
+    pub doubts: Vec<String>,
+    /// Context that neither invalidates nor casts doubt (other traffic, sources).
+    pub notes: Vec<String>,
+    /// "done" / "capped" / "deadline" / "" (didn't run).
+    pub stop: &'static str,
+    /// Length of the measured (post-ramp) window.
+    pub measured_ms: u64,
+    /// GridLock's own goodput in the window (upload: also bounded by what the
+    /// adapter actually sent). This is the speed shown and used for sizing.
+    pub mbps: Option<f64>,
+    /// "app" (GridLock's count) or "app+adapter" (upload, corroborated).
+    pub mbps_source: Option<&'static str>,
+    /// GridLock's bytes in the window (same basis as `mbps`).
+    pub window_bytes: u64,
+    /// Whole seconds of the window with transfer progress / seconds measured.
+    pub active_secs: u32,
+    pub total_secs: u32,
+    /// Adapter throughput in the window (all traffic) — context only.
+    pub iface_mbps: Option<f64>,
+    /// Estimated traffic on the adapter that wasn't GridLock's test.
+    pub other_mbps: Option<f64>,
+    /// GridLock's own byte count for the whole phase.
+    pub app_bytes: u64,
+    /// Failed requests/reads in the measured window.
+    pub errors: u32,
+    pub last_error: Option<String>,
+    pub http_status: Option<u16>,
+    pub still_climbing: bool,
+}
+
+fn mbps_over(bytes: u64, ms: u64) -> Option<f64> {
+    (ms > 200).then(|| bytes as f64 * 8.0 / (ms as f64 / 1000.0) / 1e6)
+}
+
+/// Judge one load direction from GridLock's OWN transfer. Adapter counters never
+/// make a direction valid: they can be full of unrelated LAN traffic.
+pub fn assess_load(dir: &str, ev: &LoadEvidence, probes: &PhaseStats) -> DirLoad {
+    let mut d = DirLoad {
+        ran: ev.ran,
+        stop: ev.stop,
+        app_bytes: ev.app_total,
+        errors: ev.errors,
+        last_error: ev.last_error.clone(),
+        http_status: ev.http_status,
+        ..Default::default()
+    };
+    if !ev.ran {
+        d.reasons.push(format!("The {dir} phase didn't run: the test reached its 40-second limit first."));
+        return d;
+    }
+    let upload = dir == "upload";
+    let (t0, b0) = ev.app.first().copied().unwrap_or((0, 0));
+    let (t1, b1) = ev.app.last().copied().unwrap_or((t0, b0));
+    d.measured_ms = t1.saturating_sub(t0);
+    let app_bytes = b1.saturating_sub(b0);
+    let iface_bytes = ev.iface.map(|(a, b)| b.saturating_sub(a));
+    d.iface_mbps = iface_bytes.and_then(|b| mbps_over(b, d.measured_ms));
+    // Upload: bytes handed to Windows aren't proof they left. Bound them by what
+    // the adapter sent (which can only be MORE when other traffic was present).
+    d.window_bytes = match (upload, iface_bytes) {
+        (true, Some(ib)) => app_bytes.min(ib),
+        _ => app_bytes,
+    };
+    d.mbps = mbps_over(d.window_bytes, d.measured_ms);
+    d.mbps_source = d.mbps.map(|_| if upload && iface_bytes.is_some() { "app+adapter" } else { "app" });
+    // Continuity: per whole-second interval, did GridLock's counter move?
+    let steps: Vec<u64> = ev.app.windows(2).filter(|w| w[1].0 > w[0].0 + 500).map(|w| w[1].1.saturating_sub(w[0].1)).collect();
+    d.total_secs = steps.len() as u32;
+    d.active_secs = steps.iter().filter(|b| **b > 0).count() as u32;
+
+    // ── Validity (measurement usable) ──
+    if d.measured_ms < MIN_MEASURE_MS {
+        let why = match ev.stop {
+            "capped" => ": it was cut short by GridLock's data cap",
+            "deadline" => ": it was cut short by the 40-second test limit",
+            _ => "",
+        };
+        d.reasons.push(format!(
+            "Only {:.1} s of {dir} load was measured (needs at least {} s){why}.",
+            d.measured_ms as f64 / 1000.0,
+            MIN_MEASURE_MS / 1000
+        ));
+    }
+    let refused = ev.http_status.map(|c| format!(" (HTTP {c})")).unwrap_or_default();
+    if app_bytes == 0 {
+        d.reasons.push(format!(
+            "GridLock's {dir} transfer moved no data during the measurement{}, so the test generated no load. Traffic on the adapter from other apps or devices doesn't count.",
+            ev.last_error.as_deref().map(|e| format!(" (last error: {e})")).unwrap_or(refused.clone())
+        ));
+    } else if d.total_secs > 0 && (d.active_secs as f64) < d.total_secs as f64 * MIN_ACTIVE_SHARE {
+        d.reasons.push(format!(
+            "GridLock's {dir} transfer stalled: it made progress in only {} of {} seconds{}.",
+            d.active_secs, d.total_secs, refused
+        ));
+    }
+    if upload && iface_bytes.is_some_and(|ib| (ib as f64) < app_bytes as f64 * 0.5) {
+        d.reasons.push(format!(
+            "The adapter sent far less than GridLock's upload streams handed to Windows ({:.1} vs {:.1} MB), so the upload can't be confirmed.",
+            iface_bytes.unwrap_or(0) as f64 / 1e6,
+            app_bytes as f64 / 1e6
+        ));
+    }
+    for r in coverage_reasons(&format!("the {dir} load"), probes, MIN_ANSWERED) {
+        d.reasons.push(sentence_case(format!("{r}.")));
+    }
+    d.valid = d.reasons.is_empty();
+
+    // ── Load doubts (may not have filled the line) ──
+    if ev.status_errors > 0 {
+        d.doubts.push(if ev.http_status == Some(429) {
+            format!("Cloudflare rate-limited the {dir} test (HTTP 429) {} time(s): the server, not your line, limited the load. Wait a few minutes before testing again.", ev.status_errors)
+        } else {
+            format!("The test server refused {} {dir} request(s){refused}: the load was limited by the server, not your line.", ev.status_errors)
+        });
+    }
+    let other_errors = ev.errors.saturating_sub(ev.status_errors);
+    if other_errors > 0 {
+        d.doubts.push(format!(
+            "{other_errors} {dir} request(s) failed during the measurement{}: the affected streams paused, so the load dipped.",
+            ev.last_error.as_deref().map(|e| format!(" (last: {e})")).unwrap_or_default()
+        ));
+    }
+    if ev.app.len() >= 3 {
+        let mid = ev.app[ev.app.len() / 2];
+        if let (Some(f), Some(s)) = (mbps_over(mid.1.saturating_sub(b0), mid.0.saturating_sub(t0)), mbps_over(b1.saturating_sub(mid.1), t1.saturating_sub(mid.0))) {
+            d.still_climbing = still_climbing(f, s);
+        }
+    }
+    if d.still_climbing {
+        d.doubts.push(format!("{} speed was still climbing at the end, so the line may not have been full.", sentence_case(dir.to_string())));
+    }
+    match ev.stop {
+        "capped" => d.notes.push(format!("The {dir} phase hit GridLock's data cap and stopped early (the line is fast; the window was shorter).")),
+        "deadline" => d.doubts.push(format!("The {dir} phase was stopped by the 40-second test limit.")),
+        _ => {}
+    }
+
+    // ── Context ──
+    match iface_bytes {
+        Some(ib) => {
+            let other = ib as f64 - app_bytes as f64 * WIRE_OVERHEAD;
+            if !upload && (ib as f64) < app_bytes as f64 * 0.9 {
+                d.notes.push("The adapter's counters don't match GridLock's download, so the test traffic may have used another adapter; they were ignored.".into());
+            } else if other > (app_bytes as f64 * 0.1).max(500_000.0) {
+                d.other_mbps = mbps_over(other as u64, d.measured_ms);
+                d.notes.push(format!(
+                    "About {:.1} Mbps of other traffic crossed the adapter during the {dir} measurement. If it went over the internet it added to the load; if it was local (NAS, casting) it didn't. It isn't counted as test load.",
+                    d.other_mbps.unwrap_or(0.0)
+                ));
+            }
+        }
+        None if upload => d.notes.push("Upload speed is GridLock's own count of data handed to Windows (the adapter's counters weren't readable to confirm it left).".into()),
+        None => {}
+    }
+    d
+}
+
+/// The verdict on a run, from the per-phase stats and per-direction loads.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Assessment {
+    /// Median added latency per direction — None when that direction or the
+    /// baseline isn't usable.
+    pub down_added_ms: Option<f64>,
+    pub up_added_ms: Option<f64>,
+    pub down_added_p90_ms: Option<f64>,
+    pub up_added_p90_ms: Option<f64>,
+    pub grade: Option<String>,
+    pub grade_p90: Option<String>,
+    pub grade_capped_by_loss: bool,
+    /// The median grade rests on lost probes: the real grade is this or WORSE.
+    pub grade_is_bound: bool,
+    pub grade_p90_is_bound: bool,
+    /// "incomplete" (no grade), "delay" (a queue was measured: B or worse, or
+    /// capped by loss), "low_at_load" (A/A+ at the speed GridLock reached, no
+    /// specific doubt — still not proof the line was full),
+    /// "provisional" (A/A+, but the load or baseline is in doubt).
+    pub verdict: &'static str,
+    pub incomplete: bool,
+    pub incomplete_reasons: Vec<String>,
+    /// Why the load or baseline may not support a reassuring grade.
+    pub load_doubts: Vec<String>,
+}
+
+/// Grade a run. `extra_doubts` are run-wide (CPU, traffic during idle).
+pub fn assess(idle: &PhaseStats, down: &PhaseStats, up: &PhaseStats, dl: &DirLoad, ul: &DirLoad, extra_doubts: Vec<String>) -> Assessment {
+    let mut a = Assessment::default();
+    let (mut bad, base_doubts) = baseline_check(idle);
+    if let Some(i) = idle.p50.filter(|_| bad.is_empty()) {
+        for (label, d, s) in [("download", dl, down), ("upload", ul, up)] {
+            if let Some(l) = s.p50.filter(|_| d.valid && !s.at_least.p50) {
+                if baseline_undercut(i, l) {
+                    bad.push(format!(
+                        "Idle baseline: latency during {label} load ({l:.0} ms) was clearly LOWER than at idle ({i:.0} ms), so the baseline was raised by something else and can't be compared."
+                    ));
+                }
+            }
+        }
+    }
+    let idle_ok = bad.is_empty();
+    a.incomplete_reasons = bad;
+    for (label, d) in [("Download", dl), ("Upload", ul)] {
+        if !d.valid {
+            a.incomplete_reasons.push(format!("{label}: {}", d.reasons.join(" ")));
+        }
+    }
+    let added = |p: Option<f64>| p.zip(idle.p50).map(|(l, i)| (l - i).max(0.0));
+    let down_ok = dl.valid && idle_ok;
+    let up_ok = ul.valid && idle_ok;
+    if down_ok {
+        a.down_added_ms = added(down.p50);
+        a.down_added_p90_ms = added(down.p90);
+    }
+    if up_ok {
+        a.up_added_ms = added(up.p50);
+        a.up_added_p90_ms = added(up.p90);
+    }
+    let loaded_loss = [(down_ok, down.loss_pct), (up_ok, up.loss_pct)]
+        .iter()
+        .filter(|(ok, _)| *ok)
+        .map(|(_, l)| *l)
+        .fold(0.0, f64::max);
+    // The worse direction decides; its figure is a bound if it rests on lost probes.
+    let worse_is_bound = |d: Option<f64>, u: Option<f64>, db: bool, ub: bool| match (d, u) {
+        (Some(d), Some(u)) => if u > d { ub } else if d > u { db } else { db || ub },
+        _ => false,
+    };
+    match overall_grade(a.down_added_ms, a.up_added_ms, loaded_loss) {
+        Some((g, capped)) => {
+            a.grade = Some(g.into());
+            a.grade_capped_by_loss = capped;
+            a.grade_is_bound = g != "F" && worse_is_bound(a.down_added_ms, a.up_added_ms, down.at_least.p50, up.at_least.p50);
+            let g90 = overall_grade(a.down_added_p90_ms, a.up_added_p90_ms, loaded_loss).map(|(g, _)| g);
+            a.grade_p90 = g90.map(String::from);
+            a.grade_p90_is_bound = g90.is_some_and(|g| g != "F") && worse_is_bound(a.down_added_p90_ms, a.up_added_p90_ms, down.at_least.p90, up.at_least.p90);
+        }
+        None => {
+            a.incomplete = true;
+            if a.incomplete_reasons.is_empty() {
+                a.incomplete_reasons.push("Latency under load couldn't be measured in both directions.".into());
+            }
+        }
+    }
+    a.load_doubts = dl.doubts.iter().chain(ul.doubts.iter()).cloned().chain(base_doubts).chain(extra_doubts).collect();
+    a.verdict = match a.grade.as_deref() {
+        None => "incomplete",
+        Some("A+" | "A") if !a.grade_capped_by_loss => {
+            if a.load_doubts.is_empty() {
+                "low_at_load"
+            } else {
+                "provisional"
+            }
+        }
+        Some(_) => "delay",
+    };
+    a
 }
 
 /// Where the added delay builds up, for ONE direction, from that direction's
@@ -356,7 +735,7 @@ pub fn still_climbing(first_mbps: f64, second_mbps: f64) -> bool {
 ///   • "unknown": no figure, no gateway data, or no clear share.
 pub fn locate_bottleneck(inet_added: Option<f64>, gw_added: Option<f64>) -> &'static str {
     let Some(a) = inet_added else { return "unknown" };
-    if a < 30.0 {
+    if a < QUEUE_MS {
         return "none";
     }
     let Some(g) = gw_added else { return "unknown" };
@@ -590,8 +969,9 @@ fn path_info(if_index: u32) -> PathInfo {
             let connected: Vec<WlanIface> = v.into_iter().filter(|w| w.connected).collect();
             connected
                 .iter()
+                // Only the WLAN interface that IS this adapter: with two
+                // connected radios, the first one may not be the tested path.
                 .find(|w| w.description == desc || w.name == alias)
-                .or(connected.first())
                 .and_then(|w| w.band.clone())
         })
     } else {
@@ -746,6 +1126,8 @@ struct LoadShared {
     bytes: AtomicU64,
     /// Every failed request or read: transport, TLS, reset, timeout, HTTP status.
     errors: AtomicU32,
+    /// The subset of `errors` that were HTTP error statuses (refusal, 429…).
+    status_errors: AtomicU32,
     http_status: AtomicU16,
     last_error: Mutex<Option<String>>,
 }
@@ -765,6 +1147,7 @@ impl LoadShared {
             ureq::Error::Status(code, _) => {
                 if !self.stop.load(Ordering::Relaxed) {
                     self.http_status.store(*code, Ordering::Relaxed);
+                    self.status_errors.fetch_add(1, Ordering::Relaxed);
                 }
                 self.note(format!("HTTP {code}"));
             }
@@ -1030,39 +1413,10 @@ impl CpuMeter {
     }
 }
 
-/// One load direction: what was moved, whether the load was established, why not.
-#[derive(Serialize, Clone, Debug, Default)]
-pub struct DirLoad {
-    pub ran: bool,
-    pub valid: bool,
-    /// Why this direction can't be graded (empty when valid).
-    pub reasons: Vec<String>,
-    /// Caveats that don't invalidate it (cap, deadline, still climbing, errors…).
-    pub notes: Vec<String>,
-    /// "done" / "capped" / "deadline" / "" (didn't run).
-    pub stop: &'static str,
-    /// Length of the measured (post-ramp) window.
-    pub measured_ms: u64,
-    /// The throughput figure shown: interface counters when available.
-    pub mbps: Option<f64>,
-    /// "interface" (OS counters on the adapter routing to the test server —
-    /// includes other traffic on it) or "app" (GridLock's own byte count).
-    pub mbps_source: Option<&'static str>,
-    pub iface_mbps: Option<f64>,
-    pub app_mbps: Option<f64>,
-    /// Bytes moved in the measured window (same source as `mbps`).
-    pub window_bytes: u64,
-    /// GridLock's own byte count for the whole phase.
-    pub app_bytes: u64,
-    /// Failed requests/reads: transport, TLS, reset, timeout, HTTP status.
-    pub errors: u32,
-    pub last_error: Option<String>,
-    pub http_status: Option<u16>,
-    pub still_climbing: bool,
-}
-
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct LatencyResult {
+    /// Measurement-rules version (SCHEMA). Missing in results from older builds.
+    pub schema: u32,
     pub ok: bool,
     pub finished_at: u64,
     pub duration_ms: u64,
@@ -1078,29 +1432,20 @@ pub struct LatencyResult {
     pub gw_idle: Option<PhaseStats>,
     pub gw_download: Option<PhaseStats>,
     pub gw_upload: Option<PhaseStats>,
+    /// GridLock's own test goodput per direction (never adapter-wide traffic).
     pub down_mbps: Option<f64>,
     pub up_mbps: Option<f64>,
     pub down_load: DirLoad,
     pub up_load: DirLoad,
-    /// Added latency (median) — None when that direction isn't valid.
-    pub down_added_ms: Option<f64>,
-    pub up_added_ms: Option<f64>,
-    pub down_added_p90_ms: Option<f64>,
-    pub up_added_p90_ms: Option<f64>,
+    /// Other traffic on the adapter during the idle baseline (in, out), Mbps.
+    pub idle_other_mbps: Option<(f64, f64)>,
+    #[serde(flatten)]
+    pub assessment: Assessment,
     /// Gateway added latency for each direction (median), and the one matching
     /// the direction the bottleneck verdict came from.
     pub gw_down_added_ms: Option<f64>,
     pub gw_up_added_ms: Option<f64>,
     pub gw_added_ms: Option<f64>,
-    /// Waveform-comparable grade on the median added latency (None = incomplete).
-    pub grade: Option<String>,
-    /// The same scale on the 90th-percentile added latency.
-    pub grade_p90: Option<String>,
-    pub grade_capped_by_loss: bool,
-    /// The test ran, but at least one direction (or the idle baseline) wasn't
-    /// valid, so there is no overall grade.
-    pub incomplete: bool,
-    pub incomplete_reasons: Vec<String>,
     pub bottleneck: String,
     pub bottleneck_dir: Option<&'static str>,
     pub bottleneck_note: Option<String>,
@@ -1110,9 +1455,10 @@ pub struct LatencyResult {
     pub isolated_spikes: usize,
     pub bytes_down: u64,
     pub bytes_up: u64,
-    /// Internet probe timeline for the chart: [t_ms (start), rtt_ms | null (lost)].
-    /// Immediate errors and skipped slots are left out.
-    pub timeline: Vec<(u64, Option<f64>)>,
+    /// Internet probe record for the chart, every schedule slot in start order:
+    /// [t_ms, rtt_ms | null, kind] with kind "ok" / "lost" (no answer within
+    /// 1 s: RTT unknown) / "error" / "skipped". Nothing is dropped or thinned.
+    pub timeline: Vec<(u64, Option<f64>, &'static str)>,
     pub phases: Vec<PhaseMark>,
     pub warnings: Vec<String>,
 }
@@ -1125,8 +1471,22 @@ fn window(s: &Samples, from: u64, to: u64) -> Vec<Probe> {
     v.into_iter().map(|(_, p)| p).collect()
 }
 
-fn mbps_between(b0: u64, t0: u64, b1: u64, t1: u64) -> Option<f64> {
-    (t1 > t0 + 200).then(|| b1.saturating_sub(b0) as f64 * 8.0 / ((t1 - t0) as f64 / 1000.0) / 1e6)
+/// The full probe record for the chart (every slot, start order).
+pub fn timeline_of(mut v: Vec<(u64, Probe)>) -> Vec<(u64, Option<f64>, &'static str)> {
+    v.sort_by_key(|(t, _)| *t);
+    v.into_iter()
+        .map(|(t, p)| match p {
+            Probe::Ok(x) => (t, Some((x * 10.0).round() / 10.0), "ok"),
+            Probe::Timeout(_) => (t, None, "lost"),
+            Probe::Error => (t, None, "error"),
+            Probe::Skipped => (t, None, "skipped"),
+        })
+        .collect()
+}
+
+/// Gateway stats are only used when that phase's record is complete enough.
+fn gw_usable(s: &PhaseStats, min_answered: usize) -> bool {
+    coverage_reasons("", s, min_answered).is_empty() && !s.at_least.p50
 }
 
 /// IPv4 first: the gateway probe is IPv4, and the route used for it and for the
@@ -1144,17 +1504,21 @@ fn resolve_host() -> Result<SocketAddr, String> {
         .ok_or_else(|| format!("{HOST} has no address"))
 }
 
-/// (t_ms, app bytes, interface (in, out) octets) at one instant.
+/// (t_ms, app bytes, errors, status errors, interface (in, out) octets) at one instant.
 #[derive(Clone, Copy)]
 struct Mark {
     t: u64,
     app: u64,
+    errors: u32,
+    status_errors: u32,
     iface: Option<(u64, u64)>,
 }
 
 struct LoadMarks {
+    /// Start of the measured window (after ramp-up).
     measure: Option<Mark>,
-    mid: Option<Mark>,
+    /// GridLock's byte count at each whole second after `measure`.
+    seconds: Vec<(u64, u64)>,
     end: Mark,
 }
 
@@ -1163,94 +1527,59 @@ struct LoadMarks {
 fn load_phase(ctx: &Ctx, name: &'static str, load: Load, cpu: &mut CpuMeter, cap: u64, if_index: Option<u32>) -> (PhaseMark, Stop, LoadMarks, Arc<LoadShared>) {
     let start_ms = now_ms(ctx);
     let mut measure: Option<Mark> = None;
-    let mut mid: Option<Mark> = None;
-    let mid_at = RAMP + (LOAD - RAMP) / 2;
+    let mut seconds: Vec<(u64, u64)> = Vec::new();
     let sh = load.sh.clone();
-    let snap = |ctx: &Ctx| Mark { t: now_ms(ctx), app: sh.bytes.load(Ordering::Relaxed), iface: if_index.and_then(if_octets) };
+    let snap = |ctx: &Ctx| Mark {
+        t: now_ms(ctx),
+        app: sh.bytes.load(Ordering::Relaxed),
+        errors: sh.errors.load(Ordering::Relaxed),
+        status_errors: sh.status_errors.load(Ordering::Relaxed),
+        iface: if_index.and_then(if_octets),
+    };
     let stop = run_phase(ctx, name, LOAD, Some((&sh.bytes, cap)), cpu, |el| {
         if el >= RAMP && measure.is_none() {
             measure = Some(snap(ctx));
         }
-        if el >= mid_at && mid.is_none() {
-            mid = Some(snap(ctx));
+        if let Some(m) = measure {
+            let due = m.t + 1000 * (seconds.len() as u64 + 1);
+            if now_ms(ctx) >= due {
+                seconds.push((now_ms(ctx), sh.bytes.load(Ordering::Relaxed)));
+            }
         }
     });
     let end = snap(ctx);
     let sh = load.finish();
     let measure_ms = measure.map(|m| m.t).unwrap_or(end.t);
-    (PhaseMark { name, start_ms, measure_ms, end_ms: end.t }, stop, LoadMarks { measure, mid, end }, sh)
+    (PhaseMark { name, start_ms, measure_ms, end_ms: end.t }, stop, LoadMarks { measure, seconds, end }, sh)
 }
 
-fn summarise_load(dir: &str, download: bool, stop: Stop, m: &LoadMarks, sh: &LoadShared, answered: usize) -> DirLoad {
+/// The plain-number evidence for `assess_load` from one phase's marks.
+fn evidence(download: bool, stop: Stop, m: &LoadMarks, sh: &LoadShared) -> LoadEvidence {
     let pick = |x: (u64, u64)| if download { x.0 } else { x.1 };
-    let mut d = DirLoad {
+    let mut ev = LoadEvidence {
         ran: true,
         stop: stop.label(),
-        app_bytes: sh.bytes.load(Ordering::Relaxed),
-        errors: sh.errors.load(Ordering::Relaxed),
+        app_total: sh.bytes.load(Ordering::Relaxed),
         last_error: sh.last_error.lock().ok().and_then(|l| l.clone()),
-        http_status: Some(sh.http_status.load(Ordering::Relaxed)).filter(|c| *c != 0),
         ..Default::default()
     };
     if let Some(ms) = m.measure {
-        d.measured_ms = m.end.t.saturating_sub(ms.t);
-        d.app_mbps = mbps_between(ms.app, ms.t, m.end.app, m.end.t);
-        let iface = ms.iface.zip(m.end.iface).map(|(a, b)| (pick(a), pick(b)));
-        d.iface_mbps = iface.and_then(|(a, b)| mbps_between(a, ms.t, b, m.end.t));
-        let (series, source): (Option<(u64, Option<u64>, u64)>, &'static str) = match iface {
-            Some((a, b)) if d.iface_mbps.is_some() => (Some((a, m.mid.and_then(|x| x.iface).map(pick), b)), "interface"),
-            _ => (Some((ms.app, m.mid.map(|x| x.app), m.end.app)), "app"),
-        };
-        if let Some((b0, bmid, b1)) = series {
-            d.window_bytes = b1.saturating_sub(b0);
-            d.mbps = if source == "interface" { d.iface_mbps } else { d.app_mbps };
-            d.mbps_source = d.mbps.map(|_| source);
-            if let (Some(bm), Some(tm), Some(_)) = (bmid, m.mid.map(|x| x.t), d.mbps) {
-                let first = mbps_between(b0, ms.t, bm, tm);
-                let second = mbps_between(bm, tm, b1, m.end.t);
-                if let (Some(f), Some(s)) = (first, second) {
-                    d.still_climbing = still_climbing(f, s);
-                }
-            }
+        ev.app.push((ms.t, ms.app));
+        ev.app.extend(m.seconds.iter().copied().filter(|(t, _)| *t < m.end.t));
+        ev.app.push((m.end.t, m.end.app));
+        ev.iface = ms.iface.zip(m.end.iface).map(|(a, b)| (pick(a), pick(b)));
+        ev.errors = m.end.errors.saturating_sub(ms.errors);
+        ev.status_errors = m.end.status_errors.saturating_sub(ms.status_errors);
+        if ev.status_errors > 0 {
+            ev.http_status = Some(sh.http_status.load(Ordering::Relaxed)).filter(|c| *c != 0);
         }
     }
-    d.reasons = direction_reasons(dir, true, stop.label(), d.measured_ms, d.window_bytes, d.mbps, answered);
-    d.valid = d.reasons.is_empty();
-    match stop {
-        Stop::Capped => d.notes.push(format!("The {dir} phase hit GridLock's data cap and stopped early.")),
-        Stop::Deadline => d.notes.push(format!("The {dir} phase was stopped by the 40-second test limit.")),
-        _ => {}
-    }
-    if d.still_climbing {
-        d.notes.push(format!(
-            "{} speed was still climbing at the end, so the line may not have been fully loaded: bloat may be understated.",
-            if download { "Download" } else { "Upload" }
-        ));
-    }
-    if d.errors > 0 {
-        d.notes.push(format!(
-            "{} {dir} request{} failed{}.",
-            d.errors,
-            if d.errors == 1 { "" } else { "s" },
-            d.last_error.as_deref().map(|e| format!(" (last: {e})")).unwrap_or_default()
-        ));
-    }
-    if d.http_status == Some(429) {
-        d.notes.push("Cloudflare is rate-limiting this connection (HTTP 429): wait a few minutes before testing again.".into());
-    }
-    if d.mbps_source == Some("app") {
-        d.notes.push(if download {
-            "Speed is GridLock's own byte count: the adapter's counters weren't available.".into()
-        } else {
-            "Speed is GridLock's own byte count (data handed to Windows, not confirmed delivered): the adapter's counters weren't available.".into()
-        });
-    }
-    d
+    ev
 }
 
 fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
     let addr = resolve_host().map_err(|e| (false, e))?;
-    let mut r = LatencyResult { server: HOST.into(), server_ip: addr.ip().to_string(), ..Default::default() };
+    let mut r = LatencyResult { schema: SCHEMA, server: HOST.into(), server_ip: addr.ip().to_string(), ..Default::default() };
     // Route to the TEST address: its interface carries the load (counters, VPN
     // check) and its next hop is the router we ping.
     let mut gw: Option<Ipv4Addr> = None;
@@ -1306,9 +1635,11 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
     };
     let mut cpu = CpuMeter::new();
 
-    // Idle.
+    // Idle (adapter counters around it: traffic during the baseline).
+    let idle_if0 = if_index.and_then(if_octets);
     let s = run_phase(&ctx, "idle", IDLE, None, &mut cpu, |_| {});
     let idle_mark = PhaseMark { name: "idle", start_ms: 0, measure_ms: 0, end_ms: now_ms(&ctx) };
+    let idle_if1 = if_index.and_then(if_octets);
     if s == Stop::Cancelled {
         return cancelled(probes);
     }
@@ -1347,10 +1678,10 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
     r.idle = phase_stats(&idle_seq);
     r.download = phase_stats(&down_seq);
     r.upload = phase_stats(&up_seq);
-    if r.idle.p50.is_none() {
+    if r.idle.answered == 0 {
         return Err((false, format!("No latency probes reached {HOST} ({}). Check your connection or firewall.", r.server_ip)));
     }
-    let threshold = r.idle.p50.map(|p| p + SPIKE_MS);
+    let threshold = r.idle.p50.filter(|_| !r.idle.at_least.p50).map(|p| p + SPIKE_MS);
     r.spike_threshold_ms = threshold;
     if let Some(th) = threshold {
         r.idle.spikes = count_spikes(&idle_seq, th);
@@ -1370,95 +1701,68 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
         r.isolated_spikes = iso;
     }
 
-    // Load validity per direction.
-    r.down_load = summarise_load("download", true, down_stop, &dm, &down_sh, r.download.answered);
+    // Load per direction, from GridLock's own transfer.
+    r.down_load = assess_load("download", &evidence(true, down_stop, &dm, &down_sh), &r.download);
     r.bytes_down = r.down_load.app_bytes;
     r.down_mbps = r.down_load.mbps;
-    match &up {
-        Some((_, st, um, sh)) => {
-            r.up_load = summarise_load("upload", false, *st, um, sh, r.upload.answered);
-            r.bytes_up = r.up_load.app_bytes;
-            r.up_mbps = r.up_load.mbps;
-        }
-        None => {
-            r.up_load = DirLoad { reasons: direction_reasons("upload", false, "", 0, 0, None, 0), ..Default::default() };
-        }
-    }
+    r.up_load = match &up {
+        Some((_, st, um, sh)) => assess_load("upload", &evidence(false, *st, um, sh), &r.upload),
+        None => assess_load("upload", &LoadEvidence::default(), &r.upload),
+    };
+    r.bytes_up = r.up_load.app_bytes;
+    r.up_mbps = r.up_load.mbps;
     if down_stop == Stop::Deadline || up.as_ref().is_some_and(|u| u.1 == Stop::Deadline) || up.is_none() {
         r.warnings.push("The test reached its 40-second limit and was cut short.".into());
     }
+    let mut extra_doubts = Vec::new();
     if let Some(c) = cpu.mean() {
         if c > 85.0 {
-            r.warnings.push(format!(
-                "CPU averaged {c:.0}% during the load phases: the PC may have limited the test rather than the line, and busy-CPU scheduling adds delay to the probe timing itself."
+            extra_doubts.push(format!(
+                "CPU averaged {c:.0}% during the load phases: the PC may have limited the load rather than the line, and busy-CPU scheduling adds delay to the probe timing itself."
             ));
         }
     }
-    let idle_ok = r.idle.answered >= MIN_IDLE_ANSWERED;
-    if !idle_ok {
-        r.incomplete_reasons.push(format!(
-            "Idle baseline: only {} latency probes answered (needs at least {MIN_IDLE_ANSWERED}).",
-            r.idle.answered
-        ));
-    }
-    for (label, d) in [("Download", &r.down_load), ("Upload", &r.up_load)] {
-        if !d.valid {
-            r.incomplete_reasons.push(format!("{label}: {}", d.reasons.join(" ")));
+    // Other traffic during the idle baseline would raise it and hide added delay.
+    let idle_ms = idle_mark.end_ms.saturating_sub(idle_mark.start_ms);
+    if let (Some(a), Some(b)) = (idle_if0, idle_if1) {
+        let rx = mbps_over(b.0.saturating_sub(a.0), idle_ms).unwrap_or(0.0);
+        let tx = mbps_over(b.1.saturating_sub(a.1), idle_ms).unwrap_or(0.0);
+        r.idle_other_mbps = Some((rx, tx));
+        let busy = |idle: f64, test: Option<f64>| idle >= 0.5 && test.is_none_or(|t| idle >= t * 0.1);
+        if busy(rx, r.down_mbps) || busy(tx, r.up_mbps) {
+            extra_doubts.push(format!(
+                "{rx:.1} Mbps in / {tx:.1} Mbps out of other traffic crossed the adapter during the idle baseline. If it used the internet link, the baseline already included queueing and added delay is understated."
+            ));
         }
     }
+    r.assessment = assess(&r.idle, &r.download, &r.upload, &r.down_load, &r.up_load, extra_doubts);
+    let (down_ok, up_ok) = (r.assessment.down_added_ms.is_some(), r.assessment.up_added_ms.is_some());
 
-    // Added latency only for valid directions.
-    let added = |p: Option<f64>| p.zip(r.idle.p50).map(|(l, i)| (l - i).max(0.0));
-    let down_ok = r.down_load.valid && idle_ok;
-    let up_ok = r.up_load.valid && idle_ok;
-    if down_ok {
-        r.down_added_ms = added(r.download.p50);
-        r.down_added_p90_ms = added(r.download.p90);
-    }
-    if up_ok {
-        r.up_added_ms = added(r.upload.p50);
-        r.up_added_p90_ms = added(r.upload.p90);
-    }
-    let loaded_loss = [(down_ok, r.download.loss_pct), (up_ok, r.upload.loss_pct)]
-        .iter()
-        .filter(|(ok, _)| *ok)
-        .map(|(_, l)| *l)
-        .fold(0.0, f64::max);
-    match overall_grade(r.down_added_ms, r.up_added_ms, loaded_loss) {
-        Some((g, capped)) => {
-            r.grade = Some(g.into());
-            r.grade_capped_by_loss = capped;
-            r.grade_p90 = overall_grade(r.down_added_p90_ms, r.up_added_p90_ms, loaded_loss).map(|(g, _)| g.to_string());
-        }
-        None => {
-            r.incomplete = true;
-            if r.incomplete_reasons.is_empty() {
-                r.incomplete_reasons.push("Latency under load couldn't be measured in both directions.".into());
-            }
-        }
-    }
-
-    // Gateway: per direction, matched to the same direction's internet figure.
+    // Gateway: per direction, matched to the same direction's internet figure,
+    // and only from phases whose router record is complete enough.
     if gw.is_some() {
         let gi = phase_stats(&window(&ctx.gw, idle_mark.measure_ms, idle_mark.end_ms));
-        if gi.p50.is_none() {
-            r.bottleneck_note = Some("Your router doesn't answer ping, so GridLock can't tell Wi-Fi/LAN delay from router delay.".into());
+        if !gw_usable(&gi, MIN_IDLE_ANSWERED) {
+            r.bottleneck_note = Some("Your router didn't answer enough pings at idle, so GridLock can't tell Wi-Fi/LAN delay from router delay.".into());
         } else {
             let gd = phase_stats(&window(&ctx.gw, down_mark.measure_ms, down_mark.end_ms));
             let gu = up.as_ref().map(|u| phase_stats(&window(&ctx.gw, u.0.measure_ms, u.0.end_ms)));
-            let gadd = |p: Option<f64>| p.zip(gi.p50).map(|(l, i)| (l - i).max(0.0));
+            let gadd = |s: &PhaseStats| s.p50.zip(gi.p50).filter(|_| gw_usable(s, MIN_ANSWERED)).map(|(l, i)| (l - i).max(0.0));
             if down_ok {
-                r.gw_down_added_ms = gadd(gd.p50);
+                r.gw_down_added_ms = gadd(&gd);
             }
             if up_ok {
-                r.gw_up_added_ms = gadd(gu.as_ref().and_then(|g| g.p50));
+                r.gw_up_added_ms = gu.as_ref().and_then(gadd);
             }
             r.gw_idle = Some(gi);
             r.gw_download = Some(gd);
             r.gw_upload = gu;
         }
     }
-    let (verdict, dir) = worse_direction_bottleneck((r.down_added_ms, r.gw_down_added_ms), (r.up_added_ms, r.gw_up_added_ms));
+    let (verdict, dir) = worse_direction_bottleneck(
+        (r.assessment.down_added_ms, r.gw_down_added_ms),
+        (r.assessment.up_added_ms, r.gw_up_added_ms),
+    );
     r.bottleneck = verdict.into();
     r.bottleneck_dir = dir;
     r.gw_added_ms = match dir {
@@ -1467,23 +1771,7 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
         None => None,
     };
 
-    r.timeline = ctx
-        .inet
-        .lock()
-        .map(|v| {
-            let mut v: Vec<(u64, Option<f64>)> = v
-                .iter()
-                .filter_map(|(t, p)| match p {
-                    Probe::Ok(x) => Some((*t, Some((x * 10.0).round() / 10.0))),
-                    Probe::Timeout(_) => Some((*t, None)),
-                    _ => None,
-                })
-                .collect();
-            v.sort_by_key(|(t, _)| *t);
-            let step = (v.len() / 400).max(1);
-            v.into_iter().step_by(step).collect()
-        })
-        .unwrap_or_default();
+    r.timeline = timeline_of(ctx.inet.lock().map(|v| v.clone()).unwrap_or_default());
     r.phases = std::iter::once(idle_mark)
         .chain(std::iter::once(down_mark))
         .chain(cooldown_mark)
@@ -1589,6 +1877,7 @@ try {
   adapter = if ($a) { [pscustomobject]@{ name = [string]$a.Name; desc = [string]$a.InterfaceDescription; media = [string]$a.MediaType; physical = [string]$a.PhysicalMediaType; ndis = [int]$a.NdisPhysicalMedium; link = [string]$a.LinkSpeed; driver = [string]$a.DriverVersionString; driver_date = [string]$a.DriverDate } } else { $null }
   rx_bps = $rx; tx_bps = $tx
   autotuning = if ($tcp) { [string]$tcp.AutoTuningLevelLocal } else { $null }
+  autotuning_policy = if ($tcp) { [string]$tcp.AutoTuningLevelEffective -eq 'GroupPolicy' } else { $null }
   ecn = if ($tcp) { [string]$tcp.EcnCapability } else { $null }
   do_active = $do
   qos = $qos
@@ -1646,15 +1935,25 @@ pub async fn latency_detect() -> Value {
         // 24H2+: netsh wlan needs the Location permission and prints a notice instead.
         let wlan_blocked = wlan.is_empty()
             && wlan_raw.as_deref().is_some_and(|s| s.to_ascii_lowercase().contains("location"));
-        let wifi = wlan.iter().find(|w| w.connected).cloned();
+        // The adapter Windows would route internet traffic through (the same
+        // lookup the test uses, to a public address). Wi-Fi details are only
+        // reported for the WLAN interface that IS that adapter: a PC on Ethernet
+        // that is also associated to Wi-Fi is on Ethernet.
+        let route = route_v4(Ipv4Addr::new(1, 1, 1, 1)).map(|(idx, _)| path_info(idx));
+        let (wifi, other_wifi) = route_wifi(&wlan, route.as_ref());
         json!({
             "ok": true,
             "elevated": crate::regcore::is_elevated(),
+            "route": route,
+            "other_wifi_connected": other_wifi,
             "adapter": ps.get("adapter").cloned().unwrap_or(Value::Null),
             "gateway": default_gateway().map(|g| g.to_string()),
             "rx_bps": ps.get("rx_bps").cloned().unwrap_or(Value::Null),
             "tx_bps": ps.get("tx_bps").cloned().unwrap_or(Value::Null),
             "autotuning": ps.get("autotuning").cloned().unwrap_or(Value::Null),
+            "autotuning_policy": ps.get("autotuning_policy").cloned().unwrap_or(Value::Null),
+            "autotuning_capped": ps.get("autotuning").and_then(|v| v.as_str()).and_then(normalize_autotune).map(|l| AUTOTUNE_CAPPED.contains(&l)),
+            "autotuning_backup": crate::restore::has_entry(AUTOTUNE_ID),
             "ecn": ps.get("ecn").cloned().unwrap_or(Value::Null),
             "do_active": ps.get("do_active").cloned().unwrap_or(Value::Null),
             "qos": ps.get("qos").cloned().unwrap_or(Value::Null),
@@ -1667,6 +1966,21 @@ pub async fn latency_detect() -> Value {
         })
     })
     .await
+}
+
+/// The connected WLAN interface that carries the route (matched by description
+/// or alias), and whether some OTHER WLAN interface is connected. With the
+/// route unknown, no Wi-Fi interface is attributed to it.
+pub fn route_wifi(wlan: &[WlanIface], route: Option<&PathInfo>) -> (Option<WlanIface>, bool) {
+    let connected: Vec<&WlanIface> = wlan.iter().filter(|w| w.connected).collect();
+    let on_route = route.and_then(|r| {
+        connected
+            .iter()
+            .find(|w| r.adapter_desc.as_deref() == Some(w.description.as_str()) || r.adapter.as_deref() == Some(w.name.as_str()))
+            .map(|w| (*w).clone())
+    });
+    let other = connected.iter().any(|w| on_route.as_ref().is_none_or(|r| r.name != w.name));
+    (on_route, other)
 }
 
 /// Bulk uploaders from QOS_APPS running right now (exact exe names from the list).
@@ -1996,6 +2310,128 @@ fn apply_qos(on: bool, mbps: Option<f64>) -> Value {
     }
 }
 
+// ── TCP download cap (receive-window auto-tuning) ────────────
+// The classic "low latency" tweak: `netsh int tcp set global
+// autotuninglevel=disabled`. It does NOT lower ping by itself — game traffic is
+// mostly UDP. What it does is pin each TCP connection's receive window at about
+// 64 KB, so a single download can carry at most ~64 KB per round trip
+// (≈ 21 Mbps at 25 ms). That stops one big TCP download (a game streaming
+// textures, a launcher patching, Windows Update) from filling the router queue
+// the game shares — at the price of slower downloads for everything on this PC.
+// Apps that set their own socket buffers aren't capped. GridLock backs up the
+// current level first and restores exactly that level when switched off.
+
+const AUTOTUNE_ID: &str = "latency_tcp_autotune";
+/// Levels netsh accepts, lowercase (also the only strings ever passed to it).
+const AUTOTUNE_LEVELS: &[&str] = &["disabled", "highlyrestricted", "restricted", "normal", "experimental"];
+/// Levels that count as "capped" for the switch.
+const AUTOTUNE_CAPPED: &[&str] = &["disabled", "highlyrestricted", "restricted"];
+/// What the switch applies — the same level as the well-known script.
+const AUTOTUNE_CAP_LEVEL: &str = "disabled";
+
+/// Map Windows' spelling ("HighlyRestricted", "Normal" …) to netsh's.
+pub fn normalize_autotune(level: &str) -> Option<&'static str> {
+    let l: String = level.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+    AUTOTUNE_LEVELS.iter().copied().find(|x| *x == l)
+}
+
+const AUTOTUNE_READ_PS: &str = r#"
+$t = Get-NetTCPSetting -SettingName Internet -ErrorAction Stop
+[pscustomobject]@{ local = [string]$t.AutoTuningLevelLocal; policy = [string]$t.AutoTuningLevelGroupPolicy; effective = [string]$t.AutoTuningLevelEffective } | ConvertTo-Json -Compress
+"#;
+
+struct AutotuneState {
+    level: &'static str,
+    /// A Group Policy sets the effective level; netsh changes wouldn't apply.
+    policy_controlled: bool,
+}
+
+fn read_autotune() -> Result<AutotuneState, String> {
+    let (out, err, _) = crate::util::ps(AUTOTUNE_READ_PS);
+    let v: Value = serde_json::from_str(out.trim())
+        .map_err(|_| if err.trim().is_empty() { "Couldn't read the TCP auto-tuning level".to_string() } else { err.trim().to_string() })?;
+    let level = v["local"].as_str().and_then(normalize_autotune).ok_or("Windows reported an unknown auto-tuning level")?;
+    let policy_controlled = v["effective"].as_str().is_some_and(|e| e.eq_ignore_ascii_case("GroupPolicy"));
+    Ok(AutotuneState { level, policy_controlled })
+}
+
+/// Set the global auto-tuning level (allowlisted values only) and read it back.
+/// Also the revert of the restore manifest's TcpAutotuning entry.
+pub fn set_autotuning(level: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let Some(level) = normalize_autotune(level) else {
+        return Err(format!("'{level}' isn't a valid auto-tuning level"));
+    };
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let out = std::process::Command::new(format!("{root}\\System32\\netsh.exe"))
+        .args(["interface", "tcp", "set", "global"])
+        .arg(format!("autotuninglevel={level}"))
+        .creation_flags(crate::util::NO_WINDOW)
+        .output()
+        .map_err(|e| format!("couldn't run netsh: {e}"))?;
+    if !out.status.success() {
+        // netsh reports errors on stdout, in the system's OEM code page.
+        let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Err(if msg.is_empty() { format!("netsh failed (code {:?})", out.status.code()) } else { msg });
+    }
+    match read_autotune()?.level {
+        l if l == level => Ok(()),
+        l => Err(format!("Windows still reports '{l}' after setting '{level}'")),
+    }
+}
+
+fn apply_autotune(on: bool) -> Value {
+    if !crate::regcore::is_elevated() {
+        return admin_err();
+    }
+    let cur = match read_autotune() {
+        Ok(c) => c,
+        Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    if cur.policy_controlled {
+        return json!({ "ok": false, "error": "A Windows Group Policy sets TCP auto-tuning on this PC, so it can't be changed here. Nothing was changed.", "state": cur.level });
+    }
+    if !on {
+        let target = crate::restore::RestoreTarget::TcpAutotuning { original: String::new() };
+        let r = crate::restore::restore_one_or_matching(AUTOTUNE_ID, &[target]);
+        if r.get("restored").is_some() {
+            let now = read_autotune().map(|s| s.level).unwrap_or("unknown");
+            return json!({
+                "ok": r["ok"], "error": r["error"],
+                "msg": format!("TCP auto-tuning restored to '{now}'{}", fallback_note(&r)),
+                "state": now,
+            });
+        }
+        // No backup (set by another tool or by hand): go back to the Windows default.
+        return match set_autotuning("normal") {
+            Ok(()) => json!({ "ok": true, "msg": "No GridLock backup existed, so TCP auto-tuning was set to the Windows default ('normal').", "error": "", "state": "normal" }),
+            Err(e) => json!({ "ok": false, "error": e, "state": cur.level }),
+        };
+    }
+    if cur.level == AUTOTUNE_CAP_LEVEL {
+        return json!({ "ok": true, "msg": "TCP auto-tuning was already disabled. Nothing changed.", "error": "", "state": cur.level });
+    }
+    // 1. Back up first; without a backup nothing changes.
+    let backup = crate::restore::RestoreTarget::TcpAutotuning { original: cur.level.to_string() };
+    if let Err(e) = crate::restore::capture(AUTOTUNE_ID, "TCP download cap (receive-window auto-tuning)", backup, false) {
+        return json!({ "ok": false, "error": format!("Couldn't save a restore point, so nothing was changed: {e}") });
+    }
+    // 2. Apply and read back; on failure put the old level back.
+    let previous = cur.level;
+    match set_autotuning(AUTOTUNE_CAP_LEVEL) {
+        Ok(()) => json!({
+            "ok": true,
+            "msg": format!("TCP auto-tuning disabled (was '{previous}'). Each TCP download connection now carries at most ~64 KB per round trip, so downloads on this PC are slower. Re-run the test, and play, to see if it helped; switch off to restore '{previous}'."),
+            "error": "",
+            "state": AUTOTUNE_CAP_LEVEL,
+        }),
+        Err(e) => {
+            let rb = rollback(AUTOTUNE_ID, move || set_autotuning(previous));
+            json!({ "ok": false, "error": format!("{e}. {rb}"), "state": read_autotune().map(|s| s.level).unwrap_or(previous) })
+        }
+    }
+}
+
 /// Apply or revert one of the panel's evidence-based switches. `id` selects a
 /// fixed action; `mbps` (the last measured speed) only sizes the cap.
 #[tauri::command]
@@ -2004,6 +2440,7 @@ pub async fn latency_apply(id: String, on: bool, mbps: Option<f64>) -> Value {
         "do_cap" => apply_do_cap(on, mbps),
         "wifi_power" => apply_wifi_power(on),
         "qos_upload" => apply_qos(on, mbps),
+        "tcp_autotune" => apply_autotune(on),
         _ => json!({ "ok": false, "error": "Unknown latency action" }),
     })
     .await
@@ -2012,6 +2449,17 @@ pub async fn latency_apply(id: String, on: bool, mbps: Option<f64>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autotune_levels_are_normalised_and_allowlisted() {
+        assert_eq!(normalize_autotune("HighlyRestricted"), Some("highlyrestricted"));
+        assert_eq!(normalize_autotune(" Normal "), Some("normal"));
+        assert_eq!(normalize_autotune("Disabled"), Some("disabled"));
+        assert_eq!(normalize_autotune("normal & calc"), None);
+        assert_eq!(normalize_autotune(""), None);
+        assert!(AUTOTUNE_CAPPED.contains(&AUTOTUNE_CAP_LEVEL));
+        assert!(AUTOTUNE_CAPPED.iter().all(|l| AUTOTUNE_LEVELS.contains(l)));
+    }
 
     #[test]
     fn grades_follow_waveform_thresholds() {
@@ -2049,14 +2497,15 @@ mod tests {
     }
 
     #[test]
-    fn percentile_interpolates() {
+    fn percentile_interpolates_without_censoring() {
         let v = [10.0, 20.0, 30.0, 40.0];
-        assert_eq!(percentile(&v, 0.0), Some(10.0));
-        assert_eq!(percentile(&v, 1.0), Some(40.0));
-        assert_eq!(percentile(&v, 0.5), Some(25.0));
-        assert!((percentile(&v, 0.9).unwrap() - 37.0).abs() < 1e-9);
-        assert_eq!(percentile(&[7.0], 0.9), Some(7.0));
-        assert_eq!(percentile(&[], 0.5), None);
+        let p = |q| percentile_censored(&v, 0, 0.0, q);
+        assert_eq!(p(0.0), Some((10.0, false)));
+        assert_eq!(p(1.0), Some((40.0, false)));
+        assert_eq!(p(0.5), Some((25.0, false)));
+        assert!((p(0.9).unwrap().0 - 37.0).abs() < 1e-9);
+        assert_eq!(percentile_censored(&[7.0], 0, 0.0, 0.9), Some((7.0, false)));
+        assert_eq!(percentile_censored(&[], 0, 0.0, 0.5), None);
     }
 
     #[test]
@@ -2090,37 +2539,84 @@ mod tests {
     #[test]
     fn phase_stats_timeouts_vs_errors() {
         let s = phase_stats(&[Probe::Ok(10.0), Probe::Ok(20.0), Probe::Timeout(1200.0), Probe::Ok(30.0), Probe::Error, Probe::Error, Probe::Skipped]);
+        assert_eq!(s.scheduled, 7);
         assert_eq!(s.samples, 4, "answered + lost; errors and skips excluded");
         assert_eq!(s.answered, 3);
         assert_eq!(s.lost, 1);
         assert_eq!(s.errors, 2);
         assert_eq!(s.skipped, 1);
+        assert!((s.coverage - 4.0 / 7.0).abs() < 1e-9, "errors and skips are holes in the record");
         assert_eq!(s.loss_pct, 25.0, "errors are not loss");
         assert_eq!(s.min, Some(10.0));
         assert_eq!(s.mean, Some(20.0));
-        // Timeout at its real elapsed time: sorted [10,20,30,1200].
+        // Median sits between two ANSWERED probes: exact.
         assert_eq!(s.p50, Some(25.0));
+        assert!(!s.at_least.p50);
+        // p90 reaches into the lost probe: a lower bound, not an RTT.
+        assert!(s.at_least.p90 && s.p90.unwrap() > 30.0);
         assert_eq!(s.max, Some(1200.0));
-        assert!(s.p90.unwrap() > 30.0);
-        assert_eq!(s.p99, None);
+        assert!(s.at_least.max);
         // Errors alone never invent latency.
         let e = phase_stats(&[Probe::Ok(10.0), Probe::Error, Probe::Error]);
         assert_eq!(e.p90, Some(10.0));
+        assert!(!e.at_least.p90);
         assert_eq!(e.loss_pct, 0.0);
         let empty = phase_stats(&[]);
         assert_eq!(empty.p50, None);
         assert_eq!(empty.loss_pct, 0.0);
+        assert_eq!(empty.coverage, 0.0);
         let all_lost = phase_stats(&[Probe::Timeout(1000.0), Probe::Timeout(1000.0)]);
         assert_eq!(all_lost.p50, None);
         assert_eq!(all_lost.loss_pct, 100.0);
     }
 
+    // A timeout is "≥ the wait", never an exact RTT: whatever the real times of
+    // the lost probes, the reported figure must not exceed the real percentile,
+    // and it is flagged whenever it depends on them.
     #[test]
-    fn p99_needs_200_samples() {
-        let few: Vec<Probe> = (0..199).map(|i| Probe::Ok(i as f64)).collect();
-        assert_eq!(phase_stats(&few).p99, None);
-        let many: Vec<Probe> = (0..200).map(|i| Probe::Ok(i as f64)).collect();
-        assert!(phase_stats(&many).p99.is_some());
+    fn censored_percentiles_are_true_lower_bounds() {
+        let ok: Vec<f64> = (0..85).map(|i| 20.0 + i as f64).collect();
+        let lost = 15;
+        let mut seq: Vec<Probe> = ok.iter().map(|v| Probe::Ok(*v)).collect();
+        seq.extend((0..lost).map(|_| Probe::Timeout(1000.0)));
+        let s = phase_stats(&seq);
+        assert!(!s.at_least.p50, "median among answers is exact");
+        assert!(s.at_least.p90, "p90 falls among lost probes");
+        for real_lost in [1000.0, 1500.0, 30_000.0] {
+            let mut all: Vec<f64> = ok.clone();
+            all.extend((0..lost).map(|_| real_lost));
+            all.sort_by(|a, b| a.total_cmp(b));
+            let pos = 0.9 * (all.len() - 1) as f64;
+            let (lo, hi) = (pos.floor() as usize, pos.ceil() as usize);
+            let real = all[lo] + (all[hi] - all[lo]) * (pos - lo as f64);
+            assert!(s.p90.unwrap() <= real + 1e-9, "bound {} > real {real}", s.p90.unwrap());
+        }
+        // Mean stays answered-only; the record says how many were lost.
+        assert_eq!(s.mean, Some(ok.iter().sum::<f64>() / ok.len() as f64));
+        assert_eq!(s.lost, 15);
+    }
+
+    // The sampling design and the statistics claimed must agree: every reported
+    // figure must be reachable in a normal run, and nothing finer than p90 is
+    // reported from ~100 probes.
+    #[test]
+    fn statistics_fit_the_sampling_design() {
+        let loaded_slots = ((LOAD - RAMP).as_millis() / PROBE_EVERY.as_millis()) as f64;
+        let idle_slots = (IDLE.as_millis() / PROBE_EVERY.as_millis()) as f64;
+        assert_eq!(loaded_slots, 100.0);
+        assert_eq!(idle_slots, 50.0);
+        assert!(MIN_ANSWERED as f64 <= loaded_slots * MIN_COVERAGE);
+        assert!(MIN_IDLE_ANSWERED as f64 <= idle_slots * MIN_COVERAGE);
+        // A window truncated to the minimum length can still pass.
+        let min_slots = (MIN_MEASURE_MS / PROBE_EVERY.as_millis() as u64) as f64;
+        assert!(MIN_ANSWERED as f64 <= min_slots * MIN_COVERAGE);
+        // p90 of the minimum answered set still has ≥3 samples above it.
+        assert!((MIN_ANSWERED as f64 * 0.1).floor() >= 3.0);
+        let s = phase_stats(&(0..100).map(|i| Probe::Ok(10.0 + i as f64 * 0.1)).collect::<Vec<_>>());
+        assert!(s.p50.is_some() && s.p90.is_some() && s.at_least == AtLeast::default());
+        assert_eq!(s.coverage, 1.0);
+        // The serialized stats carry no p99 at all.
+        assert!(serde_json::to_value(&s).unwrap().get("p99").is_none());
     }
 
     #[test]
@@ -2151,29 +2647,294 @@ mod tests {
         assert_eq!(window(&s, 5_000, 6_000), vec![Probe::Ok(30.0), Probe::Ok(40.0)]);
     }
 
+    // ── Fixtures for the validity/assessment pipeline ──
+
+    /// `n` answered probes at `ms`, then `lost` timeouts, `err` errors, `skip` skipped.
+    fn probes(n: usize, ms: f64, lost: usize, err: usize, skip: usize) -> Vec<Probe> {
+        let mut v: Vec<Probe> = (0..n).map(|i| Probe::Ok(ms + (i % 3) as f64 * 0.5)).collect();
+        v.extend((0..lost).map(|_| Probe::Timeout(1000.0)));
+        v.extend((0..err).map(|_| Probe::Error));
+        v.extend((0..skip).map(|_| Probe::Skipped));
+        v
+    }
+    fn st(n: usize, ms: f64, lost: usize, err: usize, skip: usize) -> PhaseStats {
+        phase_stats(&probes(n, ms, lost, err, skip))
+    }
+    /// A 10 s window where GridLock's counter moves `per_sec[i]` bytes in second i.
+    fn ev_secs(per_sec: &[u64]) -> LoadEvidence {
+        let mut app = vec![(2_000u64, 1_000_000u64)];
+        for (i, b) in per_sec.iter().enumerate() {
+            let (_, prev) = *app.last().unwrap();
+            app.push((2_000 + 1_000 * (i as u64 + 1), prev + b));
+        }
+        let total = app.last().unwrap().1;
+        LoadEvidence { ran: true, stop: "done", app, app_total: total, ..Default::default() }
+    }
+    fn ev_rate(mbps: f64) -> LoadEvidence {
+        ev_secs(&[(mbps * 1e6 / 8.0) as u64; 10])
+    }
+    fn with_iface(mut e: LoadEvidence, bytes: u64) -> LoadEvidence {
+        e.iface = Some((5_000_000, 5_000_000 + bytes));
+        e
+    }
+    fn good_dir(dir: &str, s: &PhaseStats) -> DirLoad {
+        assess_load(dir, &ev_rate(100.0), s)
+    }
+
+    // Finding 1: zero test bytes + 429 + unrelated adapter traffic must not
+    // produce a valid direction.
     #[test]
-    fn direction_validity_rules() {
-        // A healthy direction: 10 s, 100 MB, 80 Mbps, 95 probes.
-        assert!(direction_reasons("download", true, "done", 10_000, 100_000_000, Some(80.0), 95).is_empty());
-        // Too little data / too slow.
-        let r = direction_reasons("upload", true, "done", 10_000, 500_000, Some(0.4), 95);
-        assert_eq!(r.len(), 2, "{r:?}");
-        assert!(r[0].contains("0.5 MB") && r[1].contains("0.40 Mbps"), "{r:?}");
-        assert!(r[1].starts_with("Upload"), "sentence case: {r:?}");
-        // Cut short by the data cap below 6 s: says so.
-        let r = direction_reasons("download", true, "capped", 3_000, 900_000_000, Some(2400.0), 28);
-        assert!(r.iter().any(|s| s.contains("3.0 s") && s.contains("data cap")), "{r:?}");
-        assert!(r.iter().any(|s| s.contains("28 latency probes")), "{r:?}");
-        // Deadline.
-        let r = direction_reasons("upload", true, "deadline", 4_000, 50_000_000, Some(100.0), 40);
-        assert!(r.iter().any(|s| s.contains("40-second")), "{r:?}");
-        // Boundaries are inclusive.
-        assert!(direction_reasons("upload", true, "done", MIN_MEASURE_MS, MIN_LOAD_BYTES, Some(MIN_LOAD_MBPS), MIN_ANSWERED).is_empty());
-        // No throughput figure / didn't run.
-        assert!(!direction_reasons("upload", true, "done", 10_000, 5_000_000, None, 90).is_empty());
-        let r = direction_reasons("upload", false, "", 0, 0, None, 0);
-        assert_eq!(r.len(), 1);
-        assert!(r[0].contains("didn't run"));
+    fn failed_generator_with_unrelated_adapter_traffic_is_invalid() {
+        let mut ev = with_iface(ev_secs(&[0; 10]), 2_500_000);
+        ev.errors = 20;
+        ev.status_errors = 20;
+        ev.http_status = Some(429);
+        ev.last_error = Some("HTTP 429".into());
+        let down = st(100, 10.0, 0, 0, 0);
+        let d = assess_load("download", &ev, &down);
+        assert!(!d.valid, "{d:?}");
+        assert!(d.reasons.iter().any(|r| r.contains("moved no data")), "{:?}", d.reasons);
+        assert_eq!(d.mbps, Some(0.0), "speed is the test's own goodput, not the adapter's");
+        assert!(d.iface_mbps.is_some_and(|m| m > 1.9));
+        let idle = st(50, 10.0, 0, 0, 0);
+        let a = assess(&idle, &down, &down, &d, &good_dir("upload", &down), vec![]);
+        assert_eq!(a.grade, None);
+        assert_eq!(a.verdict, "incomplete");
+    }
+
+    // Finding 2: a small transfer is a usable measurement but NOT evidence of a
+    // full line; a good grade at that load is "low at load", never a capacity claim,
+    // and any doubt about the load makes it provisional.
+    #[test]
+    fn small_transfer_is_low_at_load_and_doubts_make_it_provisional() {
+        let ev = ev_secs(&[200_000; 10]); // 2 MB in 10 s = 1.6 Mbps
+        let s = st(100, 11.0, 0, 0, 0);
+        let d = assess_load("download", &ev, &s);
+        assert!(d.valid);
+        assert!((d.mbps.unwrap() - 1.6).abs() < 0.01);
+        let idle = st(50, 10.0, 0, 0, 0);
+        let a = assess(&idle, &s, &s, &d, &d, vec![]);
+        assert_eq!(a.grade.as_deref(), Some("A+"));
+        assert_eq!(a.verdict, "low_at_load");
+        // Same figures with the generator still ramping → provisional.
+        let climbing = ev_secs(&[100_000, 100_000, 100_000, 100_000, 100_000, 300_000, 300_000, 300_000, 300_000, 300_000]);
+        let dc = assess_load("download", &climbing, &s);
+        assert!(dc.valid && dc.still_climbing);
+        let a = assess(&idle, &s, &s, &dc, &d, vec![]);
+        assert_eq!(a.verdict, "provisional");
+        assert!(!a.load_doubts.is_empty());
+    }
+
+    // The opposite of finding 2: a genuinely slow line must not fail an absolute
+    // MB/Mbps floor.
+    #[test]
+    fn legitimately_slow_link_is_measurable() {
+        let s = st(95, 40.0, 0, 0, 0);
+        let d = assess_load("upload", &with_iface(ev_rate(0.3), 400_000), &s);
+        assert!(d.valid, "{:?}", d.reasons);
+        assert!((d.mbps.unwrap() - 0.3).abs() < 0.01);
+    }
+
+    #[test]
+    fn partial_generator_failure_and_rate_limiting() {
+        let s = st(100, 12.0, 0, 0, 0);
+        // A few transport errors, data kept flowing: valid but in doubt.
+        let mut e = ev_rate(50.0);
+        e.errors = 3;
+        e.last_error = Some("ConnectionFailed".into());
+        let d = assess_load("download", &e, &s);
+        assert!(d.valid);
+        assert!(d.doubts.iter().any(|x| x.contains("3 download request(s) failed")), "{:?}", d.doubts);
+        // Partial 429s with data flowing: server-limited load, a doubt.
+        let mut e = ev_rate(50.0);
+        (e.errors, e.status_errors, e.http_status) = (5, 5, Some(429));
+        let d = assess_load("download", &e, &s);
+        assert!(d.valid && d.doubts.iter().any(|x| x.contains("429")), "{:?}", d.doubts);
+        // 429s that stall the transfer for 4 of 10 seconds: invalid.
+        let mut e = ev_secs(&[1_000_000, 1_000_000, 0, 0, 0, 0, 1_000_000, 1_000_000, 1_000_000, 1_000_000]);
+        (e.errors, e.status_errors, e.http_status) = (12, 12, Some(429));
+        let d = assess_load("download", &e, &s);
+        assert!(!d.valid);
+        assert!(d.reasons.iter().any(|x| x.contains("stalled") && x.contains("6 of 10")), "{:?}", d.reasons);
+        // A good grade with a doubted load is provisional; a bad one stands.
+        let idle = st(50, 10.0, 0, 0, 0);
+        let mut e = ev_rate(50.0);
+        (e.errors, e.status_errors, e.http_status) = (5, 5, Some(429));
+        let doubted = assess_load("download", &e, &s);
+        assert_eq!(assess(&idle, &s, &s, &doubted, &good_dir("upload", &s), vec![]).verdict, "provisional");
+        let bloated = st(100, 250.0, 0, 0, 0);
+        let a = assess(&idle, &bloated, &s, &assess_load("download", &e, &bloated), &good_dir("upload", &s), vec![]);
+        assert_eq!((a.grade.as_deref(), a.verdict), (Some("D"), "delay"));
+    }
+
+    // Finding 3: an idle baseline dominated by timeouts can't anchor a grade.
+    #[test]
+    fn idle_timeouts_leave_no_grade() {
+        let idle = st(20, 10.0, 30, 0, 0); // 20 answered, 30 lost
+        assert!(!idle.at_least.p50 || idle.p50.unwrap() >= 1000.0);
+        let loaded = st(100, 300.0, 0, 0, 0);
+        let d = good_dir("download", &loaded);
+        let a = assess(&idle, &loaded, &loaded, &d, &d, vec![]);
+        assert_eq!(a.grade, None, "{a:?}");
+        assert_eq!(a.down_added_ms, None);
+        assert!(a.incomplete_reasons.iter().any(|r| r.contains("Idle baseline")), "{:?}", a.incomplete_reasons);
+        // Coverage counts even when the answered COUNT is enough.
+        let idle = st(25, 10.0, 0, 25, 0);
+        let (bad, _) = baseline_check(&idle);
+        assert!(!bad.is_empty());
+    }
+
+    #[test]
+    fn contaminated_baseline_is_not_clamped_into_a_good_grade() {
+        // Idle raised by another transfer (80 ms), loaded at 20 ms: the old
+        // clamp turned this into +0 ms → A+.
+        let idle = st(50, 80.0, 0, 0, 0);
+        let loaded = st(100, 20.0, 0, 0, 0);
+        let d = good_dir("download", &loaded);
+        let a = assess(&idle, &loaded, &loaded, &d, &d, vec![]);
+        assert_eq!(a.grade, None);
+        assert!(a.incomplete_reasons.iter().any(|r| r.contains("LOWER")), "{:?}", a.incomplete_reasons);
+        // Small noise below idle is fine.
+        assert!(!baseline_undercut(20.0, 15.0));
+        // An unsteady baseline makes a good grade provisional.
+        let mut seq = probes(40, 10.0, 0, 0, 0);
+        seq.extend((0..10).map(|_| Probe::Ok(90.0)));
+        let idle = phase_stats(&seq);
+        let loaded = st(100, 12.0, 0, 0, 0);
+        let d = good_dir("download", &loaded);
+        let a = assess(&idle, &loaded, &loaded, &d, &d, vec![]);
+        assert_eq!(a.verdict, "provisional");
+        assert!(a.load_doubts.iter().any(|x| x.contains("unsteady")));
+    }
+
+    // Finding 4: most probes failing immediately (or skipped) can't support a grade.
+    #[test]
+    fn high_error_or_skip_rates_invalidate_the_phase() {
+        let idle = st(50, 10.0, 0, 0, 0);
+        let errs = st(30, 10.0, 0, 70, 0);
+        assert_eq!(errs.loss_pct, 0.0, "errors stay out of loss");
+        let d = assess_load("download", &ev_rate(100.0), &errs);
+        assert!(!d.valid);
+        assert!(d.reasons.iter().any(|r| r.contains("70 of 100") && r.contains("70 failed immediately")), "{:?}", d.reasons);
+        let skips = st(30, 10.0, 0, 0, 70);
+        assert!(!assess_load("download", &ev_rate(100.0), &skips).valid);
+        let a = assess(&idle, &errs, &errs, &d, &d, vec![]);
+        assert_eq!(a.grade, None);
+        // A few errors don't.
+        assert!(assess_load("download", &ev_rate(100.0), &st(95, 10.0, 0, 5, 0)).valid);
+    }
+
+    #[test]
+    fn lost_probes_under_load_give_a_bounded_or_capped_grade() {
+        let idle = st(50, 10.0, 0, 0, 0);
+        // 60% lost under load: the median is a lower bound ≥1 s → F.
+        let heavy = st(40, 150.0, 60, 0, 0);
+        assert!(heavy.at_least.p50);
+        let d = good_dir("download", &heavy);
+        assert!(d.valid, "lost probes are observations: {:?}", d.reasons);
+        let a = assess(&idle, &heavy, &st(100, 12.0, 0, 0, 0), &d, &good_dir("upload", &idle), vec![]);
+        assert_eq!(a.grade.as_deref(), Some("F"));
+        assert!(!a.grade_is_bound, "F can't get worse");
+        // 50 answered at 100 ms + 50 lost: the median interpolates into the lost
+        // probes → a lower bound that is not F, flagged as "this or worse".
+        let mid = st(50, 100.0, 50, 0, 0);
+        assert!(mid.at_least.p50);
+        let a = assess(&idle, &mid, &st(100, 12.0, 0, 0, 0), &good_dir("download", &mid), &good_dir("upload", &idle), vec![]);
+        assert!(a.grade.is_some());
+        assert_eq!(a.grade_is_bound, a.grade.as_deref() != Some("F"));
+        // 3% loss caps a good median at C and is "delay", not reassurance.
+        let lossy = st(97, 12.0, 3, 0, 0);
+        let a = assess(&idle, &lossy, &lossy, &good_dir("download", &lossy), &good_dir("upload", &lossy), vec![]);
+        assert_eq!((a.grade.as_deref(), a.grade_capped_by_loss, a.verdict), (Some("C"), true, "delay"));
+    }
+
+    #[test]
+    fn missing_direction_and_truncation() {
+        let idle = st(50, 10.0, 0, 0, 0);
+        let s = st(100, 12.0, 0, 0, 0);
+        // Upload never ran (deadline): incomplete, never "A+ on half a test".
+        let none = assess_load("upload", &LoadEvidence::default(), &phase_stats(&[]));
+        assert!(!none.ran && !none.valid && none.reasons[0].contains("didn't run"));
+        let a = assess(&idle, &s, &phase_stats(&[]), &good_dir("download", &s), &none, vec![]);
+        assert_eq!((a.grade, a.verdict), (None, "incomplete"));
+        assert!(a.down_added_ms.is_some() && a.up_added_ms.is_none());
+        // Byte cap after 3 s: too short, says why.
+        let mut e = ev_secs(&[100_000_000; 3]);
+        e.stop = "capped";
+        let d = assess_load("download", &e, &st(30, 12.0, 0, 0, 0));
+        assert!(!d.valid && d.reasons.iter().any(|r| r.contains("3.0 s") && r.contains("data cap")), "{:?}", d.reasons);
+        // Byte cap after 7 s: usable, noted (a fast line, not a load doubt).
+        let mut e = ev_secs(&[100_000_000; 7]);
+        e.stop = "capped";
+        let d = assess_load("download", &e, &st(70, 12.0, 0, 0, 0));
+        assert!(d.valid && d.doubts.is_empty() && d.notes.iter().any(|n| n.contains("data cap")), "{d:?}");
+        // Deadline: a load doubt.
+        let mut e = ev_rate(50.0);
+        e.stop = "deadline";
+        assert!(assess_load("upload", &e, &s).doubts.iter().any(|x| x.contains("40-second")));
+    }
+
+    #[test]
+    fn upload_bytes_are_corroborated_by_the_adapter() {
+        let s = st(100, 12.0, 0, 0, 0);
+        // Handed 12.5 MB, adapter sent 11 MB: the lower figure is the speed.
+        let d = assess_load("upload", &with_iface(ev_rate(10.0), 11_000_000), &s);
+        assert!(d.valid);
+        assert_eq!(d.window_bytes, 11_000_000);
+        assert_eq!(d.mbps_source, Some("app+adapter"));
+        // Handed 12.5 MB, adapter sent 3 MB: not confirmed.
+        assert!(!assess_load("upload", &with_iface(ev_rate(10.0), 3_000_000), &s).valid);
+        // Extra adapter traffic is reported as other traffic, never as test load.
+        let d = assess_load("download", &with_iface(ev_rate(10.0), 40_000_000), &s);
+        assert!(d.valid && d.other_mbps.is_some_and(|m| m > 20.0) && (d.mbps.unwrap() - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn run_wide_doubts_reach_the_verdict() {
+        let idle = st(50, 10.0, 0, 0, 0);
+        let s = st(100, 12.0, 0, 0, 0);
+        let a = assess(&idle, &s, &s, &good_dir("download", &s), &good_dir("upload", &s), vec!["CPU averaged 97%".into()]);
+        assert_eq!((a.grade.as_deref(), a.verdict), (Some("A+"), "provisional"));
+    }
+
+    // Finding 11: Wi-Fi details belong to the route's adapter only.
+    #[test]
+    fn multihomed_pc_is_identified_by_its_route() {
+        let wlan = parse_netsh_wlan(NETSH_W11);
+        let eth = PathInfo { adapter: Some("Ethernet".into()), adapter_desc: Some("Intel(R) Ethernet Controller I225-V".into()), medium: Some("ethernet"), ..Default::default() };
+        let (w, other) = route_wifi(&wlan, Some(&eth));
+        assert!(w.is_none(), "Ethernet route must not borrow the Wi-Fi link");
+        assert!(other);
+        let wifi = PathInfo { adapter: Some("Wi-Fi".into()), adapter_desc: Some("Intel(R) Wi-Fi 6E AX211 160MHz".into()), medium: Some("wifi"), ..Default::default() };
+        let (w, other) = route_wifi(&wlan, Some(&wifi));
+        assert_eq!(w.map(|w| w.band), Some(Some("5 GHz".into())));
+        assert!(!other);
+        let (w, other) = route_wifi(&wlan, None);
+        assert!(w.is_none() && other, "unknown route: nothing attributed");
+    }
+
+    // Finding 10: the chart record keeps every slot, including errors and skips.
+    #[test]
+    fn timeline_keeps_every_slot_in_order() {
+        let mut v: Vec<(u64, Probe)> = (0..900u64).map(|i| (i * 50, Probe::Ok(10.0))).collect();
+        v.push((25, Probe::Error));
+        v.push((75, Probe::Skipped));
+        v.push((125, Probe::Timeout(1000.0)));
+        v.push((10, Probe::Ok(2000.0)));
+        let t = timeline_of(v);
+        assert_eq!(t.len(), 904, "nothing thinned out");
+        assert!(t.windows(2).all(|w| w[0].0 <= w[1].0));
+        assert!(t.contains(&(25, None, "error")) && t.contains(&(75, None, "skipped")) && t.contains(&(125, None, "lost")));
+        assert!(t.contains(&(10, Some(2000.0), "ok")), "extreme spikes survive");
+    }
+
+    #[test]
+    fn result_serializes_schema_and_assessment_flat() {
+        let r = LatencyResult { schema: SCHEMA, ..Default::default() };
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["schema"], json!(SCHEMA));
+        assert!(v.get("grade").is_some() && v.get("verdict").is_some() && v.get("load_doubts").is_some());
+        assert!(v.get("assessment").is_none());
     }
 
     #[test]

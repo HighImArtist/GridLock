@@ -376,25 +376,33 @@ export interface Capabilities {
 }
 
 // Network & Latency (`latency_*`, latency.rs). Bufferbloat test against
-// Cloudflare's public speed-test endpoints + connection detection. Fields added
-// after the first release are optional: a result saved by an older build still
-// loads from localStorage.
+// Cloudflare's public speed-test endpoints + connection detection. Results are
+// versioned (`schema`): anything saved without schema ≥ 2 is legacy evidence,
+// shown for history but never graded or used to size a change. Fields that
+// older builds didn't write are optional so those results still load.
 export interface LatencyPhaseStats {
-  /** Probes counted for latency: answered + lost (timeouts). */
+  /** Every schedule slot: answered + lost + errors + skipped. */
+  scheduled?: number;
+  /** Latency observations: answered + lost (a lost probe is only "≥ 1 s"). */
   samples: number;
   answered?: number;
-  /** Timed out (no answer within 1 s). */
+  /** Timed out (no answer within 1 s): RTT unknown. */
   lost: number;
   /** Failed immediately (refused/unreachable); not latency, not loss. */
   errors?: number;
   /** Schedule slots skipped because too many probes were in flight. */
   skipped?: number;
+  /** samples / scheduled. */
+  coverage?: number;
   loss_pct: number;
+  /** Include lost probes as "≥ 1 s"; `at_least` flags a figure that rests on them. */
   p50: number | null;
   p90: number | null;
-  /** Only with ≥200 samples. */
-  p99: number | null;
+  /** Legacy results only: never computed from ~100 probes any more. */
+  p99?: number | null;
   max?: number | null;
+  at_least?: { p50: boolean; p90: boolean; max: boolean };
+  /** Answered probes only. */
   min: number | null;
   mean: number | null;
   jitter: number | null;
@@ -404,22 +412,29 @@ export interface LatencyPhaseStats {
 export type LatencyPhaseName = 'idle' | 'download' | 'cooldown' | 'upload';
 export interface LatencyPhaseMark { name: LatencyPhaseName; start_ms: number; measure_ms: number; end_ms: number }
 export type LatencyBottleneck = 'none' | 'router' | 'lan' | 'both' | 'unknown';
+/** delay = a queue was measured; low_at_load = A/A+ at the speed reached (not proof the line was full); provisional = A/A+ with doubts. */
+export type LatencyVerdict = 'incomplete' | 'delay' | 'low_at_load' | 'provisional';
 export interface LatencyDirLoad {
   ran: boolean;
-  /** Load was established: enough data, a long enough window, enough answered probes. */
+  /** The measurement is usable (GridLock's own transfer ran through the window, enough probes). Not a saturation claim. */
   valid: boolean;
   /** Why it can't be graded (empty when valid). */
   reasons: string[];
-  /** Caveats that don't invalidate it (cap, deadline, still climbing, errors). */
+  /** Why the load may not have filled the line. */
+  doubts?: string[];
+  /** Context: other traffic, sources, cap. */
   notes: string[];
   stop: string;
   measured_ms: number;
+  /** Schema 2: GridLock's own goodput. Legacy: may be adapter-wide traffic. */
   mbps: number | null;
-  /** 'interface' = OS counters on the adapter routing to the test server (includes other traffic); 'app' = GridLock's own count. */
-  mbps_source: 'interface' | 'app' | null;
+  mbps_source: 'app' | 'app+adapter' | 'interface' | null;
   iface_mbps: number | null;
-  app_mbps: number | null;
+  other_mbps?: number | null;
+  app_mbps?: number | null;
   window_bytes: number;
+  active_secs?: number;
+  total_secs?: number;
   app_bytes: number;
   errors: number;
   last_error: string | null;
@@ -435,7 +450,10 @@ export interface LatencyPath {
   /** A VPN/tunnel adapter carried the route to the test server. */
   vpn: boolean;
 }
+/** [t_ms (probe start), rtt_ms | null, kind]. Legacy results have no kind (null = lost) and omit errors/skips. */
+export type LatencyTimelinePoint = [number, number | null] | [number, number | null, 'ok' | 'lost' | 'error' | 'skipped'];
 export interface LatencyResult {
+  schema?: number;
   ok: boolean;
   error?: string;
   busy?: boolean;
@@ -454,11 +472,13 @@ export interface LatencyResult {
   gw_idle: LatencyPhaseStats | null;
   gw_download: LatencyPhaseStats | null;
   gw_upload: LatencyPhaseStats | null;
+  /** Schema 2: GridLock's own test goodput. Legacy: may include other adapter traffic. */
   down_mbps: number | null;
   up_mbps: number | null;
   down_load?: LatencyDirLoad;
   up_load?: LatencyDirLoad;
-  /** Median added latency; null when that direction isn't valid. */
+  idle_other_mbps?: [number, number] | null;
+  /** Median added latency; null when that direction or the baseline isn't usable. */
   down_added_ms: number | null;
   up_added_ms: number | null;
   down_added_p90_ms: number | null;
@@ -467,11 +487,15 @@ export interface LatencyResult {
   gw_up_added_ms?: number | null;
   /** Gateway added latency for the direction the bottleneck verdict came from. */
   gw_added_ms: number | null;
-  /** Waveform-comparable grade on the median; null when incomplete. */
+  /** Median grade on Waveform's thresholds (not Waveform's method); null when incomplete. */
   grade: string | null;
-  /** Same scale on the 90th-percentile added latency. */
   grade_p90?: string | null;
   grade_capped_by_loss: boolean;
+  /** The grade rests on lost probes: the real grade is this or worse. */
+  grade_is_bound?: boolean;
+  grade_p90_is_bound?: boolean;
+  verdict?: LatencyVerdict;
+  load_doubts?: string[];
   incomplete?: boolean;
   incomplete_reasons?: string[];
   bottleneck: LatencyBottleneck;
@@ -482,8 +506,7 @@ export interface LatencyResult {
   isolated_spikes?: number;
   bytes_down: number;
   bytes_up: number;
-  /** [t_ms (probe start), rtt_ms | null (lost)] */
-  timeline: [number, number | null][];
+  timeline: LatencyTimelinePoint[];
   phases: LatencyPhaseMark[];
   warnings: string[];
 }
@@ -519,11 +542,22 @@ export interface LatencyDetect {
   rx_bps: number | null;
   tx_bps: number | null;
   autotuning: string | null;
+  /** A Group Policy sets the effective auto-tuning level (GridLock can't change it). */
+  autotuning_policy?: boolean | null;
+  /** Level is disabled / highlyrestricted / restricted. */
+  autotuning_capped?: boolean | null;
+  /** GridLock holds a backup of the level from before it capped it. */
+  autotuning_backup?: boolean;
   ecn: string | null;
   do_active: number | null;
   /** null = couldn't be read (usually needs admin). bps is per app. */
   qos: { count: number; bps: number | null; apps?: string[] } | null;
+  /** The adapter the route to a public address uses (same lookup as the test). */
+  route?: LatencyPath | null;
+  /** Wi-Fi details only for the WLAN interface that IS the route adapter. */
   wifi: WlanIface | null;
+  /** Some other WLAN interface is connected (not carrying the route). */
+  other_wifi_connected?: boolean;
   wifi_blocked_by_location: boolean;
   wifi_power: { ac: number | null; dc: number | null };
   do_caps: { background_kbps: number | null; foreground_kbps: number | null };

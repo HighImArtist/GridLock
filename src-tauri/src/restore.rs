@@ -129,6 +129,10 @@ pub enum RestoreTarget {
     /// `GridLock-Throttle-*` in the non-persistent ActiveStore. They didn't exist
     /// before, so there is no original — restore = remove them all.
     QosThrottlePolicies {},
+    /// Windows' global TCP receive-window auto-tuning level (`netsh int tcp set
+    /// global autotuninglevel=…`), as it was before the Network panel's TCP
+    /// download cap: restore = set this level back.
+    TcpAutotuning { original: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -166,6 +170,7 @@ fn target_identity(t: &RestoreTarget) -> String {
         RestoreTarget::BcdElement { element, .. } => format!("bcd|{}", element.to_ascii_lowercase()),
         RestoreTarget::NvapiDrs { setting_id, .. } => format!("nvdrs|{setting_id:#010x}"),
         RestoreTarget::QosThrottlePolicies {} => "qos|gridlock-throttle".to_string(),
+        RestoreTarget::TcpAutotuning { .. } => "tcp|autotuning".to_string(),
     }
 }
 
@@ -270,6 +275,7 @@ fn revert_entry(e: &ManifestEntry) -> Result<(), String> {
             crate::amd::bcd_restore(element, original.as_deref())
         }
         RestoreTarget::QosThrottlePolicies {} => crate::latency::remove_qos_policies(),
+        RestoreTarget::TcpAutotuning { original } => crate::latency::set_autotuning(original),
     }
 }
 
@@ -312,6 +318,16 @@ pub(crate) fn restore_one_sync(id: String) -> serde_json::Value {
 /// its own id). Reverts `id`'s entries; when there are none, reverts the entries
 /// whose target matches one of `targets` (identity only — the captured values in
 /// `targets` are ignored). `fallback: true` in the result says which happened.
+/// Whether the manifest holds a backup under `id` (UI: "turning off restores
+/// your previous value" vs "goes back to the Windows default").
+pub(crate) fn has_entry(id: &str) -> bool {
+    let _g = match LOCK.lock() {
+        Ok(g) => g,
+        Err(_) => return false,
+    };
+    read_disk().entries.iter().any(|e| e.id == id)
+}
+
 pub(crate) fn restore_one_or_matching(id: &str, targets: &[RestoreTarget]) -> serde_json::Value {
     let _g = match LOCK.lock() {
         Ok(g) => g,
@@ -763,6 +779,12 @@ mod tests {
         let back: Manifest = serde_json::from_str(&text).expect("new manifest parses");
         assert_eq!(back.entries.len(), 4);
         assert!(matches!(back.entries[3].target, RestoreTarget::QosThrottlePolicies {}));
+        // TCP auto-tuning backup round-trips with its original level.
+        let t = RestoreTarget::TcpAutotuning { original: "normal".into() };
+        let j = serde_json::to_string(&t).unwrap();
+        assert!(j.contains(r#""domain":"TcpAutotuning""#), "{j}");
+        assert!(matches!(serde_json::from_str::<RestoreTarget>(&j).unwrap(), RestoreTarget::TcpAutotuning { original } if original == "normal"));
+        assert_eq!(target_identity(&t), target_identity(&RestoreTarget::TcpAutotuning { original: String::new() }));
         assert_eq!(target_identity(&back.entries[3].target), "qos|gridlock-throttle");
     }
 

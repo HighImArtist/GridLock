@@ -22,6 +22,10 @@
 .lat-grade small { display: block; margin-top: 4px; font: 500 10px/1 var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); }
 .lat-grade-p90 { font-size: 28px; }
 .lat-grade-none { color: var(--text4); }
+.lat-grade-legacy { color: var(--text4); }
+.lat-worse { font: 500 10px/1 var(--font); color: var(--text3); margin-left: 3px; vertical-align: super; letter-spacing: 0; }
+.lat-table-note { margin: 0 -14px; padding: 6px 14px; border-bottom: 1px solid var(--border); }
+.lat-scope { padding: 8px 0 2px; }
 /* Incomplete: the reasons are the headline. */
 .lat-incomplete { align-items: flex-start; color: var(--orange); }
 .lat-incomplete svg { flex-shrink: 0; margin-top: 2px; }
@@ -31,7 +35,9 @@
 .lat-row-invalid td.num { color: var(--text3); }
 .lat-phase .sec-badge { margin-left: 6px; }
 .lat-grade-sm-pair { white-space: nowrap; }
+.lat-grade-sm-pair .sec-badge { margin-left: 6px; }
 .lat-table td.lat-path { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; color: var(--text2); white-space: normal; }
+.lat-diff-list { white-space: normal; max-width: 34ch; }
 .lat-row-diff td { background: color-mix(in srgb, var(--orange) 6%, transparent); }
 .lat-ok { color: var(--green); }
 .lat-warn { color: var(--orange); }
@@ -67,7 +73,19 @@
 .lat-chart polyline { fill: none; stroke: var(--accent); stroke-width: 1.25; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .lat-band { fill: var(--text); opacity: 0.04; }
 .lat-band-upload { opacity: 0.07; }
-.lat-lost { stroke: var(--red); stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* A lost probe spans the full height: its delay is unknown (≥1 s), not a point. */
+.lat-lost { stroke: var(--red); stroke-width: 1; opacity: 0.45; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.lat-over { stroke: var(--orange); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.lat-err { stroke: var(--text2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.lat-skip { stroke: var(--text4); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.lat-dot { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.lat-chart-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; font-size: 11px; color: var(--text3); }
+.lat-chart-key i { display: inline-block; width: 10px; height: 0; vertical-align: middle; margin-right: 4px; border-top: 2px solid; }
+.lat-chart-key .k-line { border-color: var(--accent); }
+.lat-chart-key .k-over { border-color: var(--orange); }
+.lat-chart-key .k-lost { border-top: 2px dashed var(--red); opacity: 0.7; }
+.lat-chart-key .k-err { border-color: var(--text2); width: 6px; }
+.lat-chart-key .k-skip { border-color: var(--text4); width: 6px; }
 .lat-chart-cap { position: relative; height: 16px; font-size: 11px; color: var(--text3); }
 .lat-chart-cap > span { position: absolute; top: 2px; white-space: nowrap; }
 .lat-chart-cap > .lat-chart-scale { right: 0; left: auto !important; }
