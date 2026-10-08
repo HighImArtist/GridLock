@@ -106,6 +106,39 @@
 .lat-brands { display: grid; gap: 6px; padding: 10px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); }
 .lat-guide code { color: var(--text); }
 
+/* Game server A/B test */
+.gp-setup { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 16px; padding: 4px 0 2px; }
+.gp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gp-field > label, .gp-field > span:first-child { font-size: 11px; color: var(--text3); }
+.gp-wide { grid-column: 1 / -1; }
+.gp-field input, .gp-field select { width: 100%; }
+.gp-port input { max-width: 120px; }
+.gp-help { font-size: 11px; color: var(--text3); max-width: 80ch; }
+.gp-bad { color: var(--orange); }
+.gp-seg { margin-bottom: 0; align-self: flex-start; }
+.gp-actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 0; }
+.gp-summary { display: flex; gap: 16px; flex-wrap: wrap; padding: 2px 0 8px; }
+.gp-summary b { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.gp-plan { list-style: none; display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 8px; padding: 0; }
+.gp-step { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: 500 11px var(--mono); color: var(--text3); }
+.gp-step .num { color: var(--text4); }
+.gp-step.gp-done { color: var(--text2); background: var(--bg4); }
+.gp-step.gp-done svg { color: var(--green); }
+.gp-step.gp-next, .gp-step.gp-running { color: var(--text); border-color: var(--accent); }
+.gp-next { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; margin-bottom: 4px; background: var(--bg4); border: 1px solid var(--border2); border-radius: var(--radius); font-size: 13px; color: var(--text2); }
+.gp-next b { color: var(--text); font-weight: 600; }
+.gp-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--radius-sm); font: 600 11px var(--mono); background: var(--bg5); color: var(--text); }
+.gp-badge.gp-cond-B { background: color-mix(in srgb, var(--accent) 22%, var(--bg5)); }
+.gp-table { margin-top: 4px; }
+.gp-result { display: grid; gap: 8px; margin-top: 10px; }
+.gp-headline { padding: 2px 0; }
+.gp-verdict { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; white-space: normal !important; min-width: 22ch; }
+.gp-cautions { color: var(--text2); }
+.gp-diff { font-size: 12px; color: var(--text2); }
+.gp-diff b { color: var(--text); font-weight: 600; }
+.gp-diff ul { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 2px; }
+.gp-diff p { margin: 4px 0 0; }
+
 @media (max-width: 720px) {
   .lat-headline { flex-direction: column; align-items: flex-start; }
 }

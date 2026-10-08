@@ -16,6 +16,7 @@ mod eula;
 mod gpu;
 mod interceptor;
 mod latency;
+mod gamepath;
 mod malwarebytes;
 mod metrics;
 mod msimode;
@@ -1421,6 +1422,7 @@ fn main() {
             latency::latency_running,
             latency::latency_detect,
             latency::latency_apply,
+            gamepath::gamepath_round,
         ])
         .build(tauri::generate_context!())
         .expect("GridLock failed to start")
