@@ -762,7 +762,7 @@ fn capture_power(id: &str, label: &str, scheme: &str, setting: &str) -> Result<(
     ) else {
         return Err("Couldn't read the current setting to back it up — nothing changed.".into());
     };
-    let _ = crate::restore::capture(
+    crate::restore::capture(
         id,
         label,
         RestoreTarget::PowerValueIndex {
@@ -773,8 +773,8 @@ fn capture_power(id: &str, label: &str, scheme: &str, setting: &str) -> Result<(
             original_dc: dc,
         },
         false,
-    );
-    Ok(())
+    )
+    .map_err(|e| crate::restore::not_saved(&e))
 }
 
 const REPAIR_ID: &str = "amd_power_repair";
@@ -819,12 +819,13 @@ fn repair_one(id: &str) -> Result<String, String> {
             if p.class == "balanced" {
                 return Ok("Balanced is already active".into());
             }
-            let _ = crate::restore::capture(
+            crate::restore::capture(
                 REPAIR_ID,
                 REPAIR_LABEL,
                 RestoreTarget::PowerActiveScheme { original_guid: scheme },
                 false,
-            );
+            )
+            .map_err(|e| crate::restore::not_saved(&e))?;
             crate::power::set_active_scheme(crate::powercore::SCHEME_BALANCED)?;
             Ok("Switched to the Windows Balanced plan".into())
         }
@@ -845,17 +846,9 @@ pub async fn amd_power_repair(id: String) -> Value {
 
 fn set_game_mode_on() -> Result<(), String> {
     crate::regcore::check(GAMEBAR_KEY, "AutoGameModeEnabled").map_err(|d| d.message().to_string())?;
-    let original = crate::restore::reg_read_original(GAMEBAR_KEY, "AutoGameModeEnabled")
-        .map_err(|e| format!("Couldn't back up Game Mode, so nothing was changed: {e}"))?;
     // Same restore id as the Game Mode switch on the other panels: ids are per
     // registry value, so one undo covers it wherever it was changed.
-    let _ = crate::restore::capture(
-        "gamemode",
-        "Windows Game Mode",
-        RestoreTarget::Registry { key: GAMEBAR_KEY.into(), name: "AutoGameModeEnabled".into(), original },
-        false,
-    );
-    crate::regcore::write_value(GAMEBAR_KEY, "AutoGameModeEnabled", "1", "dword")
+    write_captured("gamemode", "Windows Game Mode", &[(GAMEBAR_KEY, "AutoGameModeEnabled", "1", "dword")])
 }
 
 /// AMD's recommended setup for dual-CCD X3D in one go: Balanced plan, parking
@@ -939,16 +932,31 @@ fn vcache_write_gate(key: &str, name: &str) -> Result<(), Value> {
     })
 }
 
-fn write_captured(id: &str, label: &str, key: &str, name: &str, value: &str, kind: &str) -> Result<(), String> {
-    let original = crate::restore::reg_read_original(key, name)
-        .map_err(|e| format!("Couldn't back up the current value, so nothing was changed: {e}"))?;
-    let _ = crate::restore::capture(
-        id,
-        label,
-        RestoreTarget::Registry { key: key.into(), name: name.into(), original },
-        false,
-    );
-    crate::regcore::write_value(key, name, value, kind)
+/// Write `(key, name, value, kind)` values under one restore id: every original
+/// is read and saved to Restore Points first, and if any of that fails nothing
+/// is written at all (no half-applied entry).
+fn write_captured(id: &str, label: &str, writes: &[(&str, &str, &str, &str)]) -> Result<(), String> {
+    crate::restore::change_with_backup(
+        || {
+            writes
+                .iter()
+                .map(|&(key, name, _, _)| Ok((key, name, crate::restore::reg_read_original(key, name)?)))
+                .collect::<Result<Vec<_>, String>>()
+        },
+        |originals| {
+            for (key, name, original) in originals {
+                let target = RestoreTarget::Registry { key: key.into(), name: name.into(), original };
+                crate::restore::capture(id, label, target, false)?;
+            }
+            Ok(())
+        },
+        || {
+            for &(key, name, value, kind) in writes {
+                crate::regcore::write_value(key, name, value, kind)?;
+            }
+            Ok(())
+        },
+    )
 }
 
 /// DefaultType: 0 = prefer the frequency CCD (AMD default), 1 = prefer the
@@ -960,7 +968,7 @@ pub async fn amd_vcache_set_default(prefer_cache: bool) -> Value {
             return e;
         }
         let v = if prefer_cache { "1" } else { "0" };
-        match write_captured("amd_vcache_default", "V-Cache default CCD preference", VCACHE_PREFS, "DefaultType", v, "dword") {
+        match write_captured("amd_vcache_default", "V-Cache default CCD preference", &[(VCACHE_PREFS, "DefaultType", v, "dword")]) {
             Ok(()) => json!({ "ok": true, "default_type": dword(VCACHE_PREFS, "DefaultType") }),
             Err(e) => json!({ "ok": false, "error": e }),
         }
@@ -987,10 +995,8 @@ pub async fn amd_vcache_app_add(exe: String) -> Value {
         }
         let id = format!("amd_vcache_app_{}", key_name.to_ascii_lowercase());
         let label = format!("V-Cache preference: {exe}");
-        if let Err(e) = write_captured(&id, &label, &key, "EndsWith", &exe, "string") {
-            return json!({ "ok": false, "error": e });
-        }
-        if let Err(e) = write_captured(&id, &label, &key, "Type", "1", "dword") {
+        // Both values are backed up before either is written.
+        if let Err(e) = write_captured(&id, &label, &[(&key, "EndsWith", &exe, "string"), (&key, "Type", "1", "dword")]) {
             return json!({ "ok": false, "error": e });
         }
         json!({ "ok": true, "key_name": key_name, "apps": vcache_apps() })
@@ -1032,12 +1038,10 @@ pub async fn amd_vcache_app_remove(key_name: String) -> Value {
         // Drop the subkey if it is now empty. RegDeleteKeyW refuses a key that
         // has subkeys, and we only call it once both values are gone.
         if crate::restore::reg_read_raw(&key, "EndsWith").is_none() && crate::restore::reg_read_raw(&key, "Type").is_none() {
-            let w = wide(key.trim_start_matches("HKLM:\\"));
-            unsafe {
-                let _ = windows::Win32::System::Registry::RegDeleteKeyW(
-                    windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
-                    windows::core::PCWSTR(w.as_ptr()),
-                );
+            if let Ok((root, w)) = crate::regcore::native_key(&key) {
+                unsafe {
+                    let _ = windows::Win32::System::Registry::RegDeleteKeyW(root, windows::core::PCWSTR(w.as_ptr()));
+                }
             }
         }
         json!({ "ok": true, "apps": vcache_apps() })

@@ -238,7 +238,8 @@ fn msimode_apply_sync(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value 
             return json!({ "ok": false, "error": format!("Couldn't back up the current interrupt settings, so nothing was changed: {e}") })
         }
     };
-    let _ = restore::capture(
+    // No saved restore point ⇒ nothing is armed or written.
+    if let Err(e) = restore::capture(
         &format!("msi_{}", dev.instance),
         &format!("MSI/IRQ affinity — {dev_label}"),
         RestoreTarget::InterruptPolicy {
@@ -248,7 +249,9 @@ fn msimode_apply_sync(index: usize, enable_msi: bool, cores: Vec<u32>) -> Value 
             assignment_set_override_original: aso_orig.clone(),
         },
         true,
-    );
+    ) {
+        return json!({ "ok": false, "error": restore::not_saved(&e) });
+    }
 
     // Arm the boot watchdog with the exact registry undo ops BEFORE writing. If
     // this reboot-to-revert change keeps the machine from reaching the desktop on

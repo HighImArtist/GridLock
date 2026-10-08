@@ -177,42 +177,31 @@ fn apply_registry(
         return serde_json::json!({ "ok": false, "error": denied.message(),
             "needs_admin": denied == regcore::Denied::NeedsAdmin });
     }
-    // Capture the ORIGINAL value BEFORE we change it, so this tweak is
-    // individually reversible (and part of a full rollback). First-write-wins,
-    // so re-applying never clobbers the true original; a value that did not
-    // exist is recorded as None ⇒ its restore deletes the value. Only when the
-    // caller supplies a tweak `id` — free-form registry-editor writes opt out.
-    if let Some(tweak_id) = id.as_deref() {
-        // An unreadable original must not be recorded as "absent" (restore would
-        // then delete a value that existed) — refuse instead.
-        let original = match restore::reg_read_original(&key, &name) {
-            Ok(v) => v,
-            Err(e) => {
-                return serde_json::json!({ "ok": false,
-                    "error": format!("Couldn't back up the current value, so nothing was changed: {e}") })
-            }
-        };
-        let entry_label = label.clone().unwrap_or_else(|| name.clone());
-        if let Err(e) = restore::capture(
-            tweak_id,
-            &entry_label,
-            restore::RestoreTarget::Registry {
-                key: key.clone(),
-                name: name.clone(),
-                original,
-            },
-            false,
-        ) {
-            // A manifest hiccup must not block the apply, but it MUST be visible
-            // — a silent failure here means an unbackuppable change.
-            eprintln!("[restore] capture failed for {tweak_id}: {e}");
-        }
-    }
     // Native typed write — no PowerShell spawn, no string interpolation into a
     // shell. The value is type-checked into REG_SZ/REG_DWORD bytes before it ever
     // reaches the Win32 registry API, so a frontend value can never alter which
     // key/op runs.
-    match regcore::write_value(&key, &name, &value, &kind) {
+    let write = || regcore::write_value(&key, &name, &value, &kind);
+    // Capture the ORIGINAL value BEFORE we change it, so this tweak is
+    // individually reversible (and part of a full rollback). First-write-wins,
+    // so re-applying never clobbers the true original; a value that did not
+    // exist is recorded as None ⇒ its restore deletes the value. An original that
+    // can't be read or saved means NOTHING is written — the UI treats an ok
+    // apply as undoable. Only when the caller supplies a tweak `id` — free-form
+    // registry-editor writes opt out.
+    let result = match id.as_deref() {
+        Some(tweak_id) => restore::change_with_backup(
+            || restore::reg_read_original(&key, &name),
+            |original| {
+                let entry_label = label.clone().unwrap_or_else(|| name.clone());
+                let target = restore::RestoreTarget::Registry { key: key.clone(), name: name.clone(), original };
+                restore::capture(tweak_id, &entry_label, target, false)
+            },
+            write,
+        ),
+        None => write(),
+    };
+    match result {
         Ok(()) => serde_json::json!({ "ok": true, "error": "" }),
         Err(e) => serde_json::json!({ "ok": false, "error": e }),
     }
@@ -543,9 +532,31 @@ fn vpn_connect_sync(server: String) -> serde_json::Value {
     let Some(name) = vpn_tunnel_name(&server) else {
         return serde_json::json!({ "ok": false, "error": "Invalid server name" });
     };
-    let conf = vpn_dir().join(format!("{name}.conf"));
+    let mut conf = vpn_dir().join(format!("{name}.conf"));
     if !conf.exists() {
         return serde_json::json!({ "ok": false, "error": "No config imported for this server" });
+    }
+    // Kill switch armed + hostname endpoint: DNS is blocked until a tunnel is up,
+    // so WireGuard couldn't resolve it. Connect via the address the filters
+    // already permit instead (a copy in vpn\pinned, same tunnel name, inside
+    // the hardened key directory). Not armed / IP endpoints: the original file.
+    let text = match std::fs::read_to_string(&conf) {
+        Ok(t) => t,
+        Err(e) => return serde_json::json!({ "ok": false, "error": format!("Couldn't read the config: {e}") }),
+    };
+    let mut pinned_note = None;
+    match wfp::pin_endpoints_if_armed(&text) {
+        Ok(None) => {}
+        Ok(Some(pinned)) => {
+            let dir = vpn_dir().join("pinned");
+            let path = dir.join(format!("{name}.conf"));
+            if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, pinned)) {
+                return serde_json::json!({ "ok": false, "error": format!("Couldn't prepare the config for the armed kill switch: {e}") });
+            }
+            conf = path;
+            pinned_note = Some("Connected by IP address: the kill switch blocks DNS until the tunnel is up.");
+        }
+        Err(e) => return serde_json::json!({ "ok": false, "error": e }),
     }
     // Argument vector, no shell: the path never passes through a parser.
     let out = std::process::Command::new(WIREGUARD_EXE)
@@ -561,7 +572,7 @@ fn vpn_connect_sync(server: String) -> serde_json::Value {
     // failed re-arm leaves the previous filters in force — say so.
     let killswitch_error = if ok { wfp::rearm_if_armed() } else { None };
     serde_json::json!({ "ok": ok, "error": stderr, "tunnel": name,
-        "killswitch_error": killswitch_error })
+        "killswitch_error": killswitch_error, "note": if ok { pinned_note } else { None } })
 }
 
 #[tauri::command]
@@ -601,14 +612,22 @@ async fn vpn_killswitch(app: tauri::AppHandle, enable: bool) -> serde_json::Valu
 
 fn vpn_killswitch_sync(app: tauri::AppHandle, enable: bool) -> serde_json::Value {
     let result = if enable { wfp::enable() } else { wfp::disable() };
+    if enable && result["ok"].as_bool() != Some(true) {
+        let err = result["error"].as_str().unwrap_or("arm failed");
+        interceptor::emit_security_event(&app, "KILL SWITCH NOT ARMED", err, "warn");
+    }
     if result["ok"].as_bool() == Some(true) {
         if enable {
+            let n = result["endpoints"].as_array().map_or(0, Vec::len);
             let detail = if result["tunnel_found"].as_bool() == Some(true) {
-                "WFP filters live — only loopback, the VPN tunnel and its endpoint may pass"
+                format!("WFP filters live — only loopback, the VPN tunnel and {n} endpoint address(es) may pass")
             } else {
-                "WFP filters live — NO tunnel up: all non-loopback traffic is blocked"
+                format!("WFP filters live — NO tunnel up: only loopback and {n} VPN endpoint address(es) may pass")
             };
-            interceptor::emit_security_event(&app, "KILL SWITCH ARMED", detail, "ok");
+            match result["warning"].as_str() {
+                Some(w) => interceptor::emit_security_event(&app, "KILL SWITCH ARMED", &format!("{detail}. {w}"), "warn"),
+                None => interceptor::emit_security_event(&app, "KILL SWITCH ARMED", &detail, "ok"),
+            }
         } else {
             interceptor::emit_security_event(
                 &app,
@@ -622,11 +641,15 @@ fn vpn_killswitch_sync(app: tauri::AppHandle, enable: bool) -> serde_json::Value
 }
 
 #[tauri::command]
-async fn import_wg_config(raw: String, name: String) -> serde_json::Value {
-    crate::util::blocking(move || import_wg_config_sync(raw, name)).await
+async fn import_wg_config(raw: String, name: String, replace: Option<bool>) -> serde_json::Value {
+    crate::util::blocking(move || import_wg_config_sync(raw, name, replace.unwrap_or(false))).await
 }
 
-fn import_wg_config_sync(raw: String, name: String) -> serde_json::Value {
+/// Imports under the CANONICAL tunnel name (`vpn_tunnel_name`) and returns it:
+/// "New York" and "NewYork" are the same tunnel/adapter, so the UI must key its
+/// records by the returned name. An existing config is never overwritten unless
+/// the caller explicitly confirms with `replace`.
+fn import_wg_config_sync(raw: String, name: String, replace: bool) -> serde_json::Value {
     let clean: String = raw
         .chars()
         .filter(|c| (*c >= ' ' && *c <= '~') || *c == '\n' || *c == '\r')
@@ -651,8 +674,22 @@ fn import_wg_config_sync(raw: String, name: String) -> serde_json::Value {
     // inherits the restricted ACL and no other standard user can read it.
     harden_vpn_dir_acls(&dir);
     let path = dir.join(format!("{safe}.conf"));
-    match std::fs::write(&path, clean) {
+    let written = if replace {
+        std::fs::write(&path, &clean)
+    } else {
+        // create_new: refuse to silently replace another tunnel's keys.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, clean.as_bytes()))
+    };
+    match written {
         Ok(_) => serde_json::json!({ "ok": true, "path": path, "name": safe }),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => serde_json::json!({
+            "ok": false, "exists": true, "name": safe,
+            "error": format!("A tunnel saved as \"{safe}\" already exists."),
+        }),
         Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
     }
 }
@@ -731,6 +768,9 @@ fn validate_wg_config(text: &str) -> Result<(), String> {
             return Err("[Peer] Endpoint must be in host:port form".into());
         }
     }
+    // Every [Peer] Endpoint, with the kill switch's rules (e.g. IPv6 needs
+    // brackets), so a config that can't connect while armed is caught here.
+    wfp::validate_endpoints(text)?;
     Ok(())
 }
 

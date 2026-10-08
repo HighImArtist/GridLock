@@ -61,14 +61,19 @@ fn apply_oc_profile_sync(profile: String) -> Value {
         const LABEL: &str = "Power Profile";
 
         // Reversible: snapshot the active scheme BEFORE switching (first-write-wins
-        // keeps the true original across repeated profile changes).
-        if let Some(orig) = get_active_scheme() {
-            let _ = crate::restore::capture(
-                ID,
-                LABEL,
-                crate::restore::RestoreTarget::PowerActiveScheme { original_guid: orig },
-                false,
-            );
+        // keeps the true original across repeated profile changes). No saved
+        // snapshot ⇒ no switch.
+        let Some(orig) = get_active_scheme() else {
+            return serde_json::json!({ "ok": false,
+                "error": "Couldn't read the active power plan to back it up, so nothing was changed." });
+        };
+        if let Err(e) = crate::restore::capture(
+            ID,
+            LABEL,
+            crate::restore::RestoreTarget::PowerActiveScheme { original_guid: orig },
+            false,
+        ) {
+            return serde_json::json!({ "ok": false, "error": crate::restore::not_saved(&e) });
         }
 
         // The scheme switch itself (incl. the Ultimate-Performance duplicate
@@ -95,7 +100,9 @@ fn apply_oc_profile_sync(profile: String) -> Value {
                         ) else {
                             continue;
                         };
-                        let _ = crate::restore::capture(
+                        // A timeout whose original couldn't be saved is left
+                        // alone (as are the rest), and the result says so.
+                        if let Err(e) = crate::restore::capture(
                             ID,
                             LABEL,
                             crate::restore::RestoreTarget::PowerValueIndex {
@@ -106,7 +113,10 @@ fn apply_oc_profile_sync(profile: String) -> Value {
                                 original_dc: dc,
                             },
                             false,
-                        );
+                        ) {
+                            return serde_json::json!({ "ok": false,
+                                "error": format!("{name} power profile applied, but its remaining screen/disk/sleep timeouts were left as they were — couldn't save a restore point for them: {e}") });
+                        }
                         let _ = write_index_in(&scheme, sub, setting, true, secs);
                     }
                 }
@@ -174,7 +184,7 @@ pub fn set_core_parking(disable: bool, force: Option<bool>) -> Value {
         ) else {
             return serde_json::json!({ "ok": false, "error": "Couldn't read the current core-parking setting to back it up — nothing changed." });
         };
-        let _ = crate::restore::capture(
+        if let Err(e) = crate::restore::capture(
             "amd_core_parking",
             "CPU core parking floor",
             crate::restore::RestoreTarget::PowerValueIndex {
@@ -185,7 +195,9 @@ pub fn set_core_parking(disable: bool, force: Option<bool>) -> Value {
                 original_dc: dc,
             },
             false,
-        );
+        ) {
+            return serde_json::json!({ "ok": false, "error": crate::restore::not_saved(&e) });
+        }
         let v: u32 = if disable { 100 } else { 0 };
         if let Err(e) = write_index_in(&scheme, SUB_PROCESSOR, CPMINCORES, true, v) {
             return serde_json::json!({ "ok": false, "error": e });

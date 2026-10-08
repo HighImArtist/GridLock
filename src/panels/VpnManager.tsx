@@ -18,9 +18,12 @@ import { Modal } from '../components/Modal';
 import { COUNTRIES, flagEmoji, countryName, deriveCountryCode } from '../ui/countries';
 import type { KillswitchStatus } from '../types';
 import { Switch } from '../components/Controls';
-import { Plug, Unplug, RefreshCw, MapPin, Download, Globe, Info, ShieldCheck, Network, Ban } from 'lucide-react';
+import { Plug, Unplug, RefreshCw, MapPin, Download, Globe, Info, ShieldCheck, Network, Ban, TriangleAlert } from 'lucide-react';
 
-interface VpnConfig { name: string; host: string; location: string; country?: string }
+// `name` is the backend's CANONICAL tunnel name (also the .conf file and the
+// adapter name); `label` is what the user typed. Two labels that canonicalise to
+// the same name are the same tunnel.
+interface VpnConfig { name: string; label?: string; host: string; location: string; country?: string }
 
 // The country code for a config — explicit `country` if set, else best-effort
 // derived from the free-text label (so pre-picker configs still show a flag).
@@ -34,10 +37,26 @@ const CYCLED_KEY = 'gl-vpn-cycled';
 // only when it knows (a tunnel brought up elsewhere shows as a generic one).
 let connectedServer: string | null = null;
 
+/** Mirrors main.rs `vpn_tunnel_name`: letters, digits, - and _, max 32. */
+const canonicalTunnelName = (raw: string): string =>
+  [...raw.trim()].filter((ch) => /[A-Za-z0-9_-]/.test(ch)).slice(0, 32).join('');
+
+const labelOf = (c: VpnConfig) => c.label ?? c.name;
+
 function loadConfigs(): VpnConfig[] {
   try {
     const raw = JSON.parse(localStorage.getItem(CONFIGS_KEY) || '[]');
-    if (Array.isArray(raw)) return raw.filter((c) => c && typeof c.name === 'string');
+    if (!Array.isArray(raw)) return [];
+    // Older saves keyed records by the typed name; re-key by the canonical name
+    // and collapse aliases (the later entry wins, as its file overwrote the other).
+    const byName = new Map<string, VpnConfig>();
+    for (const c of raw) {
+      if (!c || typeof c.name !== 'string') continue;
+      const name = canonicalTunnelName(c.name);
+      if (!name) continue;
+      byName.set(name, { ...c, name, label: typeof c.label === 'string' ? c.label : c.name });
+    }
+    return [...byName.values()];
   } catch { /* ignore */ }
   return [];
 }
@@ -90,6 +109,9 @@ export function VpnManager() {
   // Dashboard card update the moment this panel connects or disconnects.
   const { status: ks, refresh: refreshKs } = useKillswitchStatus();
   const [ksBusy, setKsBusy] = useState(false);
+  // Last arm failure, kept on screen (a toast is too short-lived for a list of
+  // endpoints that couldn't be resolved). Cleared by the next successful change.
+  const [ksError, setKsError] = useState<{ msg: string; items: string[]; dir?: string } | null>(null);
   const armed = ks?.armed ?? false;
   const tunnelUp = ks?.tunnel_found ?? false;
   const tunnelKnown = ks !== undefined;
@@ -98,6 +120,7 @@ export function VpnManager() {
     if (tunnelKnown && !tunnelUp) connectedServer = null; // only forget on a real "no tunnel" read
   }, [tunnelUp, tunnelKnown]);
   // The server we know is carrying the tunnel (null when up but unidentified).
+  const labelFor = (n: string | null) => { const c = configs.find((x) => x.name === n); return c ? labelOf(c) : (n ?? ''); };
   const activeName = connected && connectedServer && configs.some((c) => c.name === connectedServer) ? connectedServer : null;
 
   // Ping every server's endpoint and rank fastest → slowest. Each batch gets a
@@ -145,9 +168,9 @@ export function VpnManager() {
   const markCycled = () => { setCanReconnect(true); try { localStorage.setItem(CYCLED_KEY, '1'); } catch { /* best-effort */ } };
 
   const doConnect = useCallback(async (server: string): Promise<boolean> => {
-    const res = await invoke<{ ok: boolean; error?: string; killswitch_error?: string | null }>('vpn_connect', { server });
+    const res = await invoke<{ ok: boolean; error?: string; killswitch_error?: string | null; note?: string | null }>('vpn_connect', { server });
     if (res?.ok) {
-      connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}`, 'ok'); void refreshKs();
+      connectedServer = server; setConnected(true); addAudit('VPN', `Connected: ${server}${res.note ? ` (${res.note})` : ''}`, 'ok'); void refreshKs();
       // The tunnel is up but the kill switch couldn't add its permit — the
       // previous filters stay armed, so traffic may be blocked until re-armed.
       if (res.killswitch_error) {
@@ -180,7 +203,7 @@ export function VpnManager() {
     setBusy(true);
     const ok = await doConnect(selected);
     setBusy(false);
-    if (ok) showNotif(`Connected to ${selected}`, '✓');
+    if (ok) showNotif(`Connected to ${labelFor(selected)}`, '✓');
   };
 
   const disconnect = async () => {
@@ -200,7 +223,7 @@ export function VpnManager() {
     await new Promise((r) => setTimeout(r, 600));
     const ok = await doConnect(selected);
     setBusy(false);
-    showNotif(ok ? `Reconnected to ${selected}` : 'Reconnect failed', ok ? '✓' : '✕');
+    showNotif(ok ? `Reconnected to ${labelFor(selected)}` : 'Reconnect failed', ok ? '✓' : '✕');
   };
 
   // Switch the active location from the picker: select it, and if a tunnel is
@@ -208,29 +231,43 @@ export function VpnManager() {
   const switchTo = async (name: string) => {
     setSelected(name);
     setPickerOpen(false);
-    if (!connected) { showNotif(`Location set to ${name}`, '✓'); return; }
+    if (!connected) { showNotif(`Location set to ${labelFor(name)}`, '✓'); return; }
     setBusy(true);
     if (!(await doDisconnect())) { setBusy(false); return; }
     await new Promise((r) => setTimeout(r, 600));
     const ok = await doConnect(name);
     setBusy(false);
     markCycled();
-    showNotif(ok ? `Switched to ${name}` : 'Switch failed', ok ? '✓' : '✕');
+    showNotif(ok ? `Switched to ${labelFor(name)}` : 'Switch failed', ok ? '✓' : '✕');
   };
 
-  const importConfig = async () => {
-    const name = impName.trim();
-    if (!name) { showNotif('Give the server a name', '⚠'); return; }
+  const importConfig = async (replace = false) => {
+    const label = impName.trim();
+    if (!label) { showNotif('Give the server a name', '⚠'); return; }
+    if (!canonicalTunnelName(label)) { showNotif('Use letters, digits, - or _ in the name', '⚠'); return; }
     if (!impRaw.includes('[Interface]') || !impRaw.includes('[Peer]')) { showNotif('That doesn\'t look like a WireGuard .conf', '⚠'); return; }
-    const res = await invoke<{ ok: boolean; error?: string }>('import_wg_config', { raw: impRaw, name });
-    if (res?.ok) {
+    const res = await invoke<{ ok: boolean; name?: string; exists?: boolean; error?: string }>('import_wg_config', { raw: impRaw, name: label, replace });
+    if (res && !res.ok && res.exists && res.name) {
+      const existing = configs.find((c) => c.name === res.name);
+      showConfirm(
+        `Replace "${existing ? labelOf(existing) : res.name}"?`,
+        `"${label}" is saved as tunnel "${res.name}", and a tunnel with that name already exists${existing ? ` ("${labelOf(existing)}")` : ''}. Replacing overwrites its WireGuard configuration and keys. To keep both, choose a name that differs in letters or digits, not only in spaces or symbols.`,
+        () => void importConfig(true),
+        undefined,
+        { confirmLabel: 'Replace', cancelLabel: 'Keep the existing one' },
+      );
+      return;
+    }
+    if (res?.ok && res.name) {
+      const name = res.name; // the backend's canonical name is the identity
       const country = impCountry || deriveCountryCode(impLoc);
-      const location = impLoc.trim() || (country ? countryName(country) : name);
-      const cfg: VpnConfig = { name, host: parseEndpoint(impRaw), location, country };
+      const location = impLoc.trim() || (country ? countryName(country) : label);
+      const cfg: VpnConfig = { name, label, host: parseEndpoint(impRaw), location, country };
       const next = [...configs.filter((c) => c.name !== name), cfg];
       setConfigs(next); saveConfigs(next); setSelected(name);
       setImpName(''); setImpCountry(''); setImpLoc(''); setImpRaw('');
-      showNotif(`Imported "${name}"`, '✓'); addAudit('VPN', `Config imported: ${name}`, 'ok');
+      showNotif(name === label ? `Imported "${label}"` : `Imported "${label}" as tunnel "${name}"`, '✓');
+      addAudit('VPN', `Config imported: ${label}${name !== label ? ` (tunnel ${name})` : ''}${replace ? ', replaced the existing one' : ''}`, 'ok');
       // No explicit pingAll() here: it would close over the OLD config list.
       // The [pingAll] effect re-runs with the new list on the next render.
     } else {
@@ -250,8 +287,20 @@ export function VpnManager() {
       setKsBusy(true);
       const res = await invoke<KillswitchStatus>('vpn_killswitch', { enable: enabling });
       setKsBusy(false);
-      if (res?.ok) showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', '✓');
-      else { const msg = res?.error || 'Kill switch change failed (desktop app / admin required)'; showNotif(msg, '✕'); addAudit('KILL SWITCH', msg, 'warn'); }
+      if (res?.ok) {
+        setKsError(null);
+        if (res.armed && res.warning) {
+          showNotif('Kill switch armed — with a caveat, see the kill switch card', '⚠');
+          addAudit('KILL SWITCH', res.warning, 'warn');
+        } else {
+          showNotif(res.armed ? 'Kill switch armed — WFP filters live' : 'Kill switch disarmed', '✓');
+        }
+      } else {
+        const msg = res?.error || 'Kill switch change failed (desktop app / admin required)';
+        setKsError({ msg, items: res?.endpoint_errors ?? [], dir: res?.config_dir });
+        showNotif(enabling ? 'Kill switch NOT armed — see the kill switch card' : msg, '✕');
+        addAudit('KILL SWITCH', msg, 'warn');
+      }
       void refreshKs();
     };
     if (enabling && !tunnelUp) {
@@ -259,8 +308,15 @@ export function VpnManager() {
     } else { void act(); }
   };
 
+  // What the live filters let through to reach the VPN server(s): hostnames
+  // with the addresses they resolved to, flagged when last-known addresses
+  // stand in for a failed lookup.
+  const permitText = (ks?.endpoint_hosts ?? [])
+    .map((h) => (h.source === 'literal' ? h.endpoint : `${h.endpoint} → ${h.addrs.join(', ')}${h.source === 'snapshot' ? ' (last-known)' : ''}`))
+    .join('; ') || (ks?.endpoints ?? []).join(', ');
+
   const tunnelText = !ks && !connected ? 'unknown' : connected ? 'up' : 'down';
-  const tunnelName = connected ? (activeName ?? 'unidentified tunnel') : (selected || '—');
+  const tunnelName = connected ? (activeName ? labelFor(activeName) : 'unidentified tunnel') : (selected ? labelFor(selected) : '—');
   const activePing = pings[activeName ?? selected];
 
   return (
@@ -315,7 +371,7 @@ export function VpnManager() {
                 type="button"
                 className="btn-reset hw-loc-main"
                 aria-pressed={isSel}
-                aria-label={`Select ${c.location} (${c.name})`}
+                aria-label={`Select ${c.location} (${labelOf(c)})`}
                 onClick={() => setSelected(c.name)}>
                 <span className="hw-radio" aria-hidden />
                 <span className="hw-flag" aria-hidden>{code ? <span className="flag">{flagEmoji(code)}</span> : <Globe size={14} strokeWidth={1.75} />}</span>
@@ -324,11 +380,11 @@ export function VpnManager() {
                     {c.location}
                     {activeName === c.name && <span className="sec-badge badge-ok">active</span>}
                   </span>
-                  <span className="sec-desc mono hw-ellipsis">{code ? `${countryName(code)} · ` : ''}{c.host || c.name}</span>
+                  <span className="sec-desc mono hw-ellipsis">{code ? `${countryName(code)} · ` : ''}{c.host || labelOf(c)}</span>
                 </span>
               </button>
               <span className={`num hw-ping ${pingTone(ms)}`}>{pingText(ms)}</span>
-              <button type="button" className="btn btn-quiet" aria-label={`Forget ${c.name}`} onClick={() => forget(c.name)}>Forget</button>
+              <button type="button" className="btn btn-quiet" aria-label={`Forget ${labelOf(c)}`} onClick={() => forget(c.name)}>Forget</button>
             </div>
           );
         })}
@@ -346,12 +402,34 @@ export function VpnManager() {
             <div className="sec-name">Block traffic outside the tunnel</div>
             <div className="sec-desc">
               {tunnelUp ? <span className="hw-tone-ok">tunnel detected ({ks?.tunnel_count ?? 1})</span> : <span className="hw-tone-warn">no tunnel up</span>}
-              {ks?.endpoints?.length ? <> · permitted endpoints: <span className="mono">{ks.endpoints.join(', ')}</span></> : null}
+              {armed ? (permitText
+                ? <> · VPN endpoints permitted: <span className="mono">{permitText}</span></>
+                : <> · <span className="hw-tone-warn">no VPN endpoint permitted</span></>) : null}
             </div>
           </div>
           <span className={`sec-badge ${armed ? 'badge-ok' : 'badge-neutral'}`} aria-hidden>{ksBusy ? 'saving' : armed ? 'armed' : 'off'}</span>
           <Switch label={`Kill switch: ${armed ? 'armed' : 'off'}`} checked={armed} disabled={ksBusy} onChange={(next) => { if (next !== armed) void toggleKillswitch(); }} />
         </div>
+        {armed && ks?.warning && (
+          <div className="alert alert-warn mt8" role="status">
+            <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+            <div>{ks.warning}</div>
+          </div>
+        )}
+        {ksError && (
+          <div className="alert alert-danger mt8" role="alert">
+            <span className="alert-icon"><TriangleAlert size={16} strokeWidth={1.75} aria-hidden /></span>
+            {ksError.items.length ? (
+              <div>
+                <b>Kill switch not armed.</b> No address could be permitted for these VPN endpoints, so those servers could not connect while armed:
+                {ksError.items.map((x) => <div key={x} className="mono">{x}</div>)}
+                Check your connection/DNS, or fix or delete that <span className="mono">.conf</span>
+                {ksError.dir ? <> in <span className="mono">{ksError.dir}</span></> : null} (Forget only hides a server
+                from the list above), then try again.
+              </div>
+            ) : <div>{ksError.msg}</div>}
+          </div>
+        )}
         <p className="hw-para">
           Installs Windows Filtering Platform (WFP) filters in a dynamic Base Filtering Engine session, evaluated in the
           kernel network stack. When the tunnel drops, every non-loopback packet not going through the tunnel or to its
@@ -424,7 +502,7 @@ export function VpnManager() {
                     aria-pressed={isSel}
                     onClick={() => void switchTo(c.name)}
                     disabled={busy}
-                    title={`Switch to ${c.name}`}
+                    title={`Switch to ${labelOf(c)}`}
                   >
                     <span className="hw-flag" aria-hidden>{code ? <span className="flag">{flagEmoji(code)}</span> : <Globe size={14} strokeWidth={1.75} />}</span>
                     <span className="hw-pick-text">
@@ -432,7 +510,7 @@ export function VpnManager() {
                         {code ? countryName(code) : c.location}
                         {activeName === c.name && <span className="sec-badge badge-ok">active</span>}
                       </span>
-                      <span className="hw-pick-sub">{c.name}</span>
+                      <span className="hw-pick-sub">{labelOf(c)}</span>
                     </span>
                     <span className={`num hw-ping ${pingTone(ms)}`}>{pingText(ms)}</span>
                   </button>

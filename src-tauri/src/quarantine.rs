@@ -43,7 +43,7 @@ pub fn store_dir() -> PathBuf {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+    !id.is_empty() && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 fn scramble(buf: &mut [u8], offset: u64) {
@@ -91,14 +91,39 @@ fn refuse_path(path: &Path) -> Option<&'static str> {
     None
 }
 
+static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A collision-resistant id (nanosecond time, process id, in-process sequence,
+/// hash prefix) whose `.qdata` file this call has created exclusively.
+fn reserve_entry(dir: &Path, sha256: &str) -> Result<(String, PathBuf, std::fs::File), String> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let pid = std::process::id();
+    let hash: String = sha256.chars().filter(|c| c.is_ascii_hexdigit()).take(12).collect();
+    let hash = if hash.is_empty() { "0".to_string() } else { hash.to_ascii_lowercase() };
+    for _ in 0..32 {
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = format!("{nanos:x}-{pid:x}-{seq:x}-{hash}");
+        let data_path = dir.join(format!("{id}.qdata"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&data_path) {
+            Ok(f) => return Ok((id, data_path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Can't write quarantine: {e}")),
+        }
+    }
+    Err("Couldn't reserve a unique quarantine id".into())
+}
+
 /// Quarantine `path`. Returns the new entry.
 pub fn quarantine(path: &Path, sha256: &str, level: &str, reason: &str) -> Result<Entry, String> {
     if let Some(why) = refuse_path(path) {
         return Err(why.into());
     }
     let dir = store_dir();
-    let id = format!("{:x}-{}", now(), &sha256.get(..12).unwrap_or("000000000000"));
-    let data_path = dir.join(format!("{id}.qdata"));
+    // Reserve a unique id: create_new on the payload file means two quarantines
+    // in the same instant (even of identical files) can never share — or
+    // overwrite — each other's record, and cleanup below only ever removes the
+    // files THIS call created.
+    let (id, data_path, mut dst) = reserve_entry(&dir, sha256)?;
     let meta_path = dir.join(format!("{id}.json"));
 
     let mut ads = path.as_os_str().to_owned();
@@ -106,9 +131,17 @@ pub fn quarantine(path: &Path, sha256: &str, level: &str, reason: &str) -> Resul
     let zone_identifier = std::fs::read_to_string(&ads).ok().filter(|s| s.len() < 4096);
 
     let size = {
-        let mut src = std::fs::File::open(path).map_err(|e| format!("Can't read the file: {e}"))?;
-        let mut dst = std::fs::File::create(&data_path).map_err(|e| format!("Can't write quarantine: {e}"))?;
-        copy_scrambled(&mut src, &mut dst).map_err(|e| {
+        let mut src = match std::fs::File::open(path) {
+            Ok(f) => f,
+            Err(e) => {
+                drop(dst);
+                let _ = std::fs::remove_file(&data_path);
+                return Err(format!("Can't read the file: {e}"));
+            }
+        };
+        let copied = copy_scrambled(&mut src, &mut dst);
+        drop(dst);
+        copied.map_err(|e| {
             let _ = std::fs::remove_file(&data_path);
             format!("Copy failed: {e}")
         })?
@@ -125,7 +158,17 @@ pub fn quarantine(path: &Path, sha256: &str, level: &str, reason: &str) -> Resul
         zone_identifier,
     };
     let json = serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?;
-    if let Err(e) = std::fs::write(&meta_path, json) {
+    // create_new: never replace an existing record.
+    let wrote = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&meta_path)
+        .and_then(|mut f| f.write_all(&json));
+    if let Err(e) = wrote {
+        // Only remove the record if this call created it (AlreadyExists ⇒ not ours).
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            let _ = std::fs::remove_file(&meta_path);
+        }
         let _ = std::fs::remove_file(&data_path);
         return Err(format!("Can't write quarantine record: {e}"));
     }
@@ -273,6 +316,23 @@ mod tests {
         assert!(valid_id("18f2a-abcdef012345"));
         assert!(!valid_id("..\\..\\x"));
         assert!(!valid_id(""));
+    }
+
+    #[test]
+    fn identical_files_in_the_same_instant_get_separate_records() {
+        let dir = std::env::temp_dir().join(format!("gl-q-dup-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.exe"), dir.join("b.exe"));
+        std::fs::write(&a, b"MZ same bytes").unwrap();
+        std::fs::write(&b, b"MZ same bytes").unwrap();
+        let ea = quarantine(&a, "0123456789abcdef", "suspicious", "t").unwrap();
+        let eb = quarantine(&b, "0123456789abcdef", "suspicious", "t").unwrap();
+        assert_ne!(ea.id, eb.id);
+        assert!(valid_id(&ea.id) && valid_id(&eb.id));
+        assert_eq!(restore(&ea.id).unwrap(), a.display().to_string());
+        assert_eq!(restore(&eb.id).unwrap(), b.display().to_string());
+        assert!(a.exists() && b.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

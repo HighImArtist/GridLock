@@ -149,7 +149,9 @@ pub async fn cpu_tune_apply(boost_mode: u32, max_state: u32) -> Value {
                 return serde_json::json!({ "ok": false,
                     "error": "Couldn't read the current CPU power settings to back them up — nothing changed." });
             };
-            let _ = crate::restore::capture(
+            // Both originals are saved before either setting changes; a backup
+            // that can't be saved stops the whole apply.
+            if let Err(e) = crate::restore::capture(
                 "cpu_tune",
                 "CPU Performance Tuning",
                 crate::restore::RestoreTarget::PowerValueIndex {
@@ -160,7 +162,9 @@ pub async fn cpu_tune_apply(boost_mode: u32, max_state: u32) -> Value {
                     original_dc: dc,
                 },
                 false,
-            );
+            ) {
+                return serde_json::json!({ "ok": false, "error": crate::restore::not_saved(&e) });
+            }
         }
 
         // Boost mode applies to AC + DC; processor throttle max to AC (as before).

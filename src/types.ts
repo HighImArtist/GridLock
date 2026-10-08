@@ -199,8 +199,26 @@ export interface KillswitchStatus {
   armed: boolean;
   tunnel_found?: boolean;
   tunnel_count?: number;
+  /** Outer-tunnel addresses the live filters permit (empty while disarmed). */
   endpoints?: string[];
+  /** Per configured endpoint: where its permitted addresses came from. */
+  endpoint_hosts?: KillswitchEndpoint[];
+  /** Hostnames whose fresh DNS lookup failed while armed, so the
+   *  last-known-good addresses were used instead. */
+  snapshot_used?: string[];
+  /** Non-fatal caveat about the armed filter set. */
+  warning?: string | null;
+  /** Arm refused: one line per endpoint that couldn't be parsed or resolved. */
+  endpoint_errors?: string[];
+  /** Folder holding the imported .conf files (set with endpoint_errors). */
+  config_dir?: string;
   error?: string;
+}
+
+export interface KillswitchEndpoint {
+  endpoint: string;
+  source: 'literal' | 'dns' | 'snapshot';
+  addrs: string[];
 }
 
 // Result of `policy_guard_status` / `policy_guard_arm` / `policy_guard_disarm`.
