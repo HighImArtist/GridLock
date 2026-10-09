@@ -4,10 +4,11 @@
 // rounds: the user makes the change (a switch on this page, a router setting,
 // a cable) and GridLock records what it can see changed.
 import { useId, useState } from 'react';
-import { Check, Gamepad2, Play, RotateCcw, Square, TriangleAlert, Undo2 } from 'lucide-react';
+import { Check, Gamepad2, Play, Radar, RotateCcw, Square, TriangleAlert, Undo2 } from 'lucide-react';
 import { invoke, listen } from '../ipc';
 import { addAudit } from '../ui/audit';
 import { showConfirm } from '../ui/confirm';
+import { restartAsAdmin } from '../ui/elevation';
 import { createStore, useStore } from '../ui/jobs';
 import {
   compare, condAt, headline, MAX_PAIRS, MIN_PAIRS, SOLID_PAIRS, switchBefore, totalRounds,
@@ -175,10 +176,7 @@ function Setup({ otherRunning }: { otherRunning: boolean }) {
       <div className="gp-field gp-wide">
         <label htmlFor={`${id}-t`}>Game server</label>
         <input id={`${id}-t`} type="text" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="203.0.113.7, eu1.example.net or host:port" spellCheck={false} autoComplete="off" />
-        <span className="gp-help">
-          Find it in the game's network stats, or open Resource Monitor → Network → Network Activity during a match: it's the remote address
-          with the most traffic for the game's process. Matchmaking may put you on another server next time; test against one you play on.
-        </span>
+        <Detect onPick={(ip) => setTarget(ip)} />
       </div>
       <div className="gp-field gp-wide">
         <span>Probe</span>
@@ -218,6 +216,88 @@ function Setup({ otherRunning }: { otherRunning: boolean }) {
         {otherRunning && <span className="lat-meta">Waiting for the latency test to finish.</span>}
         {labelA.trim() !== '' && labelA.trim() === labelB.trim() && <span className="lat-meta">Give A and B different names.</span>}
       </div>
+    </div>
+  );
+}
+
+// ── Finding the server ────────────────────────────────────────────────
+interface Candidate { pid: number; process: string | null; ip: string; port: number; packets_per_s: number; kbps: number; private: boolean }
+interface DetectReply { ok: boolean; error?: string; needs_admin?: boolean; seconds?: number; events?: number; candidates?: Candidate[] }
+
+function Detect({ onPick }: { onPick: (ip: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [reply, setReply] = useState<DetectReply | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setReply(null);
+    setPicked(null);
+    const r = await invoke<DetectReply>('gamepath_detect');
+    setBusy(false);
+    if (r?.needs_admin) {
+      showConfirm('Administrator needed', `${r.error ?? 'This needs administrator rights.'} Restart GridLock as administrator now?`,
+        () => { void restartAsAdmin(); }, undefined, { confirmLabel: 'Restart as admin' });
+      return;
+    }
+    setReply(r ?? { ok: false, error: 'Detection is only available in the GridLock app.' });
+  };
+  const list = reply?.ok ? reply.candidates ?? [] : [];
+  return (
+    <div className="gp-detect">
+      <div className="gp-detect-row">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run()}>
+          <Radar aria-hidden strokeWidth={1.75} /> {busy ? 'Listening for 8 seconds…' : 'Find it from a running game'}
+        </button>
+        <span className="gp-help">
+          Alt-Tab out during a match (not a lobby) and click: GridLock watches which servers each app sends game traffic to. It reads
+          Windows' network events, so it needs administrator rights, and it only counts packets: nothing is recorded or sent.
+        </span>
+      </div>
+      {busy && <div className="lat-bar gp-detect-bar" aria-hidden><span /></div>}
+      {reply && !reply.ok && (
+        <div className="opt-note opt-warn" role="status"><TriangleAlert size={14} strokeWidth={1.75} aria-hidden /> {reply.error}</div>
+      )}
+      {reply?.ok && list.length === 0 && (
+        <div className="opt-note" role="status">
+          {reply.events
+            ? 'No app was sending a steady stream of game traffic. Make sure a match is running, then try again.'
+            : 'Windows reported no outgoing UDP at all while GridLock listened. Make sure a match is running; if it was, detection may not work on this PC: use Resource Monitor → Network instead.'}
+        </div>
+      )}
+      {list.length > 0 && (
+        <div className="lat-table-wrap">
+          <table className="lat-table gp-cands">
+            <caption className="sr-only">Steady outgoing traffic, busiest first</caption>
+            <thead>
+              <tr><th>App</th><th>Server</th><th className="r" title="Datagrams this PC sent per second">Packets/s</th><th className="r">Sent</th><th /></tr>
+            </thead>
+            <tbody>
+              {list.map((c, i) => {
+                const key = `${c.pid}-${c.ip}-${c.port}`;
+                return (
+                  <tr key={key}>
+                    <td>{c.process ?? `PID ${c.pid}`}{i === 0 && <span className="sec-badge badge-ok gp-top">busiest</span>}</td>
+                    <td className="num">{c.ip.includes(':') ? `[${c.ip}]` : c.ip}:{c.port}{c.private && <span className="lat-sub"> local network</span>}</td>
+                    <td className="r num">{Math.round(c.packets_per_s)}</td>
+                    <td className="r num">{c.kbps < 1000 ? `${Math.round(c.kbps)} kbps` : `${(c.kbps / 1000).toFixed(1)} Mbps`}</td>
+                    <td className="r">
+                      <button type="button" className="btn btn-ghost" aria-pressed={picked === key} onClick={() => { setPicked(key); onPick(c.ip); }}>
+                        {picked === key ? <><Check aria-hidden strokeWidth={1.75} /> Using</> : 'Use'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list.length > 0 && (
+        <span className="gp-help">
+          The game's own process with the most packets is usually the match server; voice chat is often a second, smaller stream.
+          The port shown is the game's UDP port: it's not a TCP port, so use Ping (or TCP with a port the server accepts).
+        </span>
+      )}
     </div>
   );
 }

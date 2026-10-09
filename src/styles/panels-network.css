@@ -117,6 +117,15 @@
 .gp-bad { color: var(--orange); }
 .gp-seg { margin-bottom: 0; align-self: flex-start; }
 .gp-actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 0; }
+.gp-detect { display: grid; gap: 8px; margin-top: 4px; }
+.gp-detect-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.gp-detect-row .btn { flex-shrink: 0; }
+.gp-detect-row .gp-help { flex: 1 1 320px; }
+.gp-detect-bar > span { width: 40%; animation: gp-scan 1.4s ease-in-out infinite alternate; }
+@keyframes gp-scan { from { transform: translateX(0); } to { transform: translateX(150%); } }
+@media (prefers-reduced-motion: reduce) { .gp-detect-bar > span { animation: none; width: 100%; opacity: 0.5; } }
+.gp-cands td { vertical-align: middle; }
+.gp-top { margin-left: 8px; }
 .gp-summary { display: flex; gap: 16px; flex-wrap: wrap; padding: 2px 0 8px; }
 .gp-summary b { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 .gp-plan { list-style: none; display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 8px; padding: 0; }
