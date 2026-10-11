@@ -35,8 +35,17 @@ The script will:
 - Install GridLock to `C:\Program Files\GridLock` (one UAC prompt; an msiexec
   "reboot required" result is reported, not treated as a failure).
 
+Faster builds (all optional):
+
+| Option | What it does |
+|---|---|
+| `.\install.ps1 -DefenderExclusion` | Asks Microsoft Defender to skip the build output and Rust toolchain folders (asks for YES, one UAC prompt). Undo: `-RemoveDefenderExclusion`. |
+| `.\install.ps1 -FastLink` | Links with Rust's bundled `rust-lld` instead of MSVC `link.exe`. |
+| `.\tools\setup-devdrive.ps1` | Windows 11 22H2+: creates a Dev Drive (ReFS virtual disk, re-attached at startup) and clones GridLock onto it. Try `-DryRun` first; undo with `-Remove`. |
+
 Notes:
-- First build takes several minutes (full Rust release compile).
+- First build takes several minutes (full Rust release compile); `npm ci` is skipped
+  when `package-lock.json` hasn't changed since the last install.
 - MSVC Build Tools ("Desktop development with C++") are required by Rust on Windows —
   the script warns if they're missing.
 - GridLock starts **without** admin (per-user tweaks work as-is). For the WFP kill
