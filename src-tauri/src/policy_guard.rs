@@ -55,7 +55,7 @@ fn write_state(v: &serde_json::Value) -> Result<(), String> {
 }
 
 fn windir() -> String {
-    std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string())
+    crate::watchdog::windows_dir()
 }
 
 // The .cip CiTool/BFE keeps under CodeIntegrity while the policy is live.

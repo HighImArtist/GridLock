@@ -296,7 +296,7 @@ fn service_state(svc: &str) -> ValueProbe {
 /// Absent from an IO/permission Error (the latter ⇒ fail closed). Catches
 /// game-bundled kernel drivers that register no persistent service.
 fn driver_state(file: &str) -> ValueProbe {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let root = crate::watchdog::windows_dir();
     let path = std::path::Path::new(&root)
         .join("System32")
         .join("drivers")

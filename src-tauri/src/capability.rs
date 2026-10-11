@@ -75,7 +75,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 // Physical drive number behind the system volume (e.g. C: → disk 0).
 fn boot_disk_number() -> Option<u32> {
-    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let windir = crate::watchdog::windows_dir();
     let drive: String = windir.chars().take(2).collect(); // "C:"
     let path = wide(&format!("\\\\.\\{drive}"));
     unsafe {

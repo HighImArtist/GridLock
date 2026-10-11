@@ -78,7 +78,7 @@ pub fn ps_quote(s: &str) -> String {
 // working directory from hijacking every system call GridLock makes.
 #[cfg(target_os = "windows")]
 static PWSH_PATH: Lazy<String> = Lazy::new(|| {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let root = crate::watchdog::windows_dir();
     let abs = format!(
         "{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
         root

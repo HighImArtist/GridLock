@@ -1898,7 +1898,7 @@ try {
 
 fn netsh_wlan() -> Option<String> {
     use std::os::windows::process::CommandExt;
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let root = crate::watchdog::windows_dir();
     let exe = format!("{root}\\System32\\netsh.exe");
     let out = std::process::Command::new(exe)
         .args(["wlan", "show", "interfaces"])
@@ -2393,7 +2393,7 @@ pub fn set_autotuning(level: &str) -> Result<(), String> {
     let Some(level) = normalize_autotune(level) else {
         return Err(format!("'{level}' isn't a valid auto-tuning level"));
     };
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let root = crate::watchdog::windows_dir();
     let out = std::process::Command::new(format!("{root}\\System32\\netsh.exe"))
         .args(["interface", "tcp", "set", "global"])
         .arg(format!("autotuninglevel={level}"))

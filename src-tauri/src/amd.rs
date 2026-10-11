@@ -1161,7 +1161,7 @@ pub async fn amd_open(target: String) -> Value {
 
 // ── BCD timer overrides (removal only) ───────────────────────
 fn bcdedit(args: &[&str]) -> Result<String, String> {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let root = crate::watchdog::windows_dir();
     let exe = format!("{root}\\System32\\bcdedit.exe");
     let out = std::process::Command::new(exe)
         .args(args)

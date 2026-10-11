@@ -563,7 +563,7 @@ pub fn diag_memory_test() -> Value {
         return json!({ "ok": false, "needs_admin": true,
             "error": "Windows Memory Diagnostic needs administrator rights. Restart GridLock as administrator." });
     }
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let root = crate::watchdog::windows_dir();
     let exe = format!("{root}\\System32\\MdSched.exe");
     let mut c = std::process::Command::new(&exe);
     #[cfg(target_os = "windows")]

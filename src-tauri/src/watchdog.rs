@@ -121,15 +121,27 @@ pub enum Confirm {
 }
 
 // ── Persistence location ─────────────────────────────────────
+/// The Windows directory as the SYSTEM reports it (`C:\Windows`) — never
+/// `%SystemRoot%`/`%windir%`: a standard user can override those for their own
+/// processes (HKCU\Environment), and an elevated GridLock inherits them, so a
+/// tool path built from them could run the user's program as administrator.
+pub fn windows_dir() -> String {
+    use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+    let mut buf = [0u16; 260];
+    let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    if n > 0 && n < buf.len() {
+        String::from_utf16_lossy(&buf[..n])
+    } else {
+        "C:\\Windows".to_string()
+    }
+}
+
 /// `<Windows drive>:\ProgramData`, derived from the system Windows directory —
 /// NOT from `%ProgramData%`. The app runs with the user's environment (which a
 /// standard user can redirect via HKCU\Environment) and the service trusts what
 /// it finds here, so the location must not be user-steerable.
 pub fn program_data() -> PathBuf {
-    use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
-    let mut buf = [0u16; 260];
-    let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
-    let win = if n > 0 && n < buf.len() { String::from_utf16_lossy(&buf[..n]) } else { String::new() };
+    let win = windows_dir();
     let drive = match win.as_bytes() {
         [d, b':', ..] if d.is_ascii_alphabetic() => format!("{}:", *d as char),
         _ => "C:".to_string(),
@@ -166,6 +178,12 @@ pub fn harden_data_dir() {
 // it. (OI)(CI) so new state files inherit the lockdown. Runs once per process;
 // best-effort via the absolute-path icacls (needs admin/SYSTEM — a non-elevated
 // app's attempt fails harmlessly and the next elevated run or the service fixes it).
+//
+// The grant is applied to the DIRECTORY only; existing children are then reset to
+// inherit from it. An earlier version ran `/inheritance:r /grant:r …(OI)(CI)` with
+// /T, which could leave a FILE with its inherited ACEs stripped and nothing
+// granted — an empty DACL that even an elevated GridLock can't read ("couldn't
+// read …restore_manifest.json: Access is denied"). `/reset` repairs such files.
 fn harden_data_dir_acls(dir: &Path) {
     use std::os::windows::process::CommandExt;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -173,7 +191,7 @@ fn harden_data_dir_acls(dir: &Path) {
     if DONE.swap(true, Ordering::SeqCst) {
         return;
     }
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let root = windows_dir();
     let icacls = format!("{root}\\System32\\icacls.exe");
     let _ = std::process::Command::new(&icacls)
         .arg(dir)
@@ -184,7 +202,6 @@ fn harden_data_dir_acls(dir: &Path) {
         .arg(dir)
         .args([
             "/inheritance:r",
-            "/T",
             "/C",
             "/Q",
             "/grant:r",
@@ -193,6 +210,32 @@ fn harden_data_dir_acls(dir: &Path) {
         ])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .status();
+    // Everything already inside: inherit exactly the directory's lockdown (and
+    // drop any extra ACEs a pre-hardening file carried). Owners are untouched.
+    let _ = std::process::Command::new(&icacls)
+        .arg(dir.join("*"))
+        .args(["/reset", "/T", "/C", "/Q"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status();
+}
+
+/// Repair a data-dir file an elevated GridLock can't open: reset its ACL to
+/// inherit the directory's (SYSTEM + Administrators). Only for a file owned by
+/// SYSTEM or Administrators — one GridLock itself wrote — so a file someone else
+/// planted is never made readable as if it were trusted. Returns whether the
+/// reset ran successfully.
+pub fn repair_inherited_acl(path: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    if !marker_owner_trusted(path) {
+        return false;
+    }
+    let root = windows_dir();
+    std::process::Command::new(format!("{root}\\System32\\icacls.exe"))
+        .arg(path)
+        .args(["/reset", "/C", "/Q"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// True when `path` is owned by LocalSystem or BUILTIN\Administrators — i.e. it
@@ -653,6 +696,21 @@ pub fn apply_regop(op: &RegOp) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_dir_ignores_a_user_set_systemroot() {
+        let real = windows_dir();
+        let prev = std::env::var_os("SystemRoot");
+        std::env::set_var("SystemRoot", "C:\\Users\\Public\\evil");
+        let after = windows_dir();
+        match prev {
+            Some(v) => std::env::set_var("SystemRoot", v),
+            None => std::env::remove_var("SystemRoot"),
+        }
+        assert_eq!(after, real);
+        assert!(!after.to_ascii_lowercase().contains("evil"));
+        assert!(after.len() >= 3 && after.as_bytes()[1] == b':', "{after}");
+    }
 
     #[test]
     fn look_alike_letters_fold_like_windows() {
