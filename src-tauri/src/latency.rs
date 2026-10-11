@@ -1135,6 +1135,11 @@ pub(crate) struct LoadShared {
     status_errors: AtomicU32,
     http_status: AtomicU16,
     last_error: Mutex<Option<String>>,
+    /// Cloudflare answered 429: every stream stops at once (retrying only makes
+    /// the block longer) and the phase ends.
+    pub(crate) rate_limited: AtomicBool,
+    /// Its Retry-After, in seconds (0 = not given).
+    pub(crate) retry_after_s: AtomicU32,
 }
 
 impl LoadShared {
@@ -1149,10 +1154,15 @@ impl LoadShared {
     }
     fn note_ureq(&self, e: &ureq::Error) {
         match e {
-            ureq::Error::Status(code, _) => {
+            ureq::Error::Status(code, resp) => {
                 if !self.stop.load(Ordering::Relaxed) {
                     self.http_status.store(*code, Ordering::Relaxed);
                     self.status_errors.fetch_add(1, Ordering::Relaxed);
+                    if *code == 429 {
+                        let secs = resp.header("Retry-After").and_then(parse_retry_after).unwrap_or(0);
+                        self.retry_after_s.store(secs.min(u32::MAX as u64) as u32, Ordering::Relaxed);
+                        self.rate_limited.store(true, Ordering::Relaxed);
+                    }
                 }
                 self.note(format!("HTTP {code}"));
             }
@@ -1185,7 +1195,7 @@ pub(crate) fn start_download(ip: IpAddr) -> Load {
             std::thread::spawn(move || {
                 let a = agent(ip);
                 let mut buf = vec![0u8; 256 * 1024];
-                while !sh.stop.load(Ordering::Relaxed) && sh.bytes.load(Ordering::Relaxed) < DOWN_BYTES_CAP {
+                while !sh.stop.load(Ordering::Relaxed) && !sh.rate_limited.load(Ordering::Relaxed) && sh.bytes.load(Ordering::Relaxed) < DOWN_BYTES_CAP {
                     match a.get(&url).call() {
                         Ok(resp) => {
                             let mut r = resp.into_reader();
@@ -1204,7 +1214,9 @@ pub(crate) fn start_download(ip: IpAddr) -> Load {
                         }
                         Err(e) => {
                             sh.note_ureq(&e);
-                            std::thread::sleep(Duration::from_millis(300));
+                            if !sh.rate_limited.load(Ordering::Relaxed) {
+                                std::thread::sleep(Duration::from_millis(300));
+                            }
                         }
                     }
                 }
@@ -1255,7 +1267,7 @@ pub(crate) fn start_upload(ip: IpAddr) -> Load {
             let (sh, url, data) = (sh.clone(), url.clone(), data.clone());
             std::thread::spawn(move || {
                 let a = agent(ip);
-                while !sh.stop.load(Ordering::Relaxed) && sh.bytes.load(Ordering::Relaxed) < UP_BYTES_CAP {
+                while !sh.stop.load(Ordering::Relaxed) && !sh.rate_limited.load(Ordering::Relaxed) && sh.bytes.load(Ordering::Relaxed) < UP_BYTES_CAP {
                     let body = UpBody { data: data.clone(), pos: 0, sh: sh.clone() };
                     let res = a
                         .post(&url)
@@ -1264,7 +1276,7 @@ pub(crate) fn start_upload(ip: IpAddr) -> Load {
                         .send(body);
                     if let Err(e) = res {
                         sh.note_ureq(&e);
-                        if !sh.stop.load(Ordering::Relaxed) {
+                        if !sh.stop.load(Ordering::Relaxed) && !sh.rate_limited.load(Ordering::Relaxed) {
                             std::thread::sleep(Duration::from_millis(300));
                         }
                     }
@@ -1273,6 +1285,64 @@ pub(crate) fn start_upload(ip: IpAddr) -> Load {
         })
         .collect();
     Load { sh, handles }
+}
+
+// ── Rate limiting ────────────────────────────────────────────
+// speed.cloudflare.com answers 429 after a lot of test traffic from one
+// connection (several tests or A/B rounds in a row). Retrying makes the block
+// longer, so the first 429 ends the test, and no new load starts until the wait
+// Cloudflare asked for (or a default, when it doesn't say) has passed.
+
+/// When Cloudflare gives no Retry-After.
+const RATE_LIMIT_DEFAULT_S: u64 = 180;
+/// Unix seconds before which no new GridLock load is started.
+static BLOCKED_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+/// Retry-After as delay-seconds. (The HTTP-date form isn't used by Cloudflare's
+/// speed-test endpoints; it falls back to the default wait.)
+pub fn parse_retry_after(v: &str) -> Option<u64> {
+    v.trim().parse::<u64>().ok()
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The wait to honour for a 429, in seconds: Cloudflare's, kept within 30 s–1 h.
+pub fn rate_limit_wait_s(retry_after_s: u64) -> u64 {
+    if retry_after_s == 0 { RATE_LIMIT_DEFAULT_S } else { retry_after_s.clamp(30, 3600) }
+}
+
+/// Record a 429 from this load; returns how long to wait.
+pub(crate) fn note_rate_limit(sh: &LoadShared) -> u64 {
+    let wait = rate_limit_wait_s(sh.retry_after_s.load(Ordering::Relaxed) as u64);
+    BLOCKED_UNTIL.fetch_max(unix_now() + wait, Ordering::SeqCst);
+    wait
+}
+
+/// Seconds left before a new load may start (None: go ahead).
+pub(crate) fn rate_limit_remaining() -> Option<u64> {
+    let until = BLOCKED_UNTIL.load(Ordering::SeqCst);
+    let now = unix_now();
+    (until > now).then(|| until - now)
+}
+
+fn fmt_wait(s: u64) -> String {
+    if s < 90 { format!("{s} seconds") } else { format!("{} minutes", s.div_ceil(60)) }
+}
+
+pub(crate) fn rate_limit_message(wait_s: u64) -> String {
+    format!(
+        "Cloudflare's speed-test server is limiting this connection (HTTP 429, too many requests). That happens after several tests or A/B rounds in a row. GridLock stopped straight away so the limit doesn't get longer. Try again in about {}.",
+        fmt_wait(wait_s)
+    )
+}
+
+pub(crate) fn rate_limit_refusal(remaining_s: u64) -> String {
+    format!(
+        "Cloudflare's speed-test server limited this connection a moment ago (HTTP 429). Starting more load now would only make that longer: try again in about {}.",
+        fmt_wait(remaining_s)
+    )
 }
 
 // ── Coordinator ──────────────────────────────────────────────
@@ -1303,6 +1373,8 @@ enum Stop {
     Cancelled,
     Deadline,
     Capped,
+    /// Cloudflare answered 429 (too many requests).
+    RateLimited,
 }
 
 impl Stop {
@@ -1312,6 +1384,7 @@ impl Stop {
             Stop::Cancelled => "cancelled",
             Stop::Deadline => "deadline",
             Stop::Capped => "capped",
+            Stop::RateLimited => "rate_limited",
         }
     }
 }
@@ -1340,6 +1413,7 @@ fn run_phase(
     phase: &'static str,
     total: Duration,
     bytes: Option<(&AtomicU64, u64)>,
+    rate_limited: Option<&AtomicBool>,
     cpu: &mut CpuMeter,
     mut mark: impl FnMut(Duration),
 ) -> Stop {
@@ -1358,6 +1432,9 @@ fn run_phase(
         }
         if el >= total {
             return Stop::Done;
+        }
+        if rate_limited.is_some_and(|r| r.load(Ordering::Relaxed)) {
+            return Stop::RateLimited;
         }
         if let Some((b, cap)) = bytes {
             if b.load(Ordering::Relaxed) >= cap {
@@ -1541,7 +1618,7 @@ fn load_phase(ctx: &Ctx, name: &'static str, load: Load, cpu: &mut CpuMeter, cap
         status_errors: sh.status_errors.load(Ordering::Relaxed),
         iface: if_index.and_then(if_octets),
     };
-    let stop = run_phase(ctx, name, LOAD, Some((&sh.bytes, cap)), cpu, |el| {
+    let stop = run_phase(ctx, name, LOAD, Some((&sh.bytes, cap)), Some(&sh.rate_limited), cpu, |el| {
         if el >= RAMP && measure.is_none() {
             measure = Some(snap(ctx));
         }
@@ -1642,7 +1719,7 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
 
     // Idle (adapter counters around it: traffic during the baseline).
     let idle_if0 = if_index.and_then(if_octets);
-    let s = run_phase(&ctx, "idle", IDLE, None, &mut cpu, |_| {});
+    let s = run_phase(&ctx, "idle", IDLE, None, None, &mut cpu, |_| {});
     let idle_mark = PhaseMark { name: "idle", start_ms: 0, measure_ms: 0, end_ms: now_ms(&ctx) };
     let idle_if1 = if_index.and_then(if_octets);
     if s == Stop::Cancelled {
@@ -1655,12 +1732,16 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
     if down_stop == Stop::Cancelled {
         return cancelled(probes);
     }
+    if down_stop == Stop::RateLimited {
+        stop_probes(probes);
+        return Err((false, rate_limit_message(note_rate_limit(&down_sh))));
+    }
     let mut cooldown_mark = None;
     let mut up: Option<(PhaseMark, Stop, LoadMarks, Arc<LoadShared>)> = None;
     if down_stop != Stop::Deadline {
         // Cooldown: let the queues drain before loading the other direction.
         let c_start = now_ms(&ctx);
-        let s = run_phase(&ctx, "cooldown", COOLDOWN, None, &mut cpu, |_| {});
+        let s = run_phase(&ctx, "cooldown", COOLDOWN, None, None, &mut cpu, |_| {});
         cooldown_mark = Some(PhaseMark { name: "cooldown", start_ms: c_start, measure_ms: c_start, end_ms: now_ms(&ctx) });
         if s == Stop::Cancelled {
             return cancelled(probes);
@@ -1669,6 +1750,10 @@ fn run_test(app: &AppHandle) -> Result<LatencyResult, (bool, String)> {
             let u = load_phase(&ctx, "upload", start_upload(addr.ip()), &mut cpu, UP_BYTES_CAP, if_index);
             if u.1 == Stop::Cancelled {
                 return cancelled(probes);
+            }
+            if u.1 == Stop::RateLimited {
+                stop_probes(probes);
+                return Err((false, rate_limit_message(note_rate_limit(&u.3))));
             }
             up = Some(u);
         }
@@ -1807,6 +1892,9 @@ impl Drop for RunGuard {
 /// refused (`busy`).
 #[tauri::command]
 pub async fn latency_run(app: AppHandle) -> Value {
+    if let Some(left) = rate_limit_remaining() {
+        return json!({ "ok": false, "rate_limited": true, "retry_in_s": left, "error": rate_limit_refusal(left) });
+    }
     if RUNNING.swap(true, Ordering::SeqCst) {
         return json!({ "ok": false, "busy": true, "error": "A latency test is already running." });
     }
@@ -2490,6 +2578,27 @@ mod tests {
         assert_eq!(normalize_autotune(""), None);
         assert!(AUTOTUNE_CAPPED.contains(&AUTOTUNE_CAP_LEVEL));
         assert!(AUTOTUNE_CAPPED.iter().all(|l| AUTOTUNE_LEVELS.contains(l)));
+    }
+
+    #[test]
+    fn rate_limits_are_honoured_not_retried() {
+        assert_eq!(parse_retry_after(" 120 "), Some(120));
+        assert_eq!(parse_retry_after("Wed, 21 Oct 2026 07:28:00 GMT"), None);
+        // No Retry-After: the default wait; otherwise Cloudflare's, kept sane.
+        assert_eq!(rate_limit_wait_s(0), RATE_LIMIT_DEFAULT_S);
+        assert_eq!(rate_limit_wait_s(5), 30);
+        assert_eq!(rate_limit_wait_s(600), 600);
+        assert_eq!(rate_limit_wait_s(86_400), 3600);
+        // A 429 blocks new load for that long.
+        let sh = LoadShared::default();
+        sh.retry_after_s.store(240, Ordering::Relaxed);
+        assert_eq!(note_rate_limit(&sh), 240);
+        let left = rate_limit_remaining().expect("blocked after a 429");
+        assert!((230..=240).contains(&left), "{left}");
+        assert!(rate_limit_message(240).contains("about 4 minutes"));
+        assert!(rate_limit_refusal(45).contains("about 45 seconds"));
+        BLOCKED_UNTIL.store(0, Ordering::SeqCst);
+        assert_eq!(rate_limit_remaining(), None);
     }
 
     #[test]
