@@ -183,6 +183,11 @@ $stage = Join-Path $env:TEMP 'GridLock-install'
 New-Item -ItemType Directory -Force $stage | Out-Null
 $staged = Join-Path $stage $msi.Name
 Copy-Item -LiteralPath $msi.FullName -Destination $staged -Force
+# A copy of an EFS-encrypted MSI stays encrypted, and SYSTEM can't read it (1620).
+if ((Get-Item -LiteralPath $staged).Attributes -band [IO.FileAttributes]::Encrypted) {
+    [IO.File]::Decrypt($staged)
+    Write-Host "      The MSI was EFS-encrypted; installing from a decrypted copy." -ForegroundColor DarkGray
+}
 if ((Get-FileHash -Path $staged -Algorithm SHA256).Hash -ne $sha) { Write-Fail "Copying the MSI to $stage changed it — not installing"; exit 1 }
 $log = Join-Path $stage 'install.log'
 $p = Start-Process msiexec.exe -ArgumentList "/i `"$staged`" /qb /norestart /L*v `"$log`"" -Verb RunAs -Wait -PassThru
@@ -201,6 +206,9 @@ switch ($p.ExitCode) {
             default { 'see the log' }
         }
         Write-Fail "msiexec exited with code $($p.ExitCode): $why."
+        if ((Get-Item -LiteralPath $staged -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::Encrypted) {
+            Write-Host "      The package is still EFS-encrypted, which Windows Installer can't read: run  cipher /d `"$staged`"  and install it again." -ForegroundColor DarkGray
+        }
         if (Test-Path $log) {
             Write-Host "      Log: $log — last relevant lines:" -ForegroundColor DarkGray
             Get-Content $log -ErrorAction SilentlyContinue |
