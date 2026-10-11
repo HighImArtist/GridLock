@@ -1,16 +1,16 @@
-# ============================================================================
-# build-msi.ps1 — one-shot GridLock release build (works from a fresh clone)
+﻿# ============================================================================
+# build-msi.ps1 - one-shot GridLock release build (works from a fresh clone)
 # ----------------------------------------------------------------------------
 #   powershell -ExecutionPolicy Bypass -File .\build-msi.ps1            # build + sign
 #   powershell -ExecutionPolicy Bypass -File .\build-msi.ps1 -NoSign    # build only
-#   … -FastLink   link with Rust's bundled rust-lld instead of MSVC link.exe
+#   ... -FastLink   link with Rust's bundled rust-lld instead of MSVC link.exe
 #                 (faster links; opt-in until it's proven on more machines)
 #
 # Steps:
 #   1. npm ci (only if node_modules doesn't match package-lock.json).
 #   2. Ensure a sidecar file exists at binaries/gridlock-svc-<host triple>.exe.
 #      tauri.conf.json `externalBin` points there and tauri-build's build.rs
-#      fails (ResourcePathNotFound) if it is missing — even when building the
+#      fails (ResourcePathNotFound) if it is missing - even when building the
 #      sidecar itself. binaries/ is gitignored, so a fresh clone gets an empty
 #      placeholder first to break that chicken-and-egg.
 #   3. Build gridlock-svc FROM SOURCE (cargo --locked) and stage the real exe over
@@ -40,7 +40,7 @@ Push-Location $root
 try {
   # Host triple (what tauri-build looks for when no --target is given).
   $rustcInfo = & rustc -vV
-  if ($LASTEXITCODE -ne 0) { throw 'rustc -vV failed — is Rust installed?' }
+  if ($LASTEXITCODE -ne 0) { throw 'rustc -vV failed - is Rust installed?' }
   $triple = (($rustcInfo | Select-String '^host:\s*(\S+)').Matches[0].Groups[1].Value)
   if (-not $triple) { throw 'could not determine host triple from rustc -vV' }
   $sidecar = Join-Path $binDir "gridlock-svc-$triple.exe"
@@ -56,7 +56,7 @@ try {
       [Environment]::SetEnvironmentVariable($linkerVar, 'rust-lld.exe', 'Process')
       Write-Host "      -FastLink: linking with rust-lld ($lld)" -ForegroundColor DarkGray
     } else {
-      Write-Host "      -FastLink: rust-lld not found in this toolchain ($lld) — using the default linker" -ForegroundColor Yellow
+      Write-Host "      -FastLink: rust-lld not found in this toolchain ($lld) - using the default linker" -ForegroundColor Yellow
     }
   }
 
@@ -65,7 +65,7 @@ try {
   $lockHash = (Get-FileHash (Join-Path $root 'package-lock.json') -Algorithm SHA256).Hash
   $stamp = Join-Path $root 'node_modules/.gridlock-lock.sha256'
   if ((Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $lockHash)) {
-    Write-Host '[1/6] npm dependencies match package-lock.json — skipping npm ci.' -ForegroundColor DarkGray
+    Write-Host '[1/6] npm dependencies match package-lock.json - skipping npm ci.' -ForegroundColor DarkGray
   } else {
     Write-Host '[1/6] npm ci (node_modules missing or out of date)...' -ForegroundColor Cyan
     Invoke-Native 'npm ci' { npm.cmd ci }
@@ -111,6 +111,15 @@ try {
   $msi = Get-ChildItem (Join-Path $tauri 'target/release/bundle/msi/*.msi') |
          Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $msi) { throw 'no MSI produced' }
+
+  # A repo inside an EFS-encrypted folder produces an encrypted MSI. Windows
+  # Installer opens packages as SYSTEM, which can't read the user's EFS files
+  # (msiexec 1620 "could not be opened"), and other PCs can't either. Ship it
+  # decrypted.
+  if ((Get-Item -LiteralPath $msi.FullName).Attributes -band [IO.FileAttributes]::Encrypted) {
+    [IO.File]::Decrypt($msi.FullName)
+    Write-Host '      The MSI was EFS-encrypted (encrypted folder): decrypted it so Windows Installer and other PCs can open it.' -ForegroundColor DarkGray
+  }
 
   if (-not $NoSign) {
     Write-Host '[6/6] Signing MSI (sign.ps1)...' -ForegroundColor Cyan

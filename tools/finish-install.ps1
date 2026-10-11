@@ -1,4 +1,4 @@
-# GridLock — elevated install step. Installs the freshly-built SIGNED MSI and
+﻿# GridLock — elevated install step. Installs the freshly-built SIGNED MSI and
 # verifies the installed binary. Launched elevated via Start-Process -Verb RunAs
 # (normal software install — one UAC prompt). Does NOT modify any certificate
 # store; machine-wide trust is a separate, user-approved decision.
