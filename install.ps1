@@ -142,9 +142,19 @@ Write-OK "Building commit $commit"
 
 # ── Build ────────────────────────────────────────────────────────────────────
 Write-Step 3 "Installing npm dependencies (npm ci — exact package-lock versions)…"
-npm.cmd ci
-Assert-Exit 'npm ci'
-Write-OK "npm dependencies ready"
+# npm ci wipes and reinstalls node_modules every time. Skip it when
+# package-lock.json hasn't changed since the last successful install (the stamp
+# lives inside node_modules, so npm ci's wipe also removes it).
+$lockHash = (Get-FileHash (Join-Path $repoDir 'package-lock.json') -Algorithm SHA256).Hash
+$stamp = Join-Path $repoDir 'node_modules\.gridlock-lock.sha256'
+if ((Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $lockHash)) {
+    Write-OK "npm dependencies unchanged since the last install — skipping npm ci"
+} else {
+    npm.cmd ci
+    Assert-Exit 'npm ci'
+    Set-Content -Path $stamp -Value $lockHash -NoNewline
+    Write-OK "npm dependencies ready"
+}
 
 Write-Step 4 "Building GridLock via build-msi.ps1 (svc sidecar + Vite + Rust release, --locked — first build takes several minutes)…"
 # build-msi.ps1 builds the gridlock-svc sidecar from source first (a fresh clone
@@ -162,14 +172,43 @@ Write-OK "SHA256 (your local build): $sha"
 # ── Install ──────────────────────────────────────────────────────────────────
 Write-Step 5 "Installing GridLock (UAC prompt)…"
 Get-Process GridLock -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-$p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qb /norestart" -Verb RunAs -Wait -PassThru
+# The Windows Installer service (SYSTEM) opens the package, not this user. It
+# can't follow a junction/subst/mapped drive letter that only exists in this
+# session, or read a folder whose ACL leaves SYSTEM out or that is EFS-encrypted
+# — msiexec then fails with 1620. Install from a copy in %TEMP%, which SYSTEM can
+# always read, and keep a verbose log for anything else.
+$stage = Join-Path $env:TEMP 'GridLock-install'
+New-Item -ItemType Directory -Force $stage | Out-Null
+$staged = Join-Path $stage $msi.Name
+Copy-Item -LiteralPath $msi.FullName -Destination $staged -Force
+if ((Get-FileHash -Path $staged -Algorithm SHA256).Hash -ne $sha) { Write-Fail "Copying the MSI to $stage changed it — not installing"; exit 1 }
+$log = Join-Path $stage 'install.log'
+$p = Start-Process msiexec.exe -ArgumentList "/i `"$staged`" /qb /norestart /L*v `"$log`"" -Verb RunAs -Wait -PassThru
 $rebootNeeded = $false
 switch ($p.ExitCode) {
     0       { }
     3010    { $rebootNeeded = $true }   # ERROR_SUCCESS_REBOOT_REQUIRED
     1641    { $rebootNeeded = $true }   # ERROR_SUCCESS_REBOOT_INITIATED
-    default { Write-Fail "msiexec exited with code $($p.ExitCode)"; exit 1 }
+    1602    { Write-Fail "The install was cancelled (UAC prompt or installer window closed)."; exit 1 }
+    1618    { Write-Fail "Another installation is in progress (Windows Update or another installer). Wait for it to finish, then re-run."; exit 1 }
+    default {
+        $why = switch ($p.ExitCode) {
+            1619 { 'the package could not be found or opened' }
+            1620 { 'Windows Installer could not open the package' }
+            1603 { 'a fatal error occurred during installation' }
+            default { 'see the log' }
+        }
+        Write-Fail "msiexec exited with code $($p.ExitCode): $why."
+        if (Test-Path $log) {
+            Write-Host "      Log: $log — last relevant lines:" -ForegroundColor DarkGray
+            Get-Content $log -ErrorAction SilentlyContinue |
+                Select-String -Pattern 'Return value 3|error|Error \d+|Note: 1:' |
+                Select-Object -Last 8 | ForEach-Object { Write-Host "      $($_.Line)" -ForegroundColor DarkGray }
+        }
+        exit 1
+    }
 }
+Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
 Write-OK "GridLock installed to $env:ProgramFiles\GridLock"
 if ($rebootNeeded) { Write-Warn "Windows reports a reboot is required to finish the install (msiexec $($p.ExitCode))." }
 

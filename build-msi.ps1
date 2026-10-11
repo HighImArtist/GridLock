@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\build-msi.ps1 -NoSign    # build only
 #
 # Steps:
-#   1. npm ci (only if node_modules is missing).
+#   1. npm ci (only if node_modules doesn't match package-lock.json).
 #   2. Ensure a sidecar file exists at binaries/gridlock-svc-<host triple>.exe.
 #      tauri.conf.json `externalBin` points there and tauri-build's build.rs
 #      fails (ResourcePathNotFound) if it is missing — even when building the
@@ -43,11 +43,16 @@ try {
   if (-not $triple) { throw 'could not determine host triple from rustc -vV' }
   $sidecar = Join-Path $binDir "gridlock-svc-$triple.exe"
 
-  if (-not (Test-Path (Join-Path $root 'node_modules'))) {
-    Write-Host '[1/6] npm ci (node_modules missing)...' -ForegroundColor Cyan
-    Invoke-Native 'npm ci' { npm.cmd ci }
+  # npm ci only when node_modules doesn't match package-lock.json (the stamp
+  # install.ps1 writes too). A present-but-stale node_modules is reinstalled.
+  $lockHash = (Get-FileHash (Join-Path $root 'package-lock.json') -Algorithm SHA256).Hash
+  $stamp = Join-Path $root 'node_modules/.gridlock-lock.sha256'
+  if ((Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $lockHash)) {
+    Write-Host '[1/6] npm dependencies match package-lock.json — skipping npm ci.' -ForegroundColor DarkGray
   } else {
-    Write-Host '[1/6] node_modules present — skipping npm ci.' -ForegroundColor DarkGray
+    Write-Host '[1/6] npm ci (node_modules missing or out of date)...' -ForegroundColor Cyan
+    Invoke-Native 'npm ci' { npm.cmd ci }
+    Set-Content -Path $stamp -Value $lockHash -NoNewline
   }
 
   Write-Host "[2/6] Building gridlock-svc sidecar (release, --locked, $triple)..." -ForegroundColor Cyan
