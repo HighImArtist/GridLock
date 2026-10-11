@@ -142,9 +142,19 @@ Write-OK "Building commit $commit"
 
 # ── Build ────────────────────────────────────────────────────────────────────
 Write-Step 3 "Installing npm dependencies (npm ci — exact package-lock versions)…"
-npm.cmd ci
-Assert-Exit 'npm ci'
-Write-OK "npm dependencies ready"
+# npm ci wipes and reinstalls node_modules every time. Skip it when
+# package-lock.json hasn't changed since the last successful install (the stamp
+# lives inside node_modules, so npm ci's wipe also removes it).
+$lockHash = (Get-FileHash (Join-Path $repoDir 'package-lock.json') -Algorithm SHA256).Hash
+$stamp = Join-Path $repoDir 'node_modules\.gridlock-lock.sha256'
+if ((Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $lockHash)) {
+    Write-OK "npm dependencies unchanged since the last install — skipping npm ci"
+} else {
+    npm.cmd ci
+    Assert-Exit 'npm ci'
+    Set-Content -Path $stamp -Value $lockHash -NoNewline
+    Write-OK "npm dependencies ready"
+}
 
 Write-Step 4 "Building GridLock via build-msi.ps1 (svc sidecar + Vite + Rust release, --locked — first build takes several minutes)…"
 # build-msi.ps1 builds the gridlock-svc sidecar from source first (a fresh clone
