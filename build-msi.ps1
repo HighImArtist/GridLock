@@ -3,6 +3,8 @@
 # ----------------------------------------------------------------------------
 #   powershell -ExecutionPolicy Bypass -File .\build-msi.ps1            # build + sign
 #   powershell -ExecutionPolicy Bypass -File .\build-msi.ps1 -NoSign    # build only
+#   … -FastLink   link with Rust's bundled rust-lld instead of MSVC link.exe
+#                 (faster links; opt-in until it's proven on more machines)
 #
 # Steps:
 #   1. npm ci (only if node_modules doesn't match package-lock.json).
@@ -21,7 +23,7 @@
 # Local-only: never publishes. npm/npx are called as *.cmd so Windows
 # PowerShell 5.1 passes `--` through to the Tauri CLI unchanged.
 # ============================================================================
-param([switch]$NoSign)
+param([switch]$NoSign, [switch]$FastLink)
 
 $ErrorActionPreference = 'Stop'
 $root   = $PSScriptRoot
@@ -42,6 +44,21 @@ try {
   $triple = (($rustcInfo | Select-String '^host:\s*(\S+)').Matches[0].Groups[1].Value)
   if (-not $triple) { throw 'could not determine host triple from rustc -vV' }
   $sidecar = Join-Path $binDir "gridlock-svc-$triple.exe"
+
+  # -FastLink: Rust's bundled LLVM linker. Set for this build only (env var,
+  # restored in `finally`), so nothing about the machine or repo changes.
+  $linkerVar = "CARGO_TARGET_$($triple.ToUpperInvariant().Replace('-', '_'))_LINKER"
+  $prevLinker = [Environment]::GetEnvironmentVariable($linkerVar, 'Process')
+  if ($FastLink) {
+    $sysroot = (& rustc --print sysroot).Trim()
+    $lld = Join-Path $sysroot "lib/rustlib/$triple/bin/rust-lld.exe"
+    if (Test-Path $lld) {
+      [Environment]::SetEnvironmentVariable($linkerVar, 'rust-lld.exe', 'Process')
+      Write-Host "      -FastLink: linking with rust-lld ($lld)" -ForegroundColor DarkGray
+    } else {
+      Write-Host "      -FastLink: rust-lld not found in this toolchain ($lld) — using the default linker" -ForegroundColor Yellow
+    }
+  }
 
   # npm ci only when node_modules doesn't match package-lock.json (the stamp
   # install.ps1 writes too). A present-but-stale node_modules is reinstalled.
@@ -109,5 +126,6 @@ try {
   Write-Host "SHA256: $hash" -ForegroundColor Green
 }
 finally {
+  if ($linkerVar) { [Environment]::SetEnvironmentVariable($linkerVar, $prevLinker, 'Process') }
   Pop-Location
 }

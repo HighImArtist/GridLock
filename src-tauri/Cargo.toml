@@ -80,7 +80,10 @@ windows = { version = "0.62", features = [
 
 [profile.release]
 panic = "abort"
-codegen-units = 1
-lto = true
+# Thin LTO + parallel codegen instead of fat LTO with one codegen unit: measured
+# on a 4-core build, a clean release build 379 s -> 195 s and a rebuild after a
+# one-file change 180 s -> 76 s, for a 24% larger exe (7.0 -> 8.7 MB).
+codegen-units = 16
+lto = "thin"
 opt-level = "s"
 strip = true

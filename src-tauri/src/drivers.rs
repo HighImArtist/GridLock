@@ -428,7 +428,7 @@ fn ps_stream(cmd: &str, env: &[(&str, &str)], mut on_line: impl FnMut(&str)) -> 
     use std::process::{Command, Stdio};
     #[cfg(target_os = "windows")]
     use std::os::windows::process::CommandExt;
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let root = crate::watchdog::windows_dir();
     let abs = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
     let exe = if std::path::Path::new(&abs).exists() { abs } else { "powershell".to_string() };
     let hardened = format!(

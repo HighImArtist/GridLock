@@ -812,8 +812,8 @@ fn validate_wg_config(text: &str) -> Result<(), String> {
 // Administrators and the current user only. Without this the directory inherits
 // ProgramData's default ACL, under which any authenticated standard user could
 // read another user's private keys. Strips inheritance and re-grants an explicit
-// minimal DACL (well-known SIDs avoid localized group-name issues); /T also
-// re-hardens any configs imported before this fix. Runs once per process.
+// minimal DACL (well-known SIDs avoid localized group-name issues); existing
+// configs are reset to inherit it. Runs once per process.
 fn harden_vpn_dir_acls(dir: &std::path::Path) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
@@ -826,11 +826,19 @@ fn harden_vpn_dir_acls(dir: &std::path::Path) {
     if let Some(sid) = util::current_user_sid() {
         grants.push(format!("*{sid}:(OI)(CI)F"));
     }
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-    let _ = std::process::Command::new(format!("{root}\\System32\\icacls.exe"))
+    let icacls = format!("{}\\System32\\icacls.exe", crate::watchdog::windows_dir());
+    // The grant on the directory only, then existing configs reset to inherit it:
+    // (OI)(CI) grants applied with /T after /inheritance:r could leave a FILE
+    // with no ACEs at all, unreadable even by an elevated GridLock.
+    let _ = std::process::Command::new(&icacls)
         .arg(dir)
-        .args(["/inheritance:r", "/T", "/C", "/Q", "/grant:r"])
+        .args(["/inheritance:r", "/C", "/Q", "/grant:r"])
         .args(&grants)
+        .creation_flags(util::NO_WINDOW)
+        .status();
+    let _ = std::process::Command::new(&icacls)
+        .arg(dir.join("*"))
+        .args(["/reset", "/T", "/C", "/Q"])
         .creation_flags(util::NO_WINDOW)
         .status();
 }

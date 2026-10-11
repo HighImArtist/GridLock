@@ -6,11 +6,13 @@
 #   git clone https://github.com/Con-ctrl-OS/GridLock.git
 #   cd GridLock
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
+#   … -FastLink   link with Rust's bundled rust-lld (faster builds; opt-in)
 # (Or run it from anywhere — it clones into %USERPROFILE%\GridLock if you
 #  aren't already inside a checkout.)
 # ─────────────────────────────────────────────────────────────────────────────
 
 #Requires -Version 5.1
+param([switch]$FastLink)
 $ErrorActionPreference = 'Stop'
 
 $REPO_URL = 'https://github.com/Con-ctrl-OS/GridLock.git'
@@ -159,7 +161,7 @@ if ((Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $lockHash)) {
 Write-Step 4 "Building GridLock via build-msi.ps1 (svc sidecar + Vite + Rust release, --locked — first build takes several minutes)…"
 # build-msi.ps1 builds the gridlock-svc sidecar from source first (a fresh clone
 # has none), then the app + MSI. -NoSign: a local collaborator build is unsigned.
-& (Join-Path $repoDir 'build-msi.ps1') -NoSign
+& (Join-Path $repoDir 'build-msi.ps1') -NoSign -FastLink:$FastLink
 if (-not $?) { Write-Fail "Build failed — see output above"; exit 1 }
 
 $msi = Get-ChildItem 'src-tauri\target\release\bundle\msi\*.msi' |

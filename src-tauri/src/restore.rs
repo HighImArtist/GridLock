@@ -364,12 +364,35 @@ fn load(store: Store, path: &Path) -> Result<Loaded, String> {
     if store == Store::User && is_link(path) {
         return Err(format!("{} is a link, so GridLock won't read it", path.display()));
     }
-    let m = read_manifest(path)?;
+    if store == Store::Machine {
+        repair_if_denied(path);
+    }
+    let m = read_manifest(path).map_err(|e| {
+        if store == Store::Machine && crate::regcore::is_elevated() && e.contains("denied") {
+            format!(
+                "{e}. Its permissions are broken; in an administrator PowerShell run: icacls \"{}\" /reset /T",
+                path.parent().map(|d| d.display().to_string()).unwrap_or_default()
+            )
+        } else {
+            e
+        }
+    })?;
     let (entries, ignored) = match store {
         Store::Machine => (m.entries, Vec::new()),
         Store::User => m.entries.into_iter().partition(|e| user_store_admits(&e.target).is_ok()),
     };
     Ok(Loaded { store, path: path.to_path_buf(), entries, ignored })
+}
+
+/// An elevated GridLock that can't even open the machine store hit a file whose
+/// ACL was emptied by an older hardening pass: reset it to inherit the folder's
+/// SYSTEM + Administrators grant (only when GridLock itself owns it).
+fn repair_if_denied(path: &Path) {
+    if let Err(e) = std::fs::File::open(path) {
+        if e.kind() == std::io::ErrorKind::PermissionDenied && crate::regcore::is_elevated() && crate::watchdog::repair_inherited_acl(path) {
+            eprintln!("[restore] reset the permissions of {}", path.display());
+        }
+    }
 }
 
 fn save(l: &Loaded) -> Result<(), String> {
