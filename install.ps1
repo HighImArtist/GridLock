@@ -7,12 +7,15 @@
 #   cd GridLock
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
 #   … -FastLink   link with Rust's bundled rust-lld (faster builds; opt-in)
+#   … -DefenderExclusion        ask Microsoft Defender to skip scanning the build
+#                               folders (much faster Rust builds; asks first, UAC)
+#   … -RemoveDefenderExclusion  undo that, then exit
 # (Or run it from anywhere — it clones into %USERPROFILE%\GridLock if you
 #  aren't already inside a checkout.)
 # ─────────────────────────────────────────────────────────────────────────────
 
 #Requires -Version 5.1
-param([switch]$FastLink)
+param([switch]$FastLink, [switch]$DefenderExclusion, [switch]$RemoveDefenderExclusion)
 $ErrorActionPreference = 'Stop'
 
 $REPO_URL = 'https://github.com/Con-ctrl-OS/GridLock.git'
@@ -136,6 +139,70 @@ Set-Location $repoDir
 $commit = git rev-parse --short HEAD
 Assert-Exit 'git rev-parse'
 Write-OK "Building commit $commit"
+
+# -- Optional: Microsoft Defender exclusion for the build folders --------------
+# Real-time scanning of every file the Rust compiler writes often makes builds
+# 1.5-2x slower. Excluding ONLY the build output and the Rust toolchain folders
+# avoids that; nothing else is touched. Opt-in, confirmed, reversible.
+function Get-BuildExclusionPaths {
+    $roots = @((Get-Item -LiteralPath $repoDir).FullName)
+    $it = Get-Item -LiteralPath $repoDir
+    # Defender matches the real path: add it too when the checkout is a link.
+    if ($it.LinkType -and $it.Target) {
+        $t = @($it.Target)[0]
+        if (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path (Split-Path $it.FullName -Parent) $t }
+        $roots += $t
+    }
+    $paths = @($roots | ForEach-Object { Join-Path $_ 'src-tauri\target' })
+    $paths += $(if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' })
+    $paths += $(if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' })
+    $paths | ForEach-Object { $_.TrimEnd('\') } | Select-Object -Unique
+}
+
+# Add-/Remove-MpPreference need administrator rights: run just that in an
+# elevated Windows PowerShell, then read the list back to confirm it took.
+function Set-BuildExclusion([bool]$remove) {
+    $paths = @(Get-BuildExclusionPaths)
+    $list = ($paths | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ','
+    $script = @'
+$ErrorActionPreference = 'Stop'
+$paths = @(__PATHS__)
+try {
+  __VERB__ -ExclusionPath $paths
+  $now = @((Get-MpPreference).ExclusionPath)
+  $bad = if (__REMOVE__) { @($paths | Where-Object { $now -contains $_ }) } else { @($paths | Where-Object { $now -notcontains $_ }) }
+  if ($bad.Count) { exit 2 } else { exit 0 }
+} catch { exit 1 }
+'@
+    $script = $script.Replace('__PATHS__', $list).Replace('__VERB__', $(if ($remove) { 'Remove-MpPreference' } else { 'Add-MpPreference' })).Replace('__REMOVE__', $(if ($remove) { '$true' } else { '$false' }))
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $ps = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    try {
+        $p = Start-Process $ps -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc" -Verb RunAs -Wait -PassThru -WindowStyle Hidden
+    } catch {
+        Write-Warn "Defender exclusion skipped: the administrator prompt was declined."
+        return
+    }
+    $what = if ($remove) { 'removed' } else { 'added' }
+    switch ($p.ExitCode) {
+        0 { Write-OK "Defender exclusions $what for:"; $paths | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkGray } }
+        2 { Write-Warn "Defender didn't keep the change (a policy, Tamper Protection or another antivirus manages Defender here)." }
+        default { Write-Warn "Couldn't change Defender's exclusions (Defender may be off or replaced by another antivirus). The build continues without it." }
+    }
+}
+
+if ($RemoveDefenderExclusion) {
+    Set-BuildExclusion $true
+    Write-Host "      Nothing else was changed. Run install.ps1 again to build." -ForegroundColor DarkGray
+    exit 0
+}
+if ($DefenderExclusion) {
+    Write-Warn "-DefenderExclusion: Microsoft Defender will stop scanning these folders:"
+    Get-BuildExclusionPaths | ForEach-Object { Write-Host "      $_" -ForegroundColor White }
+    Write-Host "      They hold only compiler output and the Rust toolchain. Undo any time with -RemoveDefenderExclusion." -ForegroundColor DarkGray
+    $answer = Read-Host "      Type YES to add the exclusion (anything else skips it)"
+    if ($answer -ceq 'YES') { Set-BuildExclusion $false } else { Write-Host "      Skipped." -ForegroundColor DarkGray }
+}
 
 # ── VirusTotal scanner (bring-your-own-key at RUNTIME) ───────────────────────
 # Nothing is baked into the build. After install, enter a free VirusTotal API key
