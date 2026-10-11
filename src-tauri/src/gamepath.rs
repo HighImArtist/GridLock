@@ -235,6 +235,11 @@ fn run_round(app: &AppHandle, target: &str, method: Method, port: Option<u16>, l
     };
     let path = if_index.map(latency::path_info).unwrap_or_default();
     let settings = settings_snapshot();
+    if load != LoadKind::None {
+        if let Some(left) = latency::rate_limit_remaining() {
+            return Err((false, latency::rate_limit_refusal(left)));
+        }
+    }
     let cf = match load {
         LoadKind::None => None,
         _ => Some(latency::resolve_host().map_err(|e| (false, format!("Background load: {e}")))?),
@@ -279,6 +284,11 @@ fn run_round(app: &AppHandle, target: &str, method: Method, port: Option<u16>, l
         }
         if el >= ramp + MEASURE {
             break Ok(());
+        }
+        if let Some(l) = &running_load {
+            if l.sh.rate_limited.load(Ordering::Relaxed) {
+                break Err((false, latency::rate_limit_message(latency::note_rate_limit(&l.sh))));
+            }
         }
         cpu.tick();
         if last_emit.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)) {
