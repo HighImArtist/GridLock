@@ -1,0 +1,111 @@
+# GridLock — status
+
+Updated 2026-12-04 (security review fixes: [SECURITY.md](SECURITY.md)).
+Architecture and safety model: [ARCHITECTURE.md](ARCHITECTURE.md). Live
+tests on the development PC: [TESTLOG.md](TESTLOG.md).
+
+**Legend:** done = implemented, wired into the UI and covered by tests;
+deviation = done, but it works differently from the legacy app (reason given);
+dropped = no meaning on that OS (reason given).
+"Tested" means automated tests on Linux: fake system roots, a simulated
+Windows (`winsim`) and offscreen UI tests. **Nothing has run on Windows, and
+nothing has run on AMD hardware.** Windows code is type-checked and
+clippy-clean for `x86_64-pc-windows-gnu` but was not linked (no MinGW or
+clang-cl here, and `ring` needs a C compiler for Windows).
+
+## Feature parity with the legacy app (README modules + the extra pages)
+
+The 18-panel layout, sidebar groups and command palette (Ctrl+K) are the
+legacy ones.
+
+| Legacy module | Linux | Windows | Notes |
+|---|---|---|---|
+| Dashboard | done | done | Specs, live CPU/RAM/GPU strip with history, protection summary, recent events. |
+| System Monitor | done | done | Grouped process table, filter, sort, pause, kill with protected-process gate. |
+| Security Center | done | done | Posture checks + hardening score; hardening switches (Linux 8, Windows legacy set); Windows: Defender quick/full scan with ETA progress, Protection boosters (switches, recommended set, strict ones confirm their caveat, passive-mode warning), Reputation page; GridLock protections (kill switch, interceptor, VirusTotal BYOK, "no updater"); audit log. Linux: ClamAV instead of Defender. |
+| EXE Interceptor | deviation | deviation | Legacy layered verdict, quarantine, VirusTotal (4/min, key in Credential Manager / Secret Service). Watches by polling every 2 s instead of a file-system hook (no extra dependency, same code on both OSes). |
+| VPN Manager | done | deviation | Connection card (state, tunnel, live down/up, ping), locations ranked by ICMP ping with country/label, connect / disconnect / reconnect / change location (one consent prompt, old tunnel restored if the new one fails), import (bound to the config's SHA-256), forget. Kill switch: Linux = GridLock's nftables switch (resolve-before-block, endpoint pinning, forwarded traffic included, re-armed on a location change, live check against the kernel). Windows = WireGuard's own "Block untunneled traffic" per tunnel (design decision), not the legacy WFP session: it blocks only while its tunnel runs, so not while disconnected and not for the short moment of a location change or restart (stated in the app; SECURITY.md #4). |
+| NVIDIA Optimizer | deviation | done | Windows: NVAPI DRS global-profile levers (7 settings incl. OpenGL-only group), one-click perf set, GPU selector (per-app DirectX GPU preference), driver info, before/after FPS proof. Linux: the same levers as keys of a GridLock application profile in `~/.nv/nvidia-application-profiles-rc` (OpenGL driver keys; no PowerMizer or pre-rendered-frames key exists); GPU selector is PRIME guidance (Linux picks the GPU per launch). |
+| AMD Optimizer | done | done | Windows (design decision): read-only detection and telemetry, Ryzen core parking (power plan), Radeon ULPS toggle, capability-gated. Linux: amdgpu performance level, power profile, power cap, X3D cache mode, EPP; OverDrive read-only (needs a kernel parameter GridLock won't set). |
+| Overclock Suite | done | done | Hardware-scanned, clamped NVIDIA profiles (core/memory offsets, power limit, fixed fan), throttle status, CPU tune levers, FPS proof. Out-of-range input is refused, never clamped silently. |
+| System Tweaks / Registry Editor | done | done | Windows: the legacy registry catalog (75 rows, generated verbatim) in its tiers, allowlist + deny-list. Linux: 15 runtime tweaks (power profile, governor, max_map_count, split-lock, swappiness, I/O schedulers, BBR, sysctl hardening). |
+| FPS Boost | done | done | "Boost everything" / "Revert all"; Windows leaves dual-CCD X3D settings alone; Linux "Gaming" bundle. One consent prompt per bundle, one restore point per tweak. FPS proof card. |
+| MSI / IRQ Affinity | deviation | done | Windows: per-device MSI mode (boot disk refused, anti-cheat gate) arming the boot watchdog; IRQ core pinning. Linux: `/proc/irq/*/smp_affinity_list` levers only; MSI is already the kernel default. |
+| DeBloater | deviation | done | Windows: curated Appx removal + winget installer. Linux: curated Flatpak/Snap/APT removal and Flatpak installer (the distro-package equivalent). |
+| Restore Points | done | done | Inline undo for every change, restore-all, per-bundle restore, boot-watchdog card; Windows System Restore point action. |
+| Troubleshooter | done | done | Diagnose (findings with fixes, incl. Windows Settings pages), repairs (sfc/dism/chkdsk/netsh/… on Windows; journal, fwupd, … on Linux), drivers (Windows Update driver search, Device Manager / Optional updates links) and firmware, Windows troubleshooter packs, anti-cheat check. |
+| Display & Monitors | deviation | done | Windows: legacy Win32 code (mode, primary, topology, HDR, gamma). Linux: kscreen-doctor / wlr-randr / xrandr; KDE has no clone or gamma, wlroots exposes modes only. Every layout change reverts after 15 s unless kept. |
+| Theme Builder | done | done | Live accent recolor + desktop guide. |
+| Network & Latency | deviation | done | Bufferbloat test with phases, grades, timeline, history (on disk, not localStorage), suggestions with levers (Windows: DO cap, QoS throttle as an action pair, TCP autotuning cap, Wi-Fi power; Linux: CAKE shaper sized from the last test, Wi-Fi power save), router guide, myths. |
+| Game path test | deviation | deviation | A/B session (ABBA rounds, 2–5 pairs) with comparison and settings diff. Server detection: Windows needs GridLock elevated (ETW capture); Linux sees connected UDP sockets only, no packet rates. |
+| Before/after FPS proof | deviation | done | Windows: PresentMon capture. Linux: reads the MangoHud log the user starts with the log key (GridLock can't hook a running game). |
+| Boot watchdog | n/a | done | `gridlock-svc`: LocalSystem service, armed only by reboot-to-revert levers (MSI mode). Locks its ProgramData folders before trusting the marker, commits once a user reaches the console desktop, replays the undo writes after the failed-boot threshold. Linux needs none: admin changes there are runtime state. |
+| Simulation / dry run | done | done | `--sim <dir>`, `--probe` read-only report. |
+
+### Deviations not tied to one page
+
+- Admin changes on Windows: one UAC prompt per change, no always-on
+  service (design decision); the watchdog service is installed only from
+  Program Files. Requests that lower protection or move VPN traffic are
+  confirmed a second time in the helper's own window.
+- Admin changes on Linux: one polkit action per request kind, so the
+  password prompt names the request.
+- No file picker: paths are typed (an exe path for the GPU preference,
+  a program name for captures).
+
+### Dropped on Linux (no meaning there)
+
+- Windows registry tweaks (Game DVR/Bar/Mode, fullscreen optimizations,
+  HAGS, MMCSS, Power Throttling, visual effects, telemetry policies): no
+  central equivalent; Linux telemetry is per-distro and opt-in.
+- Windows services / scheduled tasks, Appx, winget, WDAC Policy Guard,
+  Defender boosters, Malwarebytes, Windows troubleshooter packs, System
+  Restore: Windows components. Linux equivalents are listed above where
+  they exist (ClamAV, Flatpak/Snap/APT, journal/fwupd repairs).
+- MSI mode: MSI/MSI-X is already the kernel default; only IRQ placement is
+  offered.
+- Per-app GPU preference store: Linux chooses the GPU per launch (PRIME).
+- WFP: the Linux kill switch is nftables.
+- Boot watchdog: nothing GridLock changes on Linux survives a reboot.
+
+## Live tests on this PC
+
+See [TESTLOG.md](TESTLOG.md). Done: the power-profile round trip through
+the engine, and a read-only report of every Linux tweak's live state and
+refusals. Root-level round trips (`tools/live-linux-root.sh`, 2026-12-04
+15:36): 10 tweaks/bundle and 4 helper refusals, all passed, every value
+verified back at its original.
+
+## Verification
+
+See the final section of TESTLOG.md for the last full run (build, tests,
+clippy on both targets, advisory check).
+
+## Security review (2026-12-04)
+
+14 findings, all addressed; Windows kill-switch gap (#4) narrowed and
+documented rather than closed. Details, tests and the Windows checks still
+to do: [SECURITY.md](SECURITY.md).
+
+## Untested
+
+- Anything at runtime on Windows: registry IO, NVAPI, power plans, UAC
+  helper, ProgramData DACLs, WireGuard for Windows (incl. the
+  block-untunneled edit), DXGI, ETW, PresentMon, Defender cmdlets, the
+  `gridlock-svc` service (install, boot evaluation, rollback), and the
+  security fixes: rebuilt child environment, VPN import handoff by
+  handle, the helper's confirmation window, nonce answers (SECURITY.md).
+- AMD on real hardware (sysfs levers are tested on fake sysfs only).
+- The Linux helper through real `pkexec`/polkit (incl. the per-request
+  actions), real `nft` (incl. the kill switch's forward chain), real
+  `wg-quick` (simulation only; installing the helper system-wide was out of
+  scope on this PC).
+- MangoHud captures (MangoHud is not installed here).
+- The UI on a real screen (rendered offscreen in tests; screenshots checked).
+
+## Dependencies (exact pins)
+
+eframe / egui_kittest 0.37.0, nvml-wrapper 0.13.0, sysinfo 0.40.3,
+windows 0.62.2, serde 1.0.229, serde_json 1.0.154, thiserror 2.0.21,
+tempfile 3.27.0, sha2 0.10.9, ureq 3.5.2, zbus 5.19.0, libc 0.2.191.
+Toolchain pinned in `rust-toolchain.toml`.

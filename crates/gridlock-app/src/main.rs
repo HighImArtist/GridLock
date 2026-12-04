@@ -1,0 +1,356 @@
+//! GridLock — system optimizer, security hardener and WireGuard manager for
+//! Linux and Windows. Runs unprivileged.
+//!
+//! ```text
+//! gridlock                 open the window
+//! gridlock --probe         print a read-only JSON report and exit
+//! gridlock --sim <dir>     simulation: read and write only inside <dir>
+//! ```
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod data;
+mod panels;
+mod probe;
+mod theme;
+mod widgets;
+
+use gridlock_platform::{Platform, SIM_ENV};
+
+fn main() -> eframe::Result {
+    #[cfg(windows)]
+    gridlock_platform::windows::harden_dll_search();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut probe = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--probe" => probe = true,
+            "--sim" => match it.next() {
+                // SAFETY: still single-threaded; nothing else reads the environment yet.
+                Some(dir) => unsafe { std::env::set_var(SIM_ENV, dir) },
+                None => {
+                    eprintln!("--sim needs a directory");
+                    std::process::exit(2);
+                }
+            },
+            "-h" | "--help" => {
+                println!("gridlock [--probe] [--sim <dir>]");
+                return Ok(());
+            }
+            other => {
+                eprintln!("unknown argument {other:?}");
+                std::process::exit(2);
+            }
+        }
+    }
+    let platform = Platform::from_env();
+    if probe {
+        println!("{}", serde_json::to_string_pretty(&probe::report(&platform)).unwrap_or_default());
+        return Ok(());
+    }
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("GridLock")
+            .with_app_id("gridlock")
+            .with_inner_size([1180.0, 760.0])
+            .with_min_inner_size([820.0, 520.0]),
+        ..Default::default()
+    };
+    eframe::run_native("GridLock", options, Box::new(|cc| Ok(Box::new(app::GridLockApp::new(cc, platform)))))
+}
+
+#[cfg(test)]
+mod ui_tests {
+    //! Drives the real window code offscreen (egui_kittest + wgpu): every
+    //! panel renders, and the switch → preview → apply → restore flow works
+    //! end to end against a simulated root. No window is opened.
+    use super::app::GridLockApp;
+    use eframe::egui;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use gridlock_platform::Platform;
+    use std::path::Path;
+    use std::time::Duration;
+
+    fn w(root: &Path, p: &str, s: &str) {
+        let f = root.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, s).unwrap();
+    }
+
+    fn fake_machine() -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        for (k, v) in [
+            ("vm/swappiness", "60"),
+            ("vm/max_map_count", "65530"),
+            ("kernel/split_lock_mitigate", "1"),
+            ("kernel/dmesg_restrict", "1"),
+            ("kernel/kptr_restrict", "1"),
+            ("net/ipv4/tcp_syncookies", "1"),
+        ] {
+            w(r, &format!("proc/sys/{k}"), &format!("{v}\n"));
+        }
+        w(r, "sys/devices/system/cpu/cpufreq/policy0/scaling_governor", "powersave\n");
+        w(r, "sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors", "performance powersave\n");
+        w(r, "sys/block/nvme0n1/queue/scheduler", "[mq-deadline] none\n");
+        w(r, "sys/block/nvme0n1/queue/rotational", "0\n");
+        w(r, "sim/power-profile", "balanced");
+        let d = "sys/class/drm/card0/device";
+        w(r, &format!("{d}/vendor"), "0x1002\n");
+        w(r, &format!("{d}/device"), "0x747e\n");
+        w(r, &format!("{d}/uevent"), "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:03:00.0\n");
+        w(r, &format!("{d}/gpu_busy_percent"), "12\n");
+        w(r, &format!("{d}/power_dpm_force_performance_level"), "auto\n");
+        w(r, &format!("{d}/pp_power_profile_mode"), " 0 BOOTUP_DEFAULT*:\n 1 3D_FULL_SCREEN :\n");
+        w(r, &format!("{d}/hwmon/hwmon1/temp1_input"), "48000\n");
+        w(r, &format!("{d}/hwmon/hwmon1/power1_cap"), "263000000\n");
+        w(r, &format!("{d}/hwmon/hwmon1/power1_cap_max"), "289000000\n");
+        w(r, "usr/share/hwdata/pci.ids", "1002  AMD\n\t747e  Navi 32 [Radeon RX 7800 XT]\n");
+        w(r, "sys/module/apparmor/parameters/enabled", "Y\n");
+        // Two imported tunnels, one up, with remembered locations.
+        let k = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
+        for (n, ep) in [("nl-ams", "nl-ams.example.net:51820"), ("se-sto", "203.0.113.9:51820")] {
+            w(
+                r,
+                &format!("etc/gridlock/vpn/{n}.conf"),
+                &format!("[Interface]\nPrivateKey = {k}\n\n[Peer]\nPublicKey = {k}\nEndpoint = {ep}\nAllowedIPs = 0.0.0.0/0\n"),
+            );
+        }
+        w(r, "sys/class/net/nl-ams/uevent", "DEVTYPE=wireguard\n");
+        w(r, "sys/class/net/nl-ams/statistics/rx_bytes", "73400320\n");
+        w(r, "sys/class/net/nl-ams/statistics/tx_bytes", "5242880\n");
+        w(
+            r,
+            "vpn-locations.json",
+            r#"{"nl-ams":{"host":"nl-ams.example.net","country":"NL","label":"Amsterdam"},"se-sto":{"host":"203.0.113.9","country":"SE","label":"Stockholm"}}"#,
+        );
+        t
+    }
+
+    fn settle(h: &mut Harness<'_, GridLockApp>, what: &str, done: impl Fn(&GridLockApp) -> bool) {
+        for _ in 0..400 {
+            h.step();
+            if done(h.state()) {
+                // A dialog that just grew re-centres over the next frames;
+                // let the layout settle before the test clicks into it.
+                for _ in 0..3 {
+                    h.step();
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    fn shot(h: &mut Harness<'_, GridLockApp>, name: &str) {
+        // Only when asked: GRIDLOCK_UI_SHOTS=<dir> saves PNGs for review.
+        if let Some(dir) = std::env::var_os("GRIDLOCK_UI_SHOTS") {
+            let img = h.render().expect("offscreen render");
+            let path = Path::new(&dir).join(format!("{name}.png"));
+            std::fs::create_dir_all(&dir).unwrap();
+            img.save(&path).unwrap();
+        }
+    }
+
+    #[test]
+    fn bundle_previews_applies_and_restores_everything() {
+        let t = fake_machine();
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 760.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        h.get_by_role_and_label(egui::Role::Tab, "Game FPS Boost").click();
+        h.step();
+        h.step();
+        h.get_by_role_and_label(egui::Role::Button, "Boost everything").click();
+        settle(&mut h, "bundle preview", GridLockApp::bundle_ready);
+        shot(&mut h, "09-bundle");
+        h.get_by_label("Apply bundle").click();
+        h.step();
+        settle(&mut h, "bundle apply", |a| a.idle() && a.last_toast().is_some());
+        let (msg, ok) = h.state().last_toast().unwrap();
+        assert!(ok, "{msg}");
+        assert!(msg.starts_with("Applied 4"), "{msg}");
+        let rd = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap();
+        assert_eq!(rd("proc/sys/vm/swappiness"), "10");
+        assert_eq!(rd("proc/sys/vm/max_map_count"), "1048576");
+        assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "0");
+        assert_eq!(rd("sim/power-profile"), "performance");
+        std::thread::sleep(Duration::from_millis(200));
+        h.step();
+        h.step();
+        h.get_by_role_and_label(egui::Role::Tab, "Restore Points").click();
+        h.step();
+        h.step();
+        h.get_by_label("Restore everything").click();
+        for _ in 0..5 {
+            h.step();
+        }
+        // The confirmation dialog has its own "Restore everything" button.
+        let buttons = h.query_all_by_label("Restore everything").count();
+        assert_eq!(buttons, 2, "confirmation dialog should be open");
+        h.query_all_by_label("Restore everything").last().unwrap().click();
+        h.step();
+        settle(&mut h, "restore all", |a| a.idle() && a.last_toast().is_some_and(|(m, _)| m.contains("Restored")));
+        let (msg, ok) = h.state().last_toast().unwrap();
+        assert!(ok, "{msg}");
+        assert_eq!(rd("proc/sys/vm/swappiness"), "60");
+        assert_eq!(rd("proc/sys/vm/max_map_count"), "65530");
+        assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "1");
+        assert_eq!(rd("sim/power-profile"), "balanced");
+    }
+
+    #[test]
+    fn panels_render_and_a_tweak_applies_and_restores() {
+        let t = fake_machine();
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 760.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        shot(&mut h, "01-dashboard");
+        for (i, label) in [
+            "System Monitor",
+            "Security Center",
+            "EXE Interceptor",
+            "VPN Manager",
+            "Overclock Suite",
+            "AMD Optimizer",
+            "Display & Monitors",
+            "MSI / IRQ Affinity",
+            "System Tweaks",
+            "Restore Points",
+            "Registry Editor",
+            "Network & Latency",
+            "Game FPS Boost",
+            "DeBloater",
+            "Troubleshooter",
+            "Theme Builder",
+        ]
+        .iter()
+        .enumerate()
+        {
+            h.get_by_role_and_label(egui::Role::Tab, label).click();
+            for _ in 0..20 {
+                h.step();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            shot(&mut h, &format!("{:02}-{}", i + 2, label.to_lowercase().replace([' ', '/', '&'], "")));
+        }
+        // NVIDIA isn't listed on a machine without an NVIDIA card.
+        assert!(h.query_by_role_and_label(egui::Role::Tab, "NVIDIA Optimizer").is_none());
+
+        // Registry Editor → Advanced → swappiness switch → preview → apply.
+        h.get_by_role_and_label(egui::Role::Tab, "Registry Editor").click();
+        h.step();
+        h.step();
+        h.get_by_role_and_label(egui::Role::Tab, "Advanced").click();
+        h.step();
+        h.step();
+        shot(&mut h, "02b-tweaks-advanced");
+        let name = "Keep programs in RAM longer (swappiness 10)";
+        h.get_by_role_and_label(egui::Role::Switch, name).click();
+        settle(&mut h, "preview", GridLockApp::preview_ready);
+        shot(&mut h, "08-preview");
+        h.get_by_label("Apply").click();
+        h.step();
+        settle(&mut h, "apply", |a| a.idle() && a.last_toast().is_some());
+        let (msg, ok) = h.state().last_toast().unwrap();
+        assert!(ok, "{msg}");
+        assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/swappiness")).unwrap(), "10");
+        settle(&mut h, "rescan", |_| true);
+        std::thread::sleep(Duration::from_millis(200));
+        h.step();
+        h.step();
+
+        h.get_by_role_and_label(egui::Role::Tab, "Restore Points").click();
+        h.step();
+        h.step();
+        shot(&mut h, "20-restore-held");
+        h.get_by_label("Restore").click();
+        h.step();
+        settle(&mut h, "restore", |a| a.idle() && a.last_toast().is_some_and(|(m, _)| m.starts_with("Restored")));
+        let (msg, ok) = h.state().last_toast().unwrap();
+        assert!(ok, "{msg}");
+        assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/swappiness")).unwrap(), "60");
+    }
+
+    /// Network & Latency: a saved result is graded and shown, and the CAKE
+    /// switch is sized from it (90% of the measured upload), applied through
+    /// the usual preview, and restored.
+    #[test]
+    fn latency_page_sizes_the_upload_shaper_from_the_last_test() {
+        let t = fake_machine();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let stats = |p50: f64| {
+            serde_json::json!({ "scheduled": 120, "samples": 118, "answered": 118, "lost": 0, "errors": 1, "skipped": 1,
+            "coverage": 0.98, "loss_pct": 0.0, "p50": p50, "p90": p50 + 9.0, "max": p50 + 30.0, "at_least": {}, "jitter": 2.1, "spikes": 3 })
+        };
+        let timeline: Vec<serde_json::Value> = (0..300)
+            .map(|i| {
+                let t = i * 100;
+                let v = if (5_000..17_000).contains(&t) {
+                    60.0 + (i % 7) as f64
+                } else if t >= 19_000 {
+                    30.0 + (i % 5) as f64
+                } else {
+                    12.0
+                };
+                if i == 120 { serde_json::json!([t, null, "lost"]) } else { serde_json::json!([t, v, "ok"]) }
+            })
+            .collect();
+        let last = serde_json::json!({ "schema": 2, "ok": true, "finished_at": now - 60, "duration_ms": 31_000, "server": "speed.cloudflare.com",
+            "server_ip": "104.16.0.1", "colo": "AMS", "gateway": "192.168.1.1",
+            "path": { "if_index": null, "adapter": "eth0", "adapter_desc": null, "medium": "ethernet", "band": null, "vpn": false },
+            "idle": stats(12.0), "download": stats(62.0), "upload": stats(32.0), "gw_idle": stats(1.0), "gw_download": stats(1.2), "gw_upload": stats(1.1),
+            "down_mbps": 480.0, "up_mbps": 20.0,
+            "down_load": { "ran": true, "valid": true, "reasons": [], "doubts": [], "notes": [], "other_mbps": 0.4 },
+            "up_load": { "ran": true, "valid": true, "reasons": [], "doubts": [], "notes": [] },
+            "grade": "B", "grade_p90": "C", "verdict": "delay", "incomplete": false, "down_added_ms": 50.0, "up_added_ms": 20.0,
+            "down_added_p90_ms": 60.0, "up_added_p90_ms": 25.0, "gw_added_ms": 0.2, "bottleneck": "router", "bottleneck_dir": "download",
+            "isolated_spikes": 0, "timeline": timeline,
+            "phases": [{ "name": "idle", "start_ms": 0, "measure_ms": 0, "end_ms": 5000 }, { "name": "download", "start_ms": 5000, "measure_ms": 7000, "end_ms": 17000 },
+                       { "name": "cooldown", "start_ms": 17000, "measure_ms": 17000, "end_ms": 19000 }, { "name": "upload", "start_ms": 19000, "measure_ms": 21000, "end_ms": 31000 }],
+            "warnings": [] });
+        let mut older = gridlock_platform::latency::model::history_entry(&last);
+        older["t"] = serde_json::json!((now - 86_400) * 1000);
+        older["adapter"] = serde_json::json!("wlan0");
+        older["medium"] = serde_json::json!("wifi");
+        let saved = serde_json::json!({ "last": last, "history": [gridlock_platform::latency::model::history_entry(&last), older] });
+        w(t.path(), "latency.json", &saved.to_string());
+        w(t.path(), "sim/qdisc-eth0", "fq_codel");
+        w(t.path(), "sim/wifi-powersave-eth0", "on");
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 2600.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        h.get_by_role_and_label(egui::Role::Tab, "Network & Latency").click();
+        for _ in 0..30 {
+            h.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        shot(&mut h, "30-latency");
+        assert!(h.query_by_label_contains("Under GridLock's load").is_some(), "graded headline");
+        assert!(h.query_by_label_contains("different path").is_some(), "history compares paths");
+        let name = "Shape this PC's uploads with CAKE";
+        h.get_by_role_and_label(egui::Role::Switch, name).click();
+        settle(&mut h, "preview", GridLockApp::preview_ready);
+        h.get_by_label("Apply").click();
+        h.step();
+        settle(&mut h, "apply", |a| a.idle() && a.last_toast().is_some());
+        let (msg, ok) = h.state().last_toast().unwrap();
+        assert!(ok, "{msg}");
+        assert_eq!(std::fs::read_to_string(t.path().join("sim/qdisc-eth0")).unwrap(), "cake:18");
+        settle(&mut h, "rescan", |_| true);
+        std::thread::sleep(Duration::from_millis(200));
+        for _ in 0..10 {
+            h.step();
+        }
+        h.get_by_role_and_label(egui::Role::Tab, "Restore Points").click();
+        h.step();
+        h.step();
+        h.get_by_label("Restore").click();
+        h.step();
+        settle(&mut h, "restore", |a| a.idle() && a.last_toast().is_some_and(|(m, _)| m.starts_with("Restored")));
+        assert_eq!(std::fs::read_to_string(t.path().join("sim/qdisc-eth0")).unwrap(), "fq_codel");
+    }
+}

@@ -1,0 +1,54 @@
+# GridLock: system optimizer, security hardener and VPN manager (Linux + Windows), pure Rust.
+[workspace]
+resolver = "3"
+members = [
+    "crates/gridlock-core",
+    "crates/gridlock-gpu",
+    "crates/gridlock-platform",
+    "crates/gridlock-helper",
+    "crates/gridlock-svc",
+    "crates/gridlock-app",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+authors = ["HighImArtist"]
+repository = "https://github.com/HighImArtist/GridLock"
+publish = false
+
+# Exact pins (`=`): every version was checked against crates.io (official
+# source, release date) and the RustSec advisory DB. Bump deliberately.
+[workspace.dependencies]
+gridlock-core = { path = "crates/gridlock-core" }
+gridlock-gpu = { path = "crates/gridlock-gpu" }
+gridlock-platform = { path = "crates/gridlock-platform" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+eframe = { version = "=0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "accesskit"] }
+nvml-wrapper = "=0.13.0"
+sysinfo = { version = "=0.40.3", default-features = false, features = ["system", "disk"] }
+tempfile = "=3.27.0"
+egui_kittest = { version = "=0.37.0", features = ["wgpu", "eframe"] }
+windows = "=0.62.2"
+sha2 = "=0.10.9"
+ureq = { version = "=3.5.2", default-features = false, features = ["json"] }
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+libc = "=0.2.191"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+panic = "abort"
+codegen-units = 16
+lto = "thin"
+opt-level = "s"
+strip = true

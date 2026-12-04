@@ -1,0 +1,135 @@
+# Builds the Linux and Windows release, tests both installers on clean runners,
+# then publishes the release that install.sh and install.ps1 download.
+# Start it by pushing a version tag: git tag v1.0.1 && git push origin v1.0.1
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  CARGO_TERM_COLOR: never
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Create draft release
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+                 --title "GridLock ${TAG#v}" --notes "Built by the release workflow."
+
+  build:
+    needs: draft
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            asset: gridlock-linux-x86_64.tar.gz
+          - os: windows-2025
+            asset: gridlock-windows-x86_64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install || rustup show active-toolchain
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: cargo build --release --locked -p gridlock-app -p gridlock-helper
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -p gridlock-app -p gridlock-helper -p gridlock-svc
+
+      - name: Package and test the installer (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          d=gridlock-linux-x86_64
+          mkdir "$d"
+          cp target/release/gridlock target/release/gridlock-helper "$d/"
+          cp packaging/linux/io.github.highimartist.gridlock.policy packaging/linux/gridlock.desktop "$d/"
+          cp install.sh LICENSE THIRD-PARTY-NOTICES.txt "$d/"
+          chmod +x "$d/install.sh"
+          tar -czf "${{ matrix.asset }}" "$d"
+          # install from the unpacked folder, run the read-only probe, uninstall
+          "./$d/install.sh"
+          test -x /usr/libexec/gridlock/gridlock-helper
+          test "$(stat -c %U /usr/libexec/gridlock/gridlock-helper)" = root
+          gridlock --probe > probe.json && test -s probe.json
+          "./$d/install.sh" --uninstall
+          test ! -e /usr/bin/gridlock
+
+      - name: Package and test the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $d = 'gridlock-windows-x86_64'
+          New-Item -ItemType Directory $d | Out-Null
+          Copy-Item target/release/gridlock.exe, target/release/gridlock-helper.exe, target/release/gridlock-svc.exe, `
+                    install.ps1, packaging/windows/install.cmd, LICENSE, THIRD-PARTY-NOTICES.txt $d
+          Compress-Archive -Path $d -DestinationPath '${{ matrix.asset }}'
+          # Windows PowerShell 5.1, as most users have it
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d/install.ps1"
+          if ($LASTEXITCODE -ne 0) { throw 'install failed' }
+          $exe = Join-Path $env:ProgramFiles 'GridLock\gridlock.exe'
+          foreach ($f in 'gridlock.exe', 'gridlock-helper.exe', 'gridlock-svc.exe') {
+            if (-not (Test-Path (Join-Path $env:ProgramFiles "GridLock\$f"))) { throw "$f not installed" }
+          }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\GridLock.lnk")) { throw 'no shortcut' }
+          $p = Start-Process $exe -ArgumentList '--probe' -Wait -PassThru -RedirectStandardOutput probe.json
+          if ($p.ExitCode -ne 0 -or (Get-Item probe.json).Length -eq 0) { throw "probe failed ($($p.ExitCode))" }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d/install.ps1" -Uninstall
+          if ($LASTEXITCODE -ne 0) { throw 'uninstall failed' }
+          if (Test-Path $exe) { throw 'still installed after uninstall' }
+
+      - name: Upload to the draft release
+        shell: bash
+        run: gh release upload "$TAG" "${{ matrix.asset }}" --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checksums and publish
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gridlock-*'
+          sha256sum gridlock-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  # The real one-line commands, against the release just published.
+  verify:
+    needs: publish
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: One-line install and uninstall (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | GRIDLOCK_VERSION="$TAG" sh
+          gridlock --probe > /dev/null
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh -s -- --uninstall
+          test ! -e /usr/bin/gridlock
+      - name: One-line install and uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $url = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/install.ps1"
+          $env:GRIDLOCK_VERSION = $env:TAG
+          irm $url | iex
+          if (-not (Test-Path "$env:ProgramFiles\GridLock\gridlock.exe")) { throw 'not installed' }
+          & ([scriptblock]::Create((irm $url))) -Uninstall
+          if (Test-Path "$env:ProgramFiles\GridLock\gridlock.exe") { throw 'still installed' }

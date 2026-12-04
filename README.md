@@ -1,0 +1,147 @@
+# GridLock
+
+> System optimizer · Security hardener · VPN manager, for Linux and Windows
+
+![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-informational)
+![Language](https://img.shields.io/badge/language-Rust-orange)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+GridLock tunes a PC for gaming and performance, hardens its security and runs a
+WireGuard VPN with a kill switch, on Linux and Windows, NVIDIA and AMD. It is
+written fully in Rust, interface included: one native binary (egui), no web
+view, no Node.
+
+It changes system settings, so it is built to be safe first: every change can be
+undone, and anything it can't verify as safe, it refuses.
+
+## Modules
+
+| Module | What it does |
+|---|---|
+| **Dashboard** | Live CPU, RAM and GPU metrics, protection summary, hardening score, recent events |
+| **System Monitor** | Grouped process table with filter, sort and a protected-process gate on kill |
+| **Security Center** | Posture checks, hardening switches, hardening score; Defender scans on Windows, ClamAV on Linux |
+| **Download safety** | Watches new downloads, layered verdict and quarantine, optional VirusTotal (your own key, kept in the OS credential store) |
+| **VPN Manager** | WireGuard tunnels, ping-ranked locations, kill switch (nftables on Linux; on Windows WireGuard's block-untunneled, which only blocks while the tunnel is connected) |
+| **NVIDIA Optimizer** | Latency and image-quality levers, GPU selector, driver info, before/after FPS proof |
+| **AMD Optimizer** | Linux: amdgpu performance level, power profile and cap, X3D cache mode, EPP. Windows: detection, Ryzen core parking, ULPS |
+| **Overclock Suite** | Hardware-scanned, clamped GPU profiles and throttle status; out-of-range input is refused, never silently clamped |
+| **System Tweaks** | Windows: allowlisted registry catalog. Linux: runtime tweaks (power profile, swappiness, split-lock, I/O scheduler, sysctl hardening, ...) |
+| **FPS Boost** | One-click bundles ("Gaming", "Basic hardening", "FPS boost", "Privacy basics"), one restore point per tweak |
+| **MSI / IRQ Affinity** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
+| **DeBloater** | Windows: curated Appx removal and winget installer. Linux: curated Flatpak, Snap and APT |
+| **Restore Points** | Undo for every change, per bundle or everything at once |
+| **Troubleshooter** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux |
+| **Display & Monitors** | Resolution, refresh rate, primary display, HDR; layout changes revert after 15 s unless kept |
+| **Network & Latency** | Bufferbloat test with grades and history, suggested fixes, A/B game-path test |
+| **Theme Builder** | Live accent recolor |
+
+Per-OS differences are listed in [STATUS.md](STATUS.md).
+
+## How it stays safe
+
+- **Usermode only.** No kernel drivers.
+- **Unprivileged interface.** The app runs as you. Admin changes go through a
+  separate helper that asks for your password every time (polkit on Linux, UAC
+  on Windows) and accepts identifiers only, never a path or a value. The
+  Linux prompt names the request; on Windows, requests that lower protection
+  (kill switch off, undo everything, VPN changes) are confirmed a second
+  time in the helper's own window.
+- **Reversible by design.** The original value is saved before every write and
+  read back after it. Every change can be undone.
+- **Nothing survives a bad boot.** On Linux every admin change is runtime state
+  that a reboot resets. On Windows, a watchdog service rolls back a
+  reboot-to-revert change if the system fails to reach the desktop.
+- **Fail-closed.** If a check errors, or anti-cheat can't be ruled out, the risky
+  option stays off. Settings owned by another tool (such as power-profiles-daemon)
+  are left alone.
+- **Hard limits.** Secure Boot, Code Integrity and anti-cheat settings are never
+  touched. Inputs are allowlisted or clamped; nothing free-form reaches a shell.
+- **No embedded secrets.** API keys live in the OS credential store.
+- **Hardened process start.** On Windows DLLs load from System32 only, and
+  every program GridLock starts runs by absolute path with a rebuilt
+  environment, never the one your account can edit. The Linux helper does
+  the same.
+
+Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Install
+
+**Linux** (x86_64; asks for your sudo password once):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.sh | sh
+```
+
+**Windows** (x64, in PowerShell; asks for admin rights once):
+
+```powershell
+irm https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.ps1 | iex
+```
+
+Or download the file for your system from
+[Releases](https://github.com/HighImArtist/GridLock/releases/latest), unpack it and run
+`./install.sh` (Linux) or double-click `install.cmd` (Windows). Both installers check
+the download against the release's `SHA256SUMS` before installing anything.
+
+| | Linux | Windows |
+|---|---|---|
+| App | `/usr/bin/gridlock` | `Program Files\GridLock\gridlock.exe`, Start menu shortcut |
+| Admin helper | `/usr/libexec/gridlock/gridlock-helper`, run through polkit | `gridlock-helper.exe` next to the app, run through UAC |
+| Boot watchdog | not needed | `gridlock-svc.exe`, registered only when a change needs it |
+
+To remove it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.ps1))) -Uninstall
+```
+
+Uninstalling keeps your restore points (`/var/lib/gridlock`, `ProgramData\GridLock`),
+so undo your changes from **Restore Points** in the app first. Without the helper
+the app still runs: monitoring, checks and per-user changes work, and admin
+changes say why they are unavailable.
+
+The Windows build is tested by the release workflow on a clean Windows runner,
+but not yet on a real PC.
+
+## Build from source
+
+Rust is pinned in `rust-toolchain.toml`.
+
+```sh
+cargo build --release -p gridlock-app -p gridlock-helper    # add -p gridlock-svc on Windows
+./install.sh                                                  # installs this build (Linux)
+```
+
+On Windows, build with the MSVC toolchain and put `gridlock.exe`,
+`gridlock-helper.exe` and `gridlock-svc.exe` together with `install.ps1` in one
+folder, then run `install.ps1` there. Releases are built by
+`.github/workflows/release.yml` when a `v*` tag is pushed. Details for Linux:
+[packaging/linux/README.md](packaging/linux/README.md).
+
+Try it without touching your system:
+
+```sh
+gridlock --probe                   # read-only report of what GridLock sees
+gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new folder
+```
+
+## Status
+
+- **Tested on Linux** (Kubuntu, NVIDIA): 234 automated tests, plus live tests on
+  real hardware. Each change was applied, verified, rolled back and confirmed
+  back at its original value. See [TESTLOG.md](TESTLOG.md).
+- **Windows:** the code compiles for Windows, but has not been run there yet.
+- **Security review:** 14 findings fixed or narrowed, see [SECURITY.md](SECURITY.md).
+- **Not yet tested:** AMD on real hardware, and the VPN, firewall and display
+  features on a live system.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party attributions are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

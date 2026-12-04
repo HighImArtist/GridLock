@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  GridLock privileged helper. pkexec may run exactly one binary, at a fixed
+  root-owned path. The helper takes identifiers only (apply-tweak <id>,
+  vpn-up <name>, ...) and re-derives every target and value itself.
+
+  One action per request kind, picked by pkexec from the helper's first
+  argument (org.freedesktop.policykit.exec.argv1), so the prompt says what
+  is being asked; $(command_line) shows the exact request. There is no
+  catch-all action for the helper: an unknown request falls back to
+  pkexec's generic prompt, and the helper refuses it anyway.
+  auth_admin (not auth_admin_keep) everywhere: every request asks again,
+  so no other program can ride on an earlier approval.
+  The list must match gridlock_core::protocol::VERBS (a test checks it).
+-->
+<policyconfig>
+  <vendor>GridLock</vendor>
+  <vendor_url>https://github.com/HighImArtist/GridLock</vendor_url>
+  <action id="io.github.highimartist.gridlock.ping">
+    <description>Check GridLock's helper</description>
+    <message>GridLock wants to check that its helper works. Nothing is changed. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">ping</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.apply-tweak">
+    <description>Apply a GridLock system setting</description>
+    <message>GridLock wants to apply one system setting. The original is saved first and can be undone from Restore points. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apply-tweak</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.apply-bundle">
+    <description>Apply a GridLock bundle of settings</description>
+    <message>GridLock wants to apply a bundle of system settings. Each original is saved first and can be undone from Restore points. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apply-bundle</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.apply-lever">
+    <description>Set a GridLock hardware or system value</description>
+    <message>GridLock wants to set one hardware or system value. The original is saved first and can be undone from Restore points. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apply-lever</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.rollback-tweak">
+    <description>Undo one GridLock change</description>
+    <message>GridLock wants to undo one of its changes and put the saved original back. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">rollback-tweak</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.rollback-bundle">
+    <description>Undo a GridLock bundle</description>
+    <message>GridLock wants to undo every change of one bundle, including any security hardening in it. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">rollback-bundle</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.rollback-all">
+    <description>Undo every GridLock change</description>
+    <message>GridLock wants to undo EVERY system change it made, including security hardening and the inbound firewall. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">rollback-all</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.run-action">
+    <description>Run a GridLock maintenance action</description>
+    <message>GridLock wants to run a maintenance action (a repair or a package change from its fixed list). Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">run-action</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.watchdog-disarm">
+    <description>Disarm GridLock's boot watchdog</description>
+    <message>GridLock wants to disarm its boot watchdog. The pending change is kept. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">watchdog-disarm</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.vpn-import">
+    <description>Store a VPN tunnel config</description>
+    <message>GridLock wants to store a new VPN tunnel config. Once connected, whoever runs its server can see your traffic. Approve only if you just imported it in GridLock. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vpn-import</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.vpn-up">
+    <description>Connect a VPN tunnel</description>
+    <message>GridLock wants to connect a VPN tunnel. The traffic it carries goes to that VPN server. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vpn-up</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.vpn-down">
+    <description>Disconnect a VPN tunnel</description>
+    <message>GridLock wants to disconnect a VPN tunnel. Unless the kill switch is armed, traffic then goes out without the VPN. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vpn-down</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.vpn-switch">
+    <description>Change the VPN location</description>
+    <message>GridLock wants to move the VPN connection to another tunnel. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vpn-switch</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.vpn-block">
+    <description>Change a VPN tunnel's traffic block</description>
+    <message>GridLock wants to change a VPN tunnel's block of untunneled traffic. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vpn-block</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.vpn-forget">
+    <description>Delete a VPN tunnel config</description>
+    <message>GridLock wants to delete a stored VPN tunnel config. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">vpn-forget</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.killswitch-arm">
+    <description>Arm the VPN kill switch</description>
+    <message>GridLock wants to arm the VPN kill switch: all traffic outside the named tunnel is blocked until it is turned off or the PC restarts. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">killswitch-arm</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.killswitch-disarm">
+    <description>Turn the VPN kill switch off</description>
+    <message>GridLock wants to turn the VPN kill switch OFF. Traffic will no longer be blocked when the tunnel drops. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">killswitch-disarm</annotate>
+  </action>
+  <action id="io.github.highimartist.gridlock.killswitch-status">
+    <description>Check the VPN kill switch</description>
+    <message>GridLock wants to ask the kernel whether its VPN kill switch is loaded. Nothing is changed. Request: $(command_line)</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gridlock/gridlock-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">killswitch-status</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,18 @@
+[package]
+name = "gridlock-svc"
+description = "GridLock boot-watchdog service for Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gridlock-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+gridlock-platform.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Services", "Win32_System_RemoteDesktop", "Win32_UI_Shell"] }
+
+[lints]
+workspace = true

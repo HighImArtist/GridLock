@@ -1,0 +1,28 @@
+[package]
+name = "gridlock-app"
+description = "GridLock desktop app (egui) — runs unprivileged; admin changes go through the helper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "gridlock"
+path = "src/main.rs"
+
+[dependencies]
+gridlock-core.workspace = true
+gridlock-gpu.workspace = true
+gridlock-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+eframe.workspace = true
+sysinfo.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

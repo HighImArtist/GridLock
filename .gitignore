@@ -1,0 +1,43 @@
+/target/
+*.log
+*.tmp
+
+# Secrets — never commit
+.env
+**/.env
+*.env
+
+# Local runtime state & VPN secrets — machine-local, never commit.
+# WireGuard *.conf carry private keys; the JSON manifests are per-machine state
+# (the live copies live under C:\ProgramData\GridLock, outside the repo — these
+# rules are belt-and-suspenders against a stray dev copy landing in the tree).
+*.conf
+restore_manifest.json
+presentmon_runs.json
+
+# Local Claude Code session config (permission allowlists can embed command
+# lines containing secret values — keep machine-local)
+.claude/settings.local.json
+
+# Graphify derived caches — machine-local; AST/semantic caches snapshot raw
+# file contents, which can include secret-bearing local config
+graphify-out/cache/
+graphify-out/.graphify_incremental.json
+__pycache__/
+
+# Docs & local tooling — keep out of the public-facing repo
+*.md
+.claude/
+.vscode/
+graphify-out/
+.graphifyignore
+install_out.txt
+
+# Keep the README visible to collaborators (overrides *.md above)
+!README.md
+!DESIGN.md
+!TESTLOG.md
+!packaging/**/README.md
+!ARCHITECTURE.md
+!STATUS.md
+!SECURITY.md

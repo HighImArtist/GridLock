@@ -1,0 +1,230 @@
+//! Linux side of the action catalog (`crate::actions`). Every command is an
+//! absolute path with literal arguments; a curated argument is one separate
+//! argv entry. Admin actions run inside the helper (as root, environment
+//! cleared); per-user ones run in the UI process with the session's bus.
+
+use crate::Platform;
+use crate::actions::{ActionSpec, tail};
+use gridlock_core::protocol::Response;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
+
+const SYSTEMCTL: &str = "/usr/bin/systemctl";
+
+/// Run one tool. `session` keeps the user's bus/runtime variables (for
+/// `systemctl --user`, flatpak --user) — never as root: the helper's tools
+/// always get the cleared environment.
+pub fn tool(exe: &str, args: &[&str], session: bool) -> Result<String, String> {
+    if !Path::new(exe).exists() {
+        return Err(format!("{exe} is not installed"));
+    }
+    let mut c = Command::new(exe);
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if !session || super::io::is_root() {
+        c.env_clear().envs(super::HELPER_ENV.iter().copied()).env("DEBIAN_FRONTEND", "noninteractive");
+    } else {
+        c.env("LC_ALL", "C");
+    }
+    let out = c.output().map_err(|e| format!("{exe}: {e}"))?;
+    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if out.status.success() { Ok(tail(&text, 40)) } else { Err(tail(&text, 20)) }
+}
+
+fn respond(label: &str, r: Result<String, String>) -> Response {
+    match r {
+        Ok(out) => Response::ok(format!("{label}: done"), serde_json::json!({ "output": out })),
+        Err(e) => Response::err(format!("{label} failed: {e}")),
+    }
+}
+
+fn my_uid() -> Option<u32> {
+    fs::metadata("/proc/self").ok().map(|m| m.uid())
+}
+
+/// Delete `uid`'s regular files older than `age` under `dir`, never following
+/// a link and never entering a directory someone else owns.
+pub fn clean_old_files(dir: &Path, uid: u32, age: Duration) -> (u64, u64, u64) {
+    let (mut n, mut bytes, mut skipped) = (0u64, 0u64, 0u64);
+    let cut = SystemTime::now() - age;
+    let Ok(rd) = fs::read_dir(dir) else { return (0, 0, 0) };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(m) = fs::symlink_metadata(&p) else { continue };
+        if m.file_type().is_symlink() || m.uid() != uid {
+            continue;
+        }
+        if m.is_dir() {
+            let (a, b, c) = clean_old_files(&p, uid, age);
+            n += a;
+            bytes += b;
+            skipped += c;
+            if m.modified().is_ok_and(|t| t < cut) {
+                let _ = fs::remove_dir(&p); // only succeeds when empty
+            }
+        } else if m.is_file() && m.modified().is_ok_and(|t| t < cut) {
+            match fs::remove_file(&p) {
+                Ok(()) => {
+                    n += 1;
+                    bytes += m.len();
+                }
+                Err(_) => skipped += 1,
+            }
+        }
+    }
+    (n, bytes, skipped)
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute())
+}
+
+pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
+    let label = s.label;
+    match s.id {
+        "linux.clamav.scan-downloads" => {
+            let Some(dl) = crate::scan::interceptor::watch_dirs(p).into_iter().next() else {
+                return Response::err("No Downloads folder found");
+            };
+            crate::scan::engine::scan_folder(&dl)
+        }
+        "linux.repair.temp-clean" => {
+            let Some(uid) = my_uid() else { return Response::err("couldn't tell which user this is") };
+            if uid == 0 {
+                return Response::err("refusing to clean temp folders as root");
+            }
+            let (mut n, mut b, mut k) = (0, 0, 0);
+            for d in ["/tmp", "/var/tmp"] {
+                let (a, bb, c) = clean_old_files(Path::new(d), uid, Duration::from_secs(86_400));
+                n += a;
+                b += bb;
+                k += c;
+            }
+            Response::ok(
+                format!("Removed {n} file(s), freed {:.1} MB. Skipped {k} in use or protected (normal).", b as f64 / 1_048_576.0),
+                serde_json::Value::Null,
+            )
+        }
+        "linux.repair.thumbnails" => {
+            let Some(h) = home() else { return Response::err("HOME is not set") };
+            let t = h.join(".cache/thumbnails");
+            match fs::symlink_metadata(&t) {
+                Ok(m) if m.file_type().is_symlink() => Response::err("~/.cache/thumbnails is a link; GridLock leaves it alone"),
+                Ok(_) => match fs::remove_dir_all(&t) {
+                    Ok(()) => Response::ok("Thumbnail cache deleted; it is rebuilt as you browse", serde_json::Value::Null),
+                    Err(e) => Response::err(format!("couldn't delete the thumbnail cache: {e}")),
+                },
+                Err(_) => Response::ok("There was no thumbnail cache to delete", serde_json::Value::Null),
+            }
+        }
+        "linux.repair.audio-restart" => respond(
+            label,
+            tool(SYSTEMCTL, &["--user", "restart", "pipewire.service", "pipewire-pulse.service", "wireplumber.service"], true),
+        ),
+        "linux.repair.plasma-restart" => respond(label, tool(SYSTEMCTL, &["--user", "restart", "plasma-plasmashell.service"], true)),
+        "linux.repair.failed-reset" => respond(label, tool(SYSTEMCTL, &["reset-failed"], false)),
+        "linux.repair.journal-vacuum" => respond(label, tool("/usr/bin/journalctl", &["--vacuum-time=14d"], false)),
+        "linux.repair.dpkg-configure" => respond(label, tool("/usr/bin/dpkg", &["--configure", "-a"], false)),
+        "linux.repair.dns-flush" => respond(label, tool("/usr/bin/resolvectl", &["flush-caches"], false)),
+        "linux.repair.net-restart" => respond(label, tool(SYSTEMCTL, &["restart", "NetworkManager.service"], false)),
+        "linux.repair.cups-restart" => respond(label, tool(SYSTEMCTL, &["restart", "cups.service"], false)),
+        "linux.fw.update" => match arg {
+            Some(dev) => respond(label, tool("/usr/bin/fwupdmgr", &["update", dev, "--assume-yes", "--no-reboot-check"], false)),
+            None => Response::err("no device"),
+        },
+        "linux.debloat.flatpak-remove" => match arg {
+            Some(id) => respond(label, tool("/usr/bin/flatpak", &["uninstall", "--system", "--noninteractive", "-y", id], false)),
+            None => Response::err("no app"),
+        },
+        "linux.debloat.snap-remove" => match arg {
+            Some(id) => respond(label, tool("/usr/bin/snap", &["remove", id], false)),
+            None => Response::err("no snap"),
+        },
+        "linux.debloat.apt-remove" => match arg {
+            Some(id) => respond(label, tool("/usr/bin/apt-get", &["remove", "-y", id], false)),
+            None => Response::err("no package"),
+        },
+        "linux.debloat.auto" => {
+            let list = match crate::debloat::removable(p) {
+                Ok(l) => l,
+                Err(e) => return Response::err(e),
+            };
+            let (mut ok, mut failed) = (Vec::new(), Vec::new());
+            for r in crate::debloat::auto_targets(&list) {
+                let action = r.kind.action();
+                if let Err(e) = crate::debloat::removal_allowed(p, action, &r.id) {
+                    failed.push(format!("{}: {e}", r.name));
+                    continue;
+                }
+                let res = match action {
+                    "linux.debloat.flatpak-remove" => {
+                        tool("/usr/bin/flatpak", &["uninstall", "--system", "--noninteractive", "-y", &r.id], false)
+                    }
+                    "linux.debloat.snap-remove" => tool("/usr/bin/snap", &["remove", &r.id], false),
+                    _ => tool("/usr/bin/apt-get", &["remove", "-y", &r.id], false),
+                };
+                match res {
+                    Ok(_) => ok.push(r.name.clone()),
+                    Err(e) => failed.push(format!("{}: {}", r.name, e.lines().last().unwrap_or(""))),
+                }
+            }
+            if failed.is_empty() {
+                Response::ok(format!("Auto-delete finished — {} app(s) removed", ok.len()), serde_json::json!({ "removed": ok }))
+            } else {
+                Response::err(format!("Removed {}, failed: {}", ok.len(), failed.join("; ")))
+            }
+        }
+        "linux.app.flatpak-install" => match arg {
+            Some(id) => {
+                let fp = "/usr/bin/flatpak";
+                let remote = tool(
+                    fp,
+                    &["remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"],
+                    true,
+                );
+                if let Err(e) = remote {
+                    return Response::err(format!("couldn't add the Flathub source: {e}"));
+                }
+                respond(label, tool(fp, &["install", "--user", "--noninteractive", "-y", "flathub", id], true))
+            }
+            None => Response::err("no app"),
+        },
+        other => Response::err(format!("{other} has no Linux implementation")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn temp_clean_skips_links_new_files_and_other_owners() {
+        let t = tempfile::tempdir().unwrap();
+        let uid = my_uid().unwrap();
+        let old = t.path().join("old.txt");
+        fs::write(&old, "x").unwrap();
+        let past = SystemTime::now() - Duration::from_secs(3 * 86_400);
+        fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        let fresh = t.path().join("fresh.txt");
+        fs::write(&fresh, "y").unwrap();
+        // A link to a file outside must never be followed or removed through.
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("keep.txt");
+        fs::write(&target, "z").unwrap();
+        fs::File::options().write(true).open(&target).unwrap().set_modified(past).unwrap();
+        symlink(&target, t.path().join("link")).unwrap();
+        symlink(outside.path(), t.path().join("dirlink")).unwrap();
+        let (n, _, _) = clean_old_files(t.path(), uid, Duration::from_secs(86_400));
+        assert_eq!(n, 1);
+        assert!(!old.exists());
+        assert!(fresh.exists());
+        assert!(target.exists());
+        // A different uid owns nothing here: nothing is removed.
+        fs::write(&old, "x").unwrap();
+        fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        assert_eq!(clean_old_files(t.path(), uid.wrapping_add(1), Duration::from_secs(86_400)).0, 0);
+    }
+}
