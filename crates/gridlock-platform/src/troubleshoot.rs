@@ -239,6 +239,10 @@ pub mod linux {
             .collect()
     }
 
+    /// Wrappers that re-raise their child's fatal signal on themselves (GNU
+    /// and uutils `timeout`), so each crash under them would count twice.
+    const SIGNAL_RELAYS: &[&str] = &["timeout"];
+
     /// `coredumpctl list --json=short` → (program, count, last µs), worst first.
     pub fn parse_coredumps(text: &str) -> Vec<(String, usize, u64)> {
         let list: Vec<Value> = serde_json::from_str(text).unwrap_or_default();
@@ -246,6 +250,9 @@ pub mod linux {
         for c in &list {
             let exe = c["exe"].as_str().unwrap_or("?");
             let name = exe.rsplit('/').next().unwrap_or(exe).to_string();
+            if SIGNAL_RELAYS.contains(&name.as_str()) {
+                continue;
+            }
             let t = c["time"].as_u64().unwrap_or(0);
             match rows.iter_mut().find(|r| r.0 == name) {
                 Some(r) => {
@@ -350,13 +357,17 @@ pub mod linux {
         if let Ok(t) = tool("/usr/bin/coredumpctl", &["list", "--since=-7d", "--json=short", "--no-pager"], true) {
             let rows = parse_coredumps(&t);
             if !rows.is_empty() {
+                // Headline by program: one program crashing in a loop (a test
+                // binary, a broken launcher) shouldn't read as thousands of
+                // separate problems.
                 let n: usize = rows.iter().map(|r| r.1).sum();
+                let progs = rows.len();
                 let top: Vec<String> = rows.iter().take(5).map(|(p, c, _)| format!("{p} ({c}×)")).collect();
                 f.push(finding(
                     "crashes",
                     "crashes",
                     if n >= 5 { "warn" } else { "info" },
-                    format!("{n} program crash(es) in the last 7 days"),
+                    format!("{progs} program{} crashed in the last 7 days", if progs == 1 { "" } else { "s" }),
                     format!(
                         "{}. Repeated crashes of one program usually point at that program (update or reinstall it), not at Linux.",
                         top.join(", ")
@@ -426,9 +437,10 @@ pub mod linux {
             assert_eq!(j, vec![Entry { ident: String::new(), kernel: true, message: "hi".into(), time_us: 5 }]);
             assert_eq!(parse_failed_units("[{\"unit\":\"foo.service\",\"load\":\"loaded\"}]"), vec!["foo.service"]);
             let c = parse_coredumps(
-                "[{\"time\":1,\"exe\":\"/usr/bin/a\"},{\"time\":3,\"exe\":\"/opt/b\"},{\"time\":2,\"exe\":\"/usr/bin/a\"}]",
+                "[{\"time\":1,\"exe\":\"/usr/bin/a\"},{\"time\":3,\"exe\":\"/opt/b\"},{\"time\":2,\"exe\":\"/usr/bin/a\"},{\"time\":2,\"exe\":\"/usr/bin/timeout\"}]",
             );
             assert_eq!(c[0], ("a".to_string(), 2, 2));
+            assert_eq!(c.len(), 2, "timeout re-raises its child's crash and is not counted");
             let d = parse_df("Filesystem 1-blocks Used Available Capacity Mounted on\n/dev/x 100 95 5 95% /\n");
             assert_eq!(d, vec![("/".to_string(), 100, 5)]);
         }

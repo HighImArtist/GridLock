@@ -9,9 +9,10 @@ deviation = done, but it works differently from the legacy app (reason given);
 dropped = no meaning on that OS (reason given).
 "Tested" means automated tests on Linux: fake system roots, a simulated
 Windows (`winsim`) and offscreen UI tests. **Nothing has run on Windows, and
-nothing has run on AMD hardware.** Windows code is type-checked and
-clippy-clean for `x86_64-pc-windows-gnu` but was not linked (no MinGW or
-clang-cl here, and `ring` needs a C compiler for Windows).
+nothing has run on AMD hardware.** The Windows exe is built and linked by
+the release workflow on a Windows runner (v1.0.0: install, `--probe` and
+uninstall passed there) and locally with `cargo xwin`; its UI runs offscreen
+under wine in simulation. None of its system changes have run on Windows.
 
 ## Feature parity with the legacy app (README modules + the extra pages)
 
@@ -28,7 +29,7 @@ legacy ones.
 | NVIDIA Optimizer | deviation | done | Windows: NVAPI DRS global-profile levers (7 settings incl. OpenGL-only group), one-click perf set, GPU selector (per-app DirectX GPU preference), driver info, before/after FPS proof. Linux: the same levers as keys of a GridLock application profile in `~/.nv/nvidia-application-profiles-rc` (OpenGL driver keys; no PowerMizer or pre-rendered-frames key exists); GPU selector is PRIME guidance (Linux picks the GPU per launch). |
 | AMD Optimizer | done | done | Windows (design decision): read-only detection and telemetry, Ryzen core parking (power plan), Radeon ULPS toggle, capability-gated. Linux: amdgpu performance level, power profile, power cap, X3D cache mode, EPP; OverDrive read-only (needs a kernel parameter GridLock won't set). |
 | Overclock Suite | done | done | Hardware-scanned, clamped NVIDIA profiles (core/memory offsets, power limit, fixed fan), throttle status, CPU tune levers, FPS proof. Out-of-range input is refused, never clamped silently. |
-| System Tweaks / Registry Editor | done | done | Windows: the legacy registry catalog (75 rows, generated verbatim) in its tiers, allowlist + deny-list. Linux: 15 runtime tweaks (power profile, governor, max_map_count, split-lock, swappiness, I/O schedulers, BBR, sysctl hardening). |
+| System Tweaks / Registry Editor (Kernel Settings on Linux) | done | done | Windows: the legacy registry catalog (75 rows, generated verbatim) in its tiers, allowlist + deny-list. Linux: 15 runtime tweaks (power profile, governor, max_map_count, split-lock, swappiness, I/O schedulers, BBR, sysctl hardening). |
 | FPS Boost | done | done | "Boost everything" / "Revert all"; Windows leaves dual-CCD X3D settings alone; Linux "Gaming" bundle. One consent prompt per bundle, one restore point per tweak. FPS proof card. |
 | MSI / IRQ Affinity | deviation | done | Windows: per-device MSI mode (boot disk refused, anti-cheat gate) arming the boot watchdog; IRQ core pinning. Linux: `/proc/irq/*/smp_affinity_list` levers only; MSI is already the kernel default. |
 | DeBloater | deviation | done | Windows: curated Appx removal + winget installer. Linux: curated Flatpak/Snap/APT removal and Flatpak installer (the distro-package equivalent). |

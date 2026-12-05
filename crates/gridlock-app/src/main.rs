@@ -250,7 +250,7 @@ mod ui_tests {
             "MSI / IRQ Affinity",
             "System Tweaks",
             "Restore Points",
-            "Registry Editor",
+            crate::app::REGISTRY_TITLE,
             "Network & Latency",
             "Game FPS Boost",
             "DeBloater",
@@ -270,8 +270,8 @@ mod ui_tests {
         // NVIDIA isn't listed on a machine without an NVIDIA card.
         assert!(h.query_by_role_and_label(egui::Role::Tab, "NVIDIA Optimizer").is_none());
 
-        // Registry Editor → Advanced → swappiness switch → preview → apply.
-        h.get_by_role_and_label(egui::Role::Tab, "Registry Editor").click();
+        // Kernel Settings → Advanced → swappiness switch → preview → apply.
+        h.get_by_role_and_label(egui::Role::Tab, crate::app::REGISTRY_TITLE).click();
         h.step();
         h.step();
         h.get_by_role_and_label(egui::Role::Tab, "Advanced").click();

@@ -13,6 +13,19 @@ const TIERS: &[(&str, &str)] = &[
     ("caution", "Each of these gives something up. Read the description first."),
 ];
 
+/// The tabs that hold something on this system (a switch, a lever or a
+/// one-off action), so a page never opens on an empty tier. All of them when
+/// none does, so the empty state still shows.
+fn with_content(app: &GridLockApp, panel: &str, items: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let has = |group: &str| {
+        !tweaks_at(app, panel, group).is_empty()
+            || !levers_at(app, panel, group).is_empty()
+            || gridlock_platform::actions::for_this_os().any(|a| a.panel == panel && a.group == group)
+    };
+    let v: Vec<_> = items.iter().copied().filter(|(id, _)| has(id)).collect();
+    if v.is_empty() { items.to_vec() } else { v }
+}
+
 // ── System Tweaks ───────────────────────────────────────────
 
 pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -22,7 +35,9 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     }
-    let items: &[(&'static str, &str)] = &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution"), ("apps", "App installer")];
+    let items =
+        with_content(app, "tweaks", &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution"), ("apps", "App installer")]);
+    let items = &items[..];
     let t = tabs(ui, app, Panel::Tweaks, items, acts);
     if let Some((_, note)) = TIERS.iter().find(|(id, _)| *id == t) {
         let label = items.iter().find(|(id, _)| *id == t).map_or("", |(_, l)| *l);
@@ -177,11 +192,11 @@ fn s_(v: &Value) -> String {
 pub fn registry(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
-        "Registry Editor",
+        crate::app::REGISTRY_TITLE,
         if cfg!(windows) {
             "Curated registry values, each with its exact key shown before it is written. Free-form editing is deliberately not offered."
         } else {
-            "Curated kernel settings (sysctl) — Linux's counterpart of the registry. Runtime only: a reboot resets them."
+            "Curated kernel settings (sysctl), each with its exact key shown before it is written. Runtime only: a reboot resets them."
         },
     );
     app.banners(ui);
@@ -189,7 +204,8 @@ pub fn registry(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     }
-    let items: &[(&'static str, &str)] = &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution")];
+    let items = with_content(app, "registry", &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution")]);
+    let items = &items[..];
     let t = tabs(ui, app, Panel::Registry, items, acts);
     let note = TIERS.iter().find(|(id, _)| *id == t).map_or("", |(_, n)| *n);
     let label = items.iter().find(|(id, _)| *id == t).map_or("", |(_, l)| *l);

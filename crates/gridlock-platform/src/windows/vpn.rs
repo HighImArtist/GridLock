@@ -199,8 +199,7 @@ pub fn handle(p: &Platform, req: Request, stdin: impl FnOnce() -> Result<String,
             if is_up(&name) {
                 // WireGuard reads the config when the tunnel starts.
                 handle(p, Request::VpnDown { name: name.clone() }, no_input)?;
-                handle(p, Request::VpnUp { name: name.clone() }, no_input)
-                    .map_err(|e| format!("{e}. {name} is down: {UNPROTECTED}"))?;
+                handle(p, Request::VpnUp { name: name.clone() }, no_input).map_err(|e| format!("{e}. {name} is down: {UNPROTECTED}"))?;
                 return Ok(format!(
                     "Block untunneled traffic is {what} for {name} (tunnel restarted; traffic was not blocked during the restart)"
                 ));

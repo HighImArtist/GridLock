@@ -52,6 +52,10 @@ pub struct NavItem {
     pub keywords: &'static str,
 }
 
+/// The Registry Editor page holds sysctl settings on Linux, which has no
+/// registry, so it carries a Linux name there.
+pub const REGISTRY_TITLE: &str = if cfg!(windows) { "Registry Editor" } else { "Kernel Settings" };
+
 const fn nav(panel: Panel, title: &'static str, keywords: &'static str) -> NavItem {
     NavItem { panel, title, keywords }
 }
@@ -113,7 +117,7 @@ pub const NAV: &[(&str, &[NavItem])] = &[
         &[
             nav(Panel::Tweaks, "System Tweaks", "privacy settings services apps"),
             nav(Panel::Restore, "Restore Points", "undo revert backup watchdog"),
-            nav(Panel::Registry, "Registry Editor", "registry keys sysctl kernel"),
+            nav(Panel::Registry, REGISTRY_TITLE, "registry keys sysctl kernel settings"),
             nav(Panel::Latency, "Network & Latency", "ping bufferbloat lag sqm wifi ethernet speed test jitter"),
             nav(Panel::Fps, "Game FPS Boost", "gaming performance game mode hags"),
             nav(Panel::Debloat, "DeBloater", "remove apps uninstall winget flatpak snap install"),
@@ -568,7 +572,17 @@ impl GridLockApp {
     fn refresh_procs(&mut self) {
         self.last_procs = Some(Instant::now());
         let Some(sys) = &mut self.sys else { return };
-        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        // The default refresh leaves out the owner, so every process looked
+        // like another user's; read it once per process.
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+        let kind = ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_cpu()
+            .with_disk_usage()
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_user(UpdateKind::OnlyIfNotSet)
+            .with_tasks();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
         let me = sysinfo::get_current_pid().ok().and_then(|pid| sys.process(pid)).and_then(|p| p.user_id().cloned());
         let ncpu = sys.cpus().len().max(1) as f32;
         let mut groups: HashMap<String, ProcRow> = HashMap::new();
