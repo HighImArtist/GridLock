@@ -6,22 +6,7 @@
 
 use super::*;
 use crate::app::{Action, GridLockApp};
-use eframe::egui::{Frame, Margin};
 use gridlock_platform::nvcpl;
-
-fn pad<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> R {
-    Frame::new()
-        .inner_margin(Margin::symmetric(14, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            f(ui)
-        })
-        .inner
-}
-
-fn note(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(TEXT3));
-}
 
 pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let levers: Vec<LeverView> = levers_at(app, "nvidia", "cpl").into_iter().cloned().collect();
@@ -58,38 +43,27 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     } else {
         (levers.iter().collect(), Vec::new())
     };
-    section(
+    section_sub(
         ui,
         "3D settings",
-        |ui| {
-            ui.label(
-                RichText::new(if cfg!(windows) { "NVAPI · global profile" } else { "application profile · every app" })
-                    .size(11.0)
-                    .color(TEXT4),
-            );
-        },
+        if cfg!(windows) { "NVAPI · global profile" } else { "application profile · every app" },
+        |_| {},
         |ui| {
             if !cfg!(windows) {
-                pad(ui, |ui| {
-                    note(
-                        ui,
-                        "GridLock keeps one profile, \"GridLock\", in ~/.nv/nvidia-application-profiles-rc and matches it to every program. Your own profiles in that file are left alone. NVIDIA's Linux driver reads these keys in its OpenGL driver: they change OpenGL games and apps; Vulkan games, including Proton/DXVK titles, mostly ignore them. A change applies to programs started afterwards.",
-                    );
-                });
-                hairline(ui);
+                card_sub(
+                    ui,
+                    "GridLock keeps one profile, \"GridLock\", in ~/.nv/nvidia-application-profiles-rc and matches it to every program. Your own profiles in that file are left alone. NVIDIA's Linux driver reads these keys in its OpenGL driver: they change OpenGL games and apps; Vulkan games, including Proton/DXVK titles, mostly ignore them. A change applies to programs started afterwards.",
+                );
             }
             for l in &main {
                 cpl_row(app, ui, l, acts);
             }
             if !ogl.is_empty() {
-                pad(ui, |ui| {
-                    ui.label(RichText::new("OpenGL-only settings").strong().color(TEXT));
-                    note(
-                        ui,
-                        "Only the OpenGL driver reads these — they do nothing for DirectX 11/12 or Vulkan games. Triple buffering also needs OpenGL V-Sync on. Use them for OpenGL titles (Minecraft Java, emulators, older games).",
-                    );
-                });
-                hairline(ui);
+                subhead(
+                    ui,
+                    "OpenGL-only settings",
+                    "Only the OpenGL driver reads these — they do nothing for DirectX 11/12 or Vulkan games. Triple buffering also needs OpenGL V-Sync on. Use them for OpenGL titles (Minecraft Java, emulators, older games).",
+                );
                 for l in &ogl {
                     cpl_row(app, ui, l, acts);
                 }
@@ -127,74 +101,56 @@ fn cpl_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<Action>
         desc.push_str("\n→ ");
         desc.push_str(r);
     }
-    Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let right_w = 300.0_f32.min(ui.available_width() * 0.45);
-            ui.vertical(|ui| {
-                ui.set_width((ui.available_width() - right_w - 12.0).max(160.0));
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(s.name).color(TEXT));
-                    tag(ui, s.perf_label, TEXT3);
-                    if s.ogl_only && cfg!(windows) {
-                        tag(ui, "opengl only", ORANGE).on_hover_text("Only affects OpenGL apps — no effect on DirectX or Vulkan games");
+    let mut tags = vec![(s.perf_label.to_string(), TEXT3)];
+    let mut tip = "";
+    if s.ogl_only && cfg!(windows) {
+        tags.push(("opengl only".into(), ORANGE));
+        tip = "Only affects OpenGL apps — no effect on DirectX or Vulkan games";
+    }
+    row_with(ui, RowSpec { name: s.name, tags, desc: &desc, tip, ..Default::default() }, |ui| {
+        let known = current.as_ref().is_none_or(|c| s.options.iter().any(|o| o.value == c));
+        let shown = match &current {
+            None => "Driver default".to_string(),
+            Some(c) => s.options.iter().find(|o| o.value == c).map(|o| o.label.to_string()).unwrap_or_else(|| format!("Custom ({c})")),
+        };
+        let enabled = !busy && !needs_helper && refused.is_none();
+        let mut pick: Option<String> = None;
+        ui.add_enabled_ui(enabled, |ui| {
+            egui::ComboBox::from_id_salt(("nvcpl", &l.id))
+                .selected_text(&shown)
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), "Driver default").clicked() && current.is_some() {
+                        pick = Some("default".into());
                     }
-                });
-                ui.label(RichText::new(desc).size(12.0).color(TEXT3));
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let known = current.as_ref().is_none_or(|c| s.options.iter().any(|o| o.value == c));
-                let shown = match &current {
-                    None => "Driver default".to_string(),
-                    Some(c) => {
-                        s.options.iter().find(|o| o.value == c).map(|o| o.label.to_string()).unwrap_or_else(|| format!("Custom ({c})"))
+                    if !known && let Some(c) = &current {
+                        let _ = ui.selectable_label(true, format!("Custom ({c})"));
                     }
-                };
-                let enabled = !busy && !needs_helper && refused.is_none();
-                let mut pick: Option<String> = None;
-                ui.add_enabled_ui(enabled, |ui| {
-                    egui::ComboBox::from_id_salt(("nvcpl", &l.id))
-                        .selected_text(&shown)
-                        .width(190.0)
-                        .show_ui(ui, |ui| {
-                            if ui.selectable_label(current.is_none(), "Driver default").clicked() && current.is_some() {
-                                pick = Some("default".into());
-                            }
-                            if !known && let Some(c) = &current {
-                                let _ = ui.selectable_label(true, format!("Custom ({c})"));
-                            }
-                            for o in s.options {
-                                let label = if o.perf { format!("{}  · perf", o.label) } else { o.label.to_string() };
-                                if ui.selectable_label(current.as_deref() == Some(o.value), label).clicked()
-                                    && current.as_deref() != Some(o.value)
-                                {
-                                    pick = Some(o.value.to_string());
-                                }
-                            }
-                        })
-                        .response
-                        .on_hover_text(if needs_helper { helper.clone().err().unwrap_or_default() } else { String::new() });
-                });
-                if let Some(v) = pick {
-                    // Back to the driver default: put GridLock's saved original
-                    // back when there is one, otherwise remove the setting.
-                    acts.push(if v == "default" && l.has_snapshot {
-                        Action::OpenRestore(l.id.clone())
-                    } else {
-                        Action::PreviewLever(l.id.clone(), v)
-                    });
-                }
-                ui.add_space(6.0);
-                if l.has_snapshot {
-                    if ghost_button(ui, "Restore", !busy).clicked() {
-                        acts.push(Action::OpenRestore(l.id.clone()));
+                    for o in s.options {
+                        let label = if o.perf { format!("{}  · perf", o.label) } else { o.label.to_string() };
+                        if ui.selectable_label(current.as_deref() == Some(o.value), label).clicked() && current.as_deref() != Some(o.value)
+                        {
+                            pick = Some(o.value.to_string());
+                        }
                     }
-                    ui.add_space(4.0);
-                }
-                tag(ui, if current.is_none() { "default" } else { "set" }, if current.is_none() { TEXT3 } else { accent() });
-            });
+                })
+                .response
+                .on_hover_text(if needs_helper { helper.clone().err().unwrap_or_default() } else { String::new() });
         });
+        if let Some(v) = pick {
+            // Back to the driver default: put GridLock's saved original
+            // back when there is one, otherwise remove the setting.
+            acts.push(if v == "default" && l.has_snapshot {
+                Action::OpenRestore(l.id.clone())
+            } else {
+                Action::PreviewLever(l.id.clone(), v)
+            });
+        }
+        if l.has_snapshot && ghost_button(ui, "Restore", !busy).clicked() {
+            acts.push(Action::OpenRestore(l.id.clone()));
+        }
+        tag(ui, if current.is_none() { "default" } else { "set" }, if current.is_none() { TEXT3 } else { accent() });
     });
-    hairline(ui);
 }
 
 pub fn gpu_selector(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {

@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::app::{Action, GridLockApp};
-use eframe::egui::{Frame, Margin};
 use gridlock_platform::proofrun;
 use serde_json::json;
 use std::time::Duration;
@@ -91,7 +90,7 @@ pub fn section(app: &mut GridLockApp, ui: &mut Ui, lever: &str, label: &str, act
             ui.label(RichText::new(format!("MangoHud logs: {f}")).size(11.0).color(TEXT4));
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(if cfg!(windows) { "Game exe" } else { "Program" }).color(TEXT2));
+            ui.label(RichText::new(if cfg!(windows) { "Game exe" } else { "Program" }).size(12.0).color(TEXT2));
             let mut p = proc_.clone();
             ui.add_enabled(
                 !locked,
@@ -103,7 +102,7 @@ pub fn section(app: &mut GridLockApp, ui: &mut Ui, lever: &str, label: &str, act
             if p != proc_ {
                 acts.push(set_draft(&k("proc"), p));
             }
-            ui.label(RichText::new("Seconds").color(TEXT2));
+            ui.label(RichText::new("Seconds").size(12.0).color(TEXT2));
             let mut s = secs_raw.clone();
             ui.add_enabled(!locked, egui::TextEdit::singleline(&mut s).desired_width(48.0).char_limit(3));
             if s != secs_raw {
@@ -216,10 +215,10 @@ fn section_frame(ui: &mut Ui, tool: &str, body: impl FnOnce(&mut Ui)) {
         ui,
         "Before / after FPS proof",
         |ui| {
-            ui.label(RichText::new(tool).size(11.0).color(TEXT4));
+            meta(ui, tool);
         },
         |ui| {
-            Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            pad(ui, |ui| {
                 ui.set_width(ui.available_width());
                 body(ui);
             });

@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::app::{Action, GridLockApp, Panel};
-use eframe::egui::{Frame, Margin};
 
 /// Processes GridLock never ends (legacy list + the Linux session's core).
 const UNKILLABLE: &[&str] = &[
@@ -44,88 +43,133 @@ pub fn unkillable(name: &str) -> bool {
     UNKILLABLE.contains(&name.to_ascii_lowercase().as_str())
 }
 
-fn stat_card(ui: &mut Ui, label: &str, value: &str, hist: Option<&std::collections::VecDeque<f32>>, color: Color32) {
-    Frame::new().fill(BG3).stroke(Stroke::new(1.0, BORDER)).corner_radius(CornerRadius::same(R_LG)).inner_margin(Margin::same(10)).show(
-        ui,
-        |ui| {
-            ui.set_width(164.0);
-            ui.set_height(64.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add(egui::Label::new(RichText::new(label).size(11.0).color(TEXT3)).truncate());
-                ui.add(egui::Label::new(RichText::new(value).size(14.0).monospace().color(TEXT)).truncate());
-                if let Some(h) = hist {
-                    sparkline(ui, h, color);
-                }
-            });
-        },
-    );
-}
-
-fn stat_strip(app: &GridLockApp, ui: &mut Ui, procs: bool) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-        stat_card(ui, "CPU", &format!("{:.0}%", app.cpu), Some(&app.cpu_hist), accent());
-        let (u, t) = app.mem;
-        stat_card(ui, "Memory", &format!("{:.1} / {}", u as f64 / 1_073_741_824.0, fmt_bytes(t)), Some(&app.mem_hist), GREEN);
-        let gpu = app.telemetry.iter().flatten().find_map(|t| t.util_pct).map(|u| format!("{u}%")).unwrap_or_else(|| "—".into());
-        stat_card(ui, "GPU", &gpu, Some(&app.gpu_hist), ORANGE);
-        if procs {
-            stat_card(ui, "Processes", &app.procs.iter().map(|p| p.pids.len()).sum::<usize>().to_string(), None, TEXT2);
-        } else {
-            let (label, val) = match &app.disk {
-                Some((m, total, avail)) => (format!("Disk {m}"), format!("{} free / {}", fmt_bytes(*avail), fmt_bytes(*total))),
-                None => ("Disk".into(), "—".into()),
-            };
-            stat_card(ui, &label, &val, None, TEXT2);
-            stat_card(ui, "Uptime", &fmt_uptime(uptime()), None, TEXT2);
-        }
-    });
-}
-
 fn uptime() -> u64 {
     sysinfo::System::uptime().unwrap_or(0)
 }
 
-pub fn specs_grid(app: &GridLockApp, ui: &mut Ui) {
+/// The spec line under the page header (`.sm-specs`): CPU, cores, RAM, GPU,
+/// driver, OS.
+fn specs_line(app: &GridLockApp, ui: &mut Ui) {
     let Some(s) = &app.scan else { return };
     let cores = app.sys.as_ref().map(|s| s.cpus().len()).unwrap_or(0);
     let phys = sysinfo::System::physical_core_count();
     let gpu = s.gpus.first();
-    section(
-        ui,
-        "This PC",
-        |_| {},
-        |ui| {
-            Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                egui::Grid::new("specs").num_columns(2).spacing(egui::vec2(24.0, 6.0)).show(ui, |ui| {
-                    kv(ui, "CPU", if s.cpu_name.is_empty() { "unknown" } else { &s.cpu_name });
-                    kv(
-                        ui,
-                        "Cores",
-                        &match phys.ok() {
-                            Some(p) => format!("{p} cores / {cores} threads"),
-                            None => format!("{cores} threads"),
-                        },
-                    );
-                    kv(ui, "RAM", &fmt_bytes(app.mem.1));
-                    kv(ui, "GPU", gpu.map(|g| g.name.as_str()).unwrap_or("none found"));
-                    kv(
-                        ui,
-                        "Driver",
-                        &gpu.map(|g| format!("{} {}", g.driver.clone().unwrap_or_default(), g.driver_version.clone().unwrap_or_default()))
-                            .unwrap_or_default(),
-                    );
-                    let os = format!(
-                        "{} {}",
-                        sysinfo::System::name().unwrap_or_else(|_| app.platform.os_name().to_string()),
-                        sysinfo::System::os_version().unwrap_or_default()
-                    );
-                    kv(ui, "OS", &os);
-                });
-            });
-        },
+    let os = format!(
+        "{} {}",
+        sysinfo::System::name().unwrap_or_else(|_| app.platform.os_name().to_string()),
+        sysinfo::System::os_version().unwrap_or_default()
     );
+    let items = [
+        ("CPU", if s.cpu_name.is_empty() { "unknown".to_string() } else { s.cpu_name.clone() }),
+        (
+            "Cores",
+            match phys.ok() {
+                Some(p) => format!("{p} cores / {cores} threads"),
+                None => format!("{cores} threads"),
+            },
+        ),
+        ("RAM", fmt_bytes(app.mem.1)),
+        ("GPU", gpu.map(|g| g.name.clone()).unwrap_or_else(|| "none found".into())),
+        (
+            "Driver",
+            gpu.map(|g| format!("{} {}", g.driver.clone().unwrap_or_default(), g.driver_version.clone().unwrap_or_default()))
+                .unwrap_or_default(),
+        ),
+        ("OS", os),
+    ];
+    specs(ui, &items);
+}
+
+/// The live load strip: CPU, memory, GPU, then disk + uptime (Dashboard) or
+/// the process count (System Monitor).
+fn load_strip(app: &GridLockApp, ui: &mut Ui, procs: bool) {
+    let (u, t) = app.mem;
+    let ram = if t > 0 { u as f64 / t as f64 * 100.0 } else { 0.0 };
+    let tel = app.telemetry.iter().flatten().next();
+    let gpu = tel.and_then(|t| t.util_pct).map(|u| u.to_string()).unwrap_or_else(|| "—".into());
+    let temp = tel.and_then(|t| t.temp_c).map(|c| format!("temp {c:.0} °C")).unwrap_or_else(|| "temp —".into());
+    let cores = app.sys.as_ref().map(|s| s.cpus().len()).unwrap_or(0);
+    let mut cells = vec![
+        Stat {
+            label: "CPU".into(),
+            value: format!("{:.0}", app.cpu),
+            unit: "%",
+            sub: format!("{cores} threads"),
+            spark: Some((&app.cpu_hist, accent())),
+        },
+        Stat {
+            label: "Memory".into(),
+            value: format!("{ram:.0}"),
+            unit: "%",
+            sub: format!("{:.1} of {}", u as f64 / 1_073_741_824.0, fmt_bytes(t)),
+            spark: Some((&app.mem_hist, GREEN)),
+        },
+        Stat {
+            label: "GPU".into(), unit: if gpu == "—" { "" } else { "%" }, value: gpu, sub: temp, spark: Some((&app.gpu_hist, ORANGE))
+        },
+    ];
+    if procs {
+        cells.push(Stat {
+            label: "Processes".into(),
+            value: app.procs.iter().map(|p| p.pids.len()).sum::<usize>().to_string(),
+            unit: "",
+            sub: format!("{} programs", app.procs.len()),
+            spark: None,
+        });
+    } else {
+        let (label, val, sub) = match &app.disk {
+            Some((m, total, avail)) => (
+                format!("Disk {m}"),
+                format!("{:.0}", (1.0 - *avail as f64 / (*total).max(1) as f64) * 100.0),
+                format!("{} free of {}", fmt_bytes(*avail), fmt_bytes(*total)),
+            ),
+            None => ("Disk".into(), "—".into(), String::new()),
+        };
+        let has = val != "—";
+        cells.push(Stat { label, value: val, unit: if has { "%" } else { "" }, sub, spark: None });
+        cells.push(Stat { label: "Uptime".into(), value: fmt_uptime(uptime()), unit: "", sub: "since last boot".into(), spark: None });
+    }
+    stat_strip(ui, &cells);
+}
+
+/// Which icon a protection or tool check had in the old app.
+pub fn check_icon(name: &str) -> &'static str {
+    use crate::icons::*;
+    let n = name.to_ascii_lowercase();
+    let has = |k: &str| n.contains(k);
+    if has("firewall") {
+        BRICK_WALL
+    } else if has("encrypt") || has("bitlocker") {
+        FILE_LOCK_2
+    } else if has("secure boot") || has("tpm") {
+        SHIELD_CHECK
+    } else if has("lockdown") || has("tamper") {
+        LOCK
+    } else if has("apparmor") || has("selinux") || has("memory integrity") || has("core isolation") {
+        CPU
+    } else if has("update") || has("definition") {
+        DATABASE
+    } else if has("ssh") || has("remote") {
+        SQUARE_TERMINAL
+    } else if has("account control") || has("uac") || has("sudo") {
+        USER_CHECK
+    } else if has("vpn") {
+        NETWORK
+    } else if has("scan") {
+        SCAN_SEARCH
+    } else if has("threat") || has("malware") || has("clamav") || has("antivirus") {
+        BUG
+    } else if has("cloud") {
+        CLOUD
+    } else if has("gamemode") || has("game") {
+        GAMEPAD_2
+    } else if has("mangohud") || has("overlay") || has("fps") {
+        GAUGE
+    } else if has("hardening") || has("score") {
+        SHIELD_CHECK
+    } else {
+        SHIELD
+    }
 }
 
 pub fn dashboard(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -135,70 +179,89 @@ pub fn dashboard(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     }
-    specs_grid(app, ui);
-    ui.add_space(10.0);
-    stat_strip(app, ui, false);
-    ui.add_space(10.0);
+    specs_line(app, ui);
+    load_strip(app, ui, false);
+    ui.add_space(12.0);
     let s = app.scan.as_ref().unwrap();
     let sc = gridlock_platform::hardening_score(&s.security);
     let total = s.security.len();
     let active = s.security.iter().filter(|c| c.state == CheckState::Pass).count();
-    section(
-        ui,
-        "Protection",
-        |ui| {
-            if ghost_button(ui, "Open Security Center", true).clicked() {
-                acts.push(Action::Nav(Panel::Security));
-            }
-            ui.label(RichText::new(format!("{active} of {total} on")).size(11.0).color(TEXT3));
-        },
-        |ui| {
-            row(ui, "Hardening score", &score_line(&sc), |ui| score_tag(ui, &sc));
-            let mut worst: Vec<&Check> = s.security.iter().filter(|c| c.state != CheckState::Pass).collect();
-            worst.sort_by_key(|c| match c.state {
-                CheckState::Fail => 0,
-                CheckState::Unknown => 1,
-                CheckState::Warn => 2,
-                CheckState::Pass => 3,
-            });
-            let top: Vec<Check> = worst.into_iter().take(5).cloned().collect();
-            check_rows(ui, &top);
-            let vpn = match (&s.vpn.interfaces.first(), &s.vpn.killswitch) {
-                (Some(i), ks) => {
-                    (format!("Connected via {}{}", i.name, if ks.is_some() { ", kill switch armed" } else { "" }), GREEN, "on")
-                }
-                (None, Some(t)) => (format!("Disconnected — kill switch armed for {t} (traffic blocked)"), ORANGE, "blocked"),
-                (None, None) => ("Not connected".into(), TEXT3, "off"),
-            };
-            row(ui, "VPN", &vpn.0, |ui| {
-                tag(ui, vpn.2, vpn.1);
-            });
-        },
-    );
-    ui.add_space(10.0);
-    section(ui, "Gaming tools", |_| {}, |ui| check_rows(ui, &s.gaming));
-    ui.add_space(10.0);
     let mut copy = false;
     let events = &app.events;
-    section(
+    grid2(
         ui,
-        "Recent events",
         |ui| {
-            copy = ghost_button(ui, "Copy", !events.is_empty()).on_hover_text("Copy every recent event to the clipboard").clicked();
-            ui.label(
-                RichText::new(if events.is_empty() { String::new() } else { format!("{} logged", events.len()) }).size(11.0).color(TEXT3),
+            section_icon(
+                ui,
+                Some(crate::icons::SHIELD_CHECK),
+                "Protection",
+                |ui| {
+                    if button(ui, Btn::Quiet, Some(crate::icons::SHIELD_CHECK), "Open Security Center", true).clicked() {
+                        acts.push(Action::Nav(Panel::Security));
+                    }
+                    meta(ui, &format!("{active} of {total} on"));
+                },
+                |ui| {
+                    row_icon(ui, crate::icons::SHIELD_CHECK, TEXT3, "Hardening score", &score_line(&sc), |ui| score_tag(ui, &sc));
+                    let mut worst: Vec<&Check> = s.security.iter().filter(|c| c.state != CheckState::Pass).collect();
+                    worst.sort_by_key(|c| match c.state {
+                        CheckState::Fail => 0,
+                        CheckState::Unknown => 1,
+                        CheckState::Warn => 2,
+                        CheckState::Pass => 3,
+                    });
+                    let top: Vec<Check> = worst.into_iter().take(5).cloned().collect();
+                    check_rows(ui, &top);
+                    let vpn = match (&s.vpn.interfaces.first(), &s.vpn.killswitch) {
+                        (Some(i), ks) => {
+                            (format!("Connected via {}{}", i.name, if ks.is_some() { ", kill switch armed" } else { "" }), GREEN, "on")
+                        }
+                        (None, Some(t)) => (format!("Disconnected — kill switch armed for {t} (traffic blocked)"), ORANGE, "blocked"),
+                        (None, None) => ("Not connected".into(), TEXT3, "off"),
+                    };
+                    row_icon(ui, crate::icons::NETWORK, TEXT3, "VPN", &vpn.0, |ui| {
+                        tag(ui, vpn.2, vpn.1);
+                    });
+                },
             );
+            if !s.gaming.is_empty() {
+                ui.add_space(12.0);
+                section_icon(ui, Some(crate::icons::GAMEPAD_2), "Gaming tools", |_| {}, |ui| check_rows(ui, &s.gaming));
+            }
         },
         |ui| {
-            if events.is_empty() {
-                row(ui, "Nothing yet", "Changes, restores, scans and repairs you run appear here.", |_| {});
-            }
-            for (t, msg, ok) in events.iter().rev().take(12) {
-                let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-                row(ui, msg, &fmt_time(secs), |ui| {
-                    tag(ui, if *ok { "ok" } else { "failed" }, if *ok { GREEN } else { RED });
-                });
-            }
+            section_icon(
+                ui,
+                Some(crate::icons::SCROLL_TEXT),
+                "Recent events",
+                |ui| {
+                    if !events.is_empty() {
+                        copy = button(ui, Btn::Quiet, Some(crate::icons::COPY), "Copy", true)
+                            .on_hover_text("Copy every recent event to the clipboard")
+                            .clicked();
+                        meta(ui, &format!("{} logged", events.len()));
+                    }
+                },
+                |ui| {
+                    if events.is_empty() {
+                        empty(ui, "Nothing yet. Changes, restores, scans and repairs you run appear here.");
+                    } else {
+                        pad(ui, |ui| {
+                            for (i, (t, msg, ok)) in events.iter().rev().take(12).enumerate() {
+                                let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                                audit_row(
+                                    ui,
+                                    i > 0,
+                                    &fmt_time(secs),
+                                    if *ok { "ok" } else { "failed" },
+                                    if *ok { GREEN } else { RED },
+                                    msg,
+                                );
+                            }
+                        });
+                    }
+                },
+            );
         },
     );
     if copy {
@@ -223,64 +286,170 @@ pub fn sysmon(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     }
-    specs_grid(app, ui);
-    ui.add_space(10.0);
-    stat_strip(app, ui, true);
-    ui.add_space(10.0);
+    specs_line(app, ui);
+    load_strip(app, ui, true);
+    ui.add_space(12.0);
     let filter = app.draft("sysmon.filter").unwrap_or("").to_string();
     let sort = app.draft("sysmon.sort").unwrap_or("cpu").to_string();
     let paused = app.procs_paused;
     let mut hdr: Vec<Action> = Vec::new();
-    section(
+    let q = filter.to_lowercase();
+    let mut rows: Vec<&crate::app::ProcRow> = app.procs.iter().filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q)).collect();
+    match sort.as_str() {
+        "name" => rows.sort_by_key(|p| p.name.to_lowercase()),
+        "mem" => rows.sort_by_key(|p| std::cmp::Reverse(p.mem)),
+        _ => {}
+    }
+    let shown = rows.len();
+    let mut toggle_pause = false;
+    section_icon(
         ui,
+        Some(crate::icons::APP_WINDOW),
         "Processes",
         |ui| {
-            if ghost_button(ui, if paused { "Resume" } else { "Pause" }, true).clicked() {
-                app.procs_paused = !paused;
-            }
-            for (id, label) in [("name", "Name"), ("mem", "Memory"), ("cpu", "CPU")] {
-                if ui.selectable_label(sort == id, label).clicked() {
-                    hdr.push(set_draft("sysmon.sort", id.into()));
-                }
-            }
+            let (g, l) = if paused { (crate::icons::PLAY, "Resume") } else { (crate::icons::PAUSE, "Pause") };
+            toggle_pause = button(ui, Btn::Quiet, Some(g), l, true).clicked();
             let mut f = filter.clone();
-            ui.add(egui::TextEdit::singleline(&mut f).hint_text("Filter").desired_width(160.0));
+            input(ui, &mut f, "Filter…", 160.0);
             if f != filter {
-                hdr.push(set_draft("sysmon.filter", f));
+                acts.push(set_draft("sysmon.filter", f));
             }
+            meta(ui, &shown.to_string());
         },
         |ui| {
-            let q = filter.to_lowercase();
-            let mut rows: Vec<&crate::app::ProcRow> =
-                app.procs.iter().filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q)).collect();
-            match sort.as_str() {
-                "name" => rows.sort_by_key(|p| p.name.to_lowercase()),
-                "mem" => rows.sort_by_key(|p| std::cmp::Reverse(p.mem)),
-                _ => {}
-            }
+            // Table (`.sm-table`): 28px rows, sortable headers.
+            let cols = proc_cols(ui.available_width());
+            table_head(ui, &cols, &sort, &mut hdr);
             if rows.is_empty() {
-                row(ui, if app.procs.is_empty() { "Reading processes…" } else { "No process matches" }, "", |_| {});
+                empty(ui, if app.procs.is_empty() { "Reading processes…" } else { "No process matches." });
             }
             for p in rows.into_iter().take(50) {
-                let n = p.pids.len();
-                let desc = format!(
-                    "{} · {:.1}% CPU · {}{}",
-                    if n == 1 { format!("PID {}", p.pids[0]) } else { format!("{n} processes") },
-                    p.cpu,
-                    fmt_bytes(p.mem),
-                    if p.mine { "" } else { " · another user's" }
-                );
-                row(ui, &p.name, &desc, |ui| {
-                    let protected = unkillable(&p.name) || p.pids.contains(&std::process::id());
-                    if danger_button(ui, "End", !protected && p.mine)
-                        .on_hover_text(if protected { "Protected system process" } else { "" })
-                        .clicked()
-                    {
-                        acts.push(Action::AskKill(p.name.clone(), p.pids.clone()));
-                    }
-                });
+                let protected = unkillable(&p.name) || p.pids.contains(&std::process::id());
+                let status = if protected {
+                    ("protected", TEXT3)
+                } else if !p.mine {
+                    ("another user's", TEXT3)
+                } else {
+                    ("", TEXT3)
+                };
+                if proc_row(ui, &cols, p, status, !protected && p.mine) {
+                    hdr.push(Action::AskKill(p.name.clone(), p.pids.clone()));
+                }
             }
         },
     );
+    if toggle_pause {
+        app.procs_paused = !paused;
+    }
     acts.extend(hdr);
+}
+
+/// Column x-offsets and widths of the process table: Name, PID, CPU, RAM,
+/// Status, End.
+struct Cols {
+    x: [f32; 6],
+    w: [f32; 6],
+}
+
+fn proc_cols(total: f32) -> Cols {
+    let w = [0.0, 90.0, 80.0, 90.0, 120.0, 40.0];
+    let name = (total - w[1..].iter().sum::<f32>()).max(140.0);
+    let w = [name, w[1], w[2], w[3], w[4], w[5]];
+    let mut x = [0.0; 6];
+    for i in 1..6 {
+        x[i] = x[i - 1] + w[i - 1];
+    }
+    Cols { x, w }
+}
+
+fn table_head(ui: &mut Ui, c: &Cols, sort: &str, hdr: &mut Vec<Action>) {
+    flush_block(ui, |ui| table_head_inner(ui, c, sort, hdr));
+}
+
+fn table_head_inner(ui: &mut Ui, c: &Cols, sort: &str, hdr: &mut Vec<Action>) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
+    let heads = [
+        ("Name", Some("name"), false),
+        ("PID", None, false),
+        ("CPU", Some("cpu"), true),
+        ("RAM", Some("mem"), true),
+        ("Status", None, false),
+    ];
+    for (i, (label, key, right)) in heads.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(rect.min + egui::vec2(c.x[i], 0.0), egui::vec2(c.w[i] - 10.0, 28.0));
+        let active = key.is_some_and(|k| k == sort);
+        let mut text = label.to_string();
+        if active {
+            text.push_str(if *key == Some("name") { " ▴" } else { " ▾" });
+        }
+        let align = if *right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER };
+        let pos = if *right { cell.right_center() } else { cell.left_center() };
+        if let Some(k) = key {
+            let r = ui.interact(cell, ui.scope_id().with(("th", i)), egui::Sense::click());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Sort by {label}")));
+            if r.clicked() {
+                hdr.push(set_draft("sysmon.sort", k.to_string()));
+            }
+        }
+        ui.painter().text(pos, align, text, medium(11.0), if active { TEXT } else { TEXT3 });
+    }
+}
+
+/// One process row; true when its End button was clicked.
+fn proc_row(ui: &mut Ui, c: &Cols, p: &crate::app::ProcRow, status: (&str, Color32), can_end: bool) -> bool {
+    flush_block(ui, |ui| proc_row_inner(ui, c, p, status, can_end))
+}
+
+fn proc_row_inner(ui: &mut Ui, c: &Cols, p: &crate::app::ProcRow, status: (&str, Color32), can_end: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
+    let hot = resp.hovered() || ui.rect_contains_pointer(rect);
+    if hot {
+        let x = bleed().unwrap_or(rect.x_range());
+        ui.painter().rect_filled(egui::Rect::from_x_y_ranges(x, rect.y_range()), 0.0, SURFACE);
+    }
+    let cell = |i: usize| egui::Rect::from_min_size(rect.min + egui::vec2(c.x[i], 0.0), egui::vec2(c.w[i] - 10.0, 28.0));
+    let n = p.pids.len();
+    let name_col = TEXT;
+    let galley = ui.painter().layout_no_wrap(p.name.clone(), medium(12.0), name_col);
+    let name_rect = cell(0);
+    ui.painter().with_clip_rect(name_rect).galley(
+        name_rect.left_center() - egui::vec2(0.0, galley.size().y / 2.0),
+        galley.clone(),
+        name_col,
+    );
+    if n > 1 {
+        ui.painter().text(
+            name_rect.left_center() + egui::vec2(galley.size().x + 6.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            n.to_string(),
+            mono(11.0),
+            TEXT3,
+        );
+    }
+    let pid = if n == 1 { p.pids[0].to_string() } else { "—".into() };
+    ui.painter().text(cell(1).left_center(), egui::Align2::LEFT_CENTER, pid, mono(12.0), TEXT2);
+    ui.painter().text(cell(2).right_center(), egui::Align2::RIGHT_CENTER, format!("{:.1}%", p.cpu), mono(12.0), TEXT2);
+    ui.painter().text(cell(3).right_center(), egui::Align2::RIGHT_CENTER, fmt_bytes(p.mem), mono(12.0), TEXT2);
+    ui.painter().text(cell(4).left_center(), egui::Align2::LEFT_CENTER, status.0, regular(12.0), status.1);
+    // `.sm-kill`: a 24px X, red on hover; hidden for protected processes.
+    let k = egui::Rect::from_center_size(cell(5).left_center() + egui::vec2(12.0, 0.0), egui::vec2(24.0, 24.0));
+    let mut clicked = false;
+    if can_end {
+        let r = ui.interact(k, ui.scope_id().with(("kill", &p.name)), egui::Sense::click());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("End {}", p.name)));
+        let kh = r.hovered();
+        if kh {
+            ui.painter().rect_stroke(k, CornerRadius::same(R_SM), Stroke::new(1.0, RED.gamma_multiply(0.4)), egui::StrokeKind::Inside);
+        }
+        let col = if kh {
+            RED
+        } else if hot {
+            TEXT3
+        } else {
+            TEXT3.gamma_multiply(0.6)
+        };
+        paint_icon(ui, k.center(), crate::icons::X, 14.0, col);
+        clicked = r.on_hover_text("End this program").clicked();
+    }
+    clicked
 }

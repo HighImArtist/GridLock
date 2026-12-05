@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::app::{Action, GridLockApp, LeverView, Panel};
-use eframe::egui::{Frame, Margin};
 
 // ── Overclock Suite ─────────────────────────────────────────
 
@@ -101,42 +100,41 @@ fn gpu_oc(app: &GridLockApp, ui: &mut Ui, g: &Value, busy: bool, acts: &mut Vec<
         "Precision overclocking",
         |_| {},
         |ui| {
-            Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
             let (cc, mc) = (i(&l["core_cap"]), i(&l["mem_cap"]));
             let (pmin, pmax) = (i(&l["power_min_w"]), i(&l["power_max_w"]));
             let k = |n: &str| format!("oc.{suffix}.{n}");
             let get = |n: &str, d: i64| app.draft(&k(n)).and_then(|s| s.parse().ok()).unwrap_or(d);
-            let (mut core, mut mem, mut pw) =
-                (get("core", l["core_now"].as_i64().unwrap_or(0)), get("mem", l["mem_now"].as_i64().unwrap_or(0)), get("power", i(&l["power_now_w"])));
-            let before = (core, mem, pw);
-            egui::Grid::new(("prec", &suffix)).num_columns(2).spacing(egui::vec2(16.0, 8.0)).show(ui, |ui| {
-                ui.label(RichText::new("Core offset").color(TEXT2));
-                ui.add(egui::Slider::new(&mut core, (-cc / 2)..=cc).step_by(5.0).suffix(" MHz"));
-                ui.end_row();
-                ui.label(RichText::new("Memory offset").color(TEXT2));
-                ui.add(egui::Slider::new(&mut mem, (-mc / 2)..=mc).step_by(10.0).suffix(" MHz"));
-                ui.end_row();
-                ui.label(RichText::new("Power limit").color(TEXT2));
-                ui.add(egui::Slider::new(&mut pw, pmin..=pmax).suffix(" W"));
-                ui.end_row();
-            });
-            if (core, mem, pw) != before {
+            let (mut core, mut mem, mut pw) = (
+                get("core", l["core_now"].as_i64().unwrap_or(0)),
+                get("mem", l["mem_now"].as_i64().unwrap_or(0)),
+                get("power", i(&l["power_now_w"])),
+            );
+            note(
+                ui,
+                &format!(
+                    "Envelope for this card: core up to +{cc} MHz, memory up to +{mc} MHz, power {pmin}–{pmax} W. Values outside it are refused, not clamped."
+                ),
+            );
+            ui.add_space(4.0);
+            let changed = slider_strip(
+                ui,
+                &mut [
+                    SliderCell::new("Core clock offset", &mut core, -cc / 2, cc, 5, "MHz"),
+                    SliderCell::new("Memory clock offset", &mut mem, -mc / 2, mc, 10, "MHz"),
+                    SliderCell::new("Power limit", &mut pw, pmin, pmax, 1, "W"),
+                ],
+            );
+            if changed {
                 acts.push(set_draft(&k("core"), core.to_string()));
                 acts.push(set_draft(&k("mem"), mem.to_string()));
                 acts.push(set_draft(&k("power"), pw.to_string()));
             }
-            ui.label(
-                RichText::new(format!(
-                    "Envelope for this card: core up to +{cc} MHz, memory up to +{mc} MHz, power {pmin}–{pmax} W. Values outside it are refused, not clamped."
-                ))
-                .size(12.0)
-                .color(TEXT3),
-            );
-            ui.add_space(6.0);
-            if ink_button(ui, "Preview & apply", !busy).clicked() {
-                acts.push(Action::PreviewLever(oc_id.clone(), format!("{core}:{mem}:{pw}")));
-            }
-        });
+            pad(ui, |ui| {
+                ui.add_space(6.0);
+                if ink_button(ui, "Preview & apply", !busy).clicked() {
+                    acts.push(Action::PreviewLever(oc_id.clone(), format!("{core}:{mem}:{pw}")));
+                }
+            });
         },
     );
     ui.add_space(10.0);
@@ -332,7 +330,7 @@ pub fn nvidia(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         tag(ui, g.vendor.label(), TEXT2);
                     },
                     |ui| {
-                        Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                        pad(ui, |ui| {
                             egui::Grid::new(("nvdrv", *i)).num_columns(2).spacing(egui::vec2(24.0, 6.0)).show(ui, |ui| {
                                 kv(
                                     ui,
@@ -536,9 +534,14 @@ pub fn msi(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             for d in &devices {
                 let id = s(&d["lever_id"]);
                 let Some(l) = app.lever(&id).cloned() else { continue };
-                let mut desc = format!("{}: {}", s(&d["kind"]), s(&d["desc"]));
+                // The lever's name already says "<kind>: <device>"; don't repeat it.
+                let what = format!("{}: {}", s(&d["kind"]), s(&d["desc"]));
+                let mut desc = if l.name.contains(&what) { String::new() } else { what };
                 if let Some(c) = d["cpus"].as_str() {
-                    desc.push_str(&format!("\nCores now: {c}"));
+                    if !desc.is_empty() {
+                        desc.push('\n');
+                    }
+                    desc.push_str(&format!("Cores now: {c}"));
                 }
                 if let Some(m) = d["msi"].as_bool() {
                     desc.push_str(if m { " · MSI on" } else { " · MSI off" });
@@ -550,7 +553,21 @@ pub fn msi(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     msi_row(app, ui, &l, &desc, busy, acts);
                 } else {
                     let l2 = crate::app::LeverView { desc, ..l };
-                    lever_row(app, ui, &l2, acts);
+                    let kind = s(&d["kind"]).to_ascii_lowercase();
+                    let glyph = if kind.contains("gpu") {
+                        crate::icons::MONITOR_PLAY
+                    } else if kind.contains("nvme") || kind.contains("disk") || kind.contains("storage") {
+                        crate::icons::HARD_DRIVE
+                    } else if kind.contains("net") {
+                        crate::icons::NETWORK
+                    } else if kind.contains("audio") {
+                        crate::icons::VOLUME_2
+                    } else if kind.contains("usb") {
+                        crate::icons::USB
+                    } else {
+                        crate::icons::CPU
+                    };
+                    crate::panels::lever_row_with(app, ui, &l2, Some((glyph, TEXT3)), acts);
                 }
             }
         },
@@ -563,30 +580,49 @@ pub fn msi(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
 fn msi_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, desc: &str, busy: bool, acts: &mut Vec<Action>) {
     let kmsi = format!("{}.msi", l.id);
     let kcpu = format!("{}.cpus", l.id);
-    let mut on = app.draft(&kmsi).map(|v| v == "1").unwrap_or(true);
-    row(ui, &l.name, desc, |ui| match &l.domain {
+    let on = app.draft(&kmsi).map(|v| v == "1").unwrap_or(true);
+    let glyph = if l.name.to_ascii_lowercase().contains("nvme") { crate::icons::HARD_DRIVE } else { crate::icons::MONITOR_PLAY };
+    let spec = RowSpec { icon: Some((glyph, TEXT3)), name: &l.name, desc, ..Default::default() };
+    match &l.domain {
         Err(_) => {
-            tag(ui, "unavailable", RED);
+            row_with(ui, spec, |ui| {
+                tag(ui, "unavailable", RED);
+            });
         }
         Ok(gridlock_core::lever::Domain::CpuSet { cpus, current }) => {
-            if l.has_snapshot && ghost_button(ui, "Restore", !busy).clicked() {
-                acts.push(Action::OpenRestore(l.id.clone()));
-            }
+            // `.hw-dev` + `.hw-affinity`: MSI switch, then the core chips under the device.
             let cur = app.draft(&kcpu).map(str::to_string).unwrap_or_else(|| current.clone());
-            if ink_button(ui, "Preview & apply", !busy).clicked() {
-                acts.push(Action::PreviewLever(l.id.clone(), format!("{}:{}", u8::from(on), cur)));
-            }
-            let mut text = cur.clone();
-            ui.add(egui::TextEdit::singleline(&mut text).hint_text(format!("cores 0-{}", cpus.saturating_sub(1))).desired_width(90.0));
-            if text != cur {
-                acts.push(set_draft(&kcpu, text));
-            }
-            let before = on;
-            ui.checkbox(&mut on, "MSI");
-            if on != before {
-                acts.push(set_draft(&kmsi, if on { "1".into() } else { "0".into() }));
-            }
+            row_stacked(ui, spec, |ui| {
+                if switch(ui, on, !busy, "MSI mode").clicked() {
+                    acts.push(set_draft(&kmsi, if on { "0".into() } else { "1".into() }));
+                }
+                ui.label(RichText::new("MSI mode").size(12.0).color(TEXT2));
+                ui.add_space(12.0);
+                ui.label(RichText::new("Cores").size(12.0).color(TEXT3));
+                let mut set: Vec<bool> = vec![false; *cpus as usize];
+                if let Ok(list) = gridlock_core::lever::parse_cpu_list(&cur, *cpus) {
+                    for c in list {
+                        set[c as usize] = true;
+                    }
+                }
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for i in 0..set.len() {
+                    if chip(ui, &i.to_string(), set[i], !busy).clicked() {
+                        set[i] = !set[i];
+                        let chosen: Vec<u32> = set.iter().enumerate().filter(|(_, b)| **b).map(|(i, _)| i as u32).collect();
+                        acts.push(set_draft(&kcpu, gridlock_core::lever::format_cpu_list(&chosen)));
+                    }
+                }
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.add_space(8.0);
+                if ink_button(ui, "Preview & apply", !busy).clicked() {
+                    acts.push(Action::PreviewLever(l.id.clone(), format!("{}:{}", u8::from(on), cur)));
+                }
+                if l.has_snapshot && ghost_button(ui, "Restore", !busy).clicked() {
+                    acts.push(Action::OpenRestore(l.id.clone()));
+                }
+            });
         }
         Ok(_) => {}
-    });
+    }
 }

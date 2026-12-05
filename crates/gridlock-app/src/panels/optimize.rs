@@ -25,38 +25,44 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let items: &[(&'static str, &str)] = &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution"), ("apps", "App installer")];
     let t = tabs(ui, app, Panel::Tweaks, items, acts);
     if let Some((_, note)) = TIERS.iter().find(|(id, _)| *id == t) {
-        ui.label(RichText::new(*note).size(12.0).color(TEXT3));
-        ui.add_space(8.0);
-        let n = tweak_section(app, ui, "Switches", "tweaks", t, acts);
+        let label = items.iter().find(|(id, _)| *id == t).map_or("", |(_, l)| *l);
+        tier_section(app, ui, label, tab_icon(t).unwrap_or(crate::icons::SLIDERS_HORIZONTAL), note, "tweaks", t, acts);
         action_section(app, ui, "One-off actions", "tweaks", t, acts);
-        if n == 0 && !gridlock_platform::actions::for_this_os().any(|a| a.panel == "tweaks" && a.group == t) {
-            callout(ui, TEXT3, "No tweaks in this tier for this system.");
-        }
     } else {
-        ui.label(
-            RichText::new(if cfg!(windows) {
-                "Installs a hand-picked app through winget by its exact package id. The full catalog is in DeBloater → App installer."
-            } else {
-                "Installs a hand-picked app from Flathub for your account only (no admin needed). The full catalog is in DeBloater → App installer."
-            })
-            .size(12.0)
-            .color(TEXT3),
+        section_icon(
+            ui,
+            Some(crate::icons::DOWNLOAD),
+            "App installer",
+            |_| {},
+            |ui| {
+                card_sub(
+                    ui,
+                    if cfg!(windows) {
+                        "Installs a hand-picked app through winget by its exact package id. The full catalog is in DeBloater → App installer."
+                    } else {
+                        "Installs a hand-picked app from Flathub for your account only (no admin needed). The full catalog is in DeBloater → App installer."
+                    },
+                );
+                action_rows(app, ui, "tweaks", "apps", acts);
+            },
         );
-        ui.add_space(8.0);
-        action_section(app, ui, "App installer", "tweaks", "apps", acts);
     }
 }
 
 // ── Restore Points ──────────────────────────────────────────
 
 pub fn restore(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "Restore Points", "Every value GridLock changed, as it was before. Restore one change or everything.");
+    let total = app.scan.as_ref().map_or(0, |s| s.admin_entries.as_ref().map_or(0, Vec::len) + s.user_entries.as_ref().map_or(0, Vec::len));
+    let busy = app.busy.is_some();
+    let mut ask_all = false;
+    page_header_actions(ui, "Restore Points", "Every value GridLock changed, as it was before. Restore one change or everything.", |ui| {
+        ask_all = danger_button(ui, "Restore everything", app.scan.is_some() && total > 0 && !busy).clicked();
+    });
     app.banners(ui);
     let Some(s) = &app.scan else {
         loading(ui, "Reading the stores");
         return;
     };
-    let busy = app.busy.is_some();
     if let Some(w) = app.want("watchdog", acts).cloned()
         && let Some(p) = w.get("pending").filter(|p| !p.is_null())
     {
@@ -98,13 +104,11 @@ pub fn restore(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     }
     let admin = s.admin_entries.clone();
     let user = s.user_entries.clone();
-    let total = admin.as_ref().map_or(0, Vec::len) + user.as_ref().map_or(0, Vec::len);
-    let mut ask_all = false;
     section(
         ui,
-        &format!("Saved restore points · {total}"),
+        "Saved restore points",
         |ui| {
-            ask_all = danger_button(ui, "Restore everything", total > 0 && !busy).clicked();
+            meta(ui, &total.to_string());
         },
         |ui| {
             for (label, res, is_admin) in [("System (admin)", &admin, true), ("This user", &user, false)] {
@@ -187,13 +191,9 @@ pub fn registry(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     }
     let items: &[(&'static str, &str)] = &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution")];
     let t = tabs(ui, app, Panel::Registry, items, acts);
-    if let Some((_, note)) = TIERS.iter().find(|(id, _)| *id == t) {
-        ui.label(RichText::new(*note).size(12.0).color(TEXT3));
-        ui.add_space(8.0);
-    }
-    if tweak_section(app, ui, if cfg!(windows) { "Registry values" } else { "Kernel settings" }, "registry", t, acts) == 0 {
-        callout(ui, TEXT3, "Nothing in this tier for this system.");
-    }
+    let note = TIERS.iter().find(|(id, _)| *id == t).map_or("", |(_, n)| *n);
+    let label = items.iter().find(|(id, _)| *id == t).map_or("", |(_, l)| *l);
+    tier_section(app, ui, label, tab_icon(t).unwrap_or(crate::icons::FILE_CODE_2), note, "registry", t, acts);
 }
 
 // ── Network & Latency ───────────────────────────────────────
@@ -213,13 +213,49 @@ const FPS_SECTIONS: &[(&str, &str)] = &[
 ];
 
 pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "Game FPS Boost", "The switches that measurably help games, in one place. Each one is reversible on its own.");
+    let busy = app.busy.is_some();
+    let bundle = app.platform.bundles().iter().find(|b| b.name == "Boost everything").copied();
+    let ids: Vec<String> = bundle.map(|b| app.platform.bundle_ids(&b)).unwrap_or_default();
+    let held: Vec<String> = ids.iter().filter(|id| app.tweak(id).is_some_and(|t| t.has_snapshot)).cloned().collect();
+    let on = ids.iter().filter(|id| app.tweak(id).is_some_and(|t| matches!(t.detection, gridlock_core::tweak::Detection::Applied))).count();
+    let ready = app.scan.is_some();
+    page_header_actions(
+        ui,
+        "Game FPS Boost",
+        "The switches that measurably help games, in one place. Each one is reversible on its own.",
+        |ui| {
+            if let Some(b) = bundle
+                && button(ui, Btn::Primary, Some(crate::icons::ZAP), "Boost everything", ready && !busy).clicked()
+            {
+                acts.push(Action::OpenBundle(b.id.to_string()));
+            }
+            if button(ui, Btn::Ghost, Some(crate::icons::ROTATE_CCW), "Revert all", ready && !busy && !held.is_empty())
+                .on_hover_text("Put every setting on this page back exactly as it was")
+                .clicked()
+                && let Some(b) = bundle
+            {
+                let id = b.id.to_string();
+                let admin_held = held.iter().any(|h| app.tweak(h).is_some_and(|t| t.privilege == gridlock_core::tweak::Privilege::Admin));
+                acts.push(Action::Job(
+                    "reverting".into(),
+                    None,
+                    Box::new(move |p| {
+                        let user = gridlock_platform::rollback_bundle(p, &id, &p.user_store());
+                        if !admin_held {
+                            return user;
+                        }
+                        let admin = p.run_admin(Request::RollbackBundle { id }, None);
+                        Response { ok: user.ok && admin.ok, message: format!("{} / {}", admin.message, user.message), detail: Value::Null }
+                    }),
+                ));
+            }
+        },
+    );
     app.banners(ui);
     let Some(scan) = &app.scan else {
         loading(ui, "Reading the system");
         return;
     };
-    let busy = app.busy.is_some();
     let x3d = gridlock_platform::winpower::x3d_kind(&scan.cpu_name);
     if x3d == gridlock_platform::winpower::X3dKind::DualCcd {
         callout(
@@ -229,50 +265,11 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         );
         ui.add_space(8.0);
     }
-    let bundle = app.platform.bundles().iter().find(|b| b.name == "Boost everything").copied();
-    let ids: Vec<String> = bundle.map(|b| app.platform.bundle_ids(&b)).unwrap_or_default();
-    let held: Vec<String> = ids.iter().filter(|id| app.tweak(id).is_some_and(|t| t.has_snapshot)).cloned().collect();
-    let on = ids.iter().filter(|id| app.tweak(id).is_some_and(|t| matches!(t.detection, gridlock_core::tweak::Detection::Applied))).count();
-    section(
+    callout_lead(
         ui,
-        "One click",
-        |ui| {
-            tag(ui, &format!("{on}/{} on", ids.len()), if on == ids.len() && on > 0 { GREEN } else { TEXT3 });
-        },
-        |ui| {
-            row(ui, "Boost everything", bundle.map(|b| b.description).unwrap_or("Turns on every switch on this page."), |ui| {
-                if danger_button(ui, "Revert all", !busy && !held.is_empty())
-                    .on_hover_text("Put every setting on this page back exactly as it was")
-                    .clicked()
-                    && let Some(b) = bundle
-                {
-                    let id = b.id.to_string();
-                    let admin_held =
-                        held.iter().any(|h| app.tweak(h).is_some_and(|t| t.privilege == gridlock_core::tweak::Privilege::Admin));
-                    acts.push(Action::Job(
-                        "reverting".into(),
-                        None,
-                        Box::new(move |p| {
-                            let user = gridlock_platform::rollback_bundle(p, &id, &p.user_store());
-                            if !admin_held {
-                                return user;
-                            }
-                            let admin = p.run_admin(Request::RollbackBundle { id }, None);
-                            Response {
-                                ok: user.ok && admin.ok,
-                                message: format!("{} / {}", admin.message, user.message),
-                                detail: Value::Null,
-                            }
-                        }),
-                    ));
-                }
-                if let Some(b) = bundle
-                    && ink_button(ui, "Boost everything", !busy).clicked()
-                {
-                    acts.push(Action::OpenBundle(b.id.to_string()));
-                }
-            });
-        },
+        if on == ids.len() && on > 0 { GREEN } else { accent() },
+        &format!("Boost everything · {on}/{} on.", ids.len()),
+        bundle.map(|b| b.description).unwrap_or("Turns on every switch on this page."),
     );
     ui.add_space(10.0);
     for (g, title) in FPS_SECTIONS {
@@ -314,11 +311,22 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             rows.iter().filter(|r| r["auto"].as_bool().unwrap_or(false) && r["installed"].as_bool().unwrap_or(false)).collect();
         let auto_id = if cfg!(windows) { "win.debloat.auto" } else { "linux.debloat.auto" };
         let mut hdr: Vec<Action> = Vec::new();
-        section(
+        let installed_n = rows.iter().filter(|r| r["installed"].as_bool().unwrap_or(false)).count();
+        section_count(
             ui,
+            Some(crate::icons::PACKAGE_MINUS),
             "Removable apps",
+            &if rows.is_empty() { String::new() } else { format!("{installed_n} of {} installed", rows.len()) },
             |ui| {
-                if ink_button(ui, &format!("Auto-delete bloatware ({})", auto.len()), !busy && !auto.is_empty()).clicked() {
+                if button(
+                    ui,
+                    Btn::Danger,
+                    Some(crate::icons::TRASH_2),
+                    &format!("Auto-delete bloatware ({})", auto.len()),
+                    !busy && !auto.is_empty(),
+                )
+                .clicked()
+                {
                     hdr.push(Action::AskAction(auto_id.into(), None));
                 }
             },
@@ -337,17 +345,22 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     if !cfg!(windows) {
                         desc.push_str(&format!("\n{} · {}", kind.to_lowercase(), s(&r["id"])));
                     }
-                    row(ui, &s(&r["name"]), &desc, |ui| {
-                        if installed {
-                            if danger_button(ui, "Remove", !busy && (!admin || helper_ok)).clicked() {
-                                acts.push(Action::AskAction(action.into(), Some(s(&r["id"]))));
-                            }
-                        } else {
-                            tag(ui, "not installed", TEXT4);
+                    let auto_tag = r["auto"].as_bool().unwrap_or(false);
+                    let name = s(&r["name"]);
+                    let spec = RowSpec {
+                        name: &name,
+                        desc: &desc,
+                        tags: if auto_tag { vec![("auto".into(), TEXT3)] } else { Vec::new() },
+                        tip: if auto_tag { "Included in Auto-delete bloatware" } else { "" },
+                        ..Default::default()
+                    };
+                    row_with(ui, spec, |ui| {
+                        if installed
+                            && button(ui, Btn::Quiet, Some(crate::icons::TRASH_2), "Remove", !busy && (!admin || helper_ok)).clicked()
+                        {
+                            acts.push(Action::AskAction(action.into(), Some(s(&r["id"]))));
                         }
-                        if r["auto"].as_bool().unwrap_or(false) {
-                            tag(ui, "auto", TEXT3).on_hover_text("Included in Auto-delete bloatware");
-                        }
+                        tag(ui, if installed { "installed" } else { "not installed" }, if installed { GREEN } else { TEXT3 });
                     });
                 }
             },
@@ -357,7 +370,7 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         let Some(v) = app.want("debloat.catalog", acts).cloned() else { return };
         let filter = app.draft("debloat.filter").unwrap_or("").to_lowercase();
         let mut f = filter.clone();
-        ui.add(egui::TextEdit::singleline(&mut f).hint_text("Search apps").desired_width(240.0));
+        input(ui, &mut f, "Search apps", 260.0);
         if f != filter {
             acts.push(set_draft("debloat.filter", f));
         }
@@ -376,10 +389,11 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             if in_cat.is_empty() {
                 continue;
             }
+            let n = in_cat.len();
             section(
                 ui,
                 &cat,
-                |_| {},
+                |ui| meta(ui, &n.to_string()),
                 |ui| {
                     for a in in_cat {
                         let src = s(&a["source"]);

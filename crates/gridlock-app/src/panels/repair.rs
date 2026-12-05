@@ -290,42 +290,60 @@ pub fn theme(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         ui,
         "Accent colour",
         |ui| {
-            if ghost_button(ui, "Reset to default", cur != DEFAULT_ACCENT).clicked() {
+            if button(ui, Btn::Quiet, Some(crate::icons::ROTATE_CCW), "Reset to default", cur != DEFAULT_ACCENT).clicked() {
                 hdr.push(Action::SetAccent(DEFAULT_ACCENT));
             }
         },
         |ui| {
-            row(ui, "Presets", "Tuned for the graphite surfaces — text in the accent stays readable.", |ui| {
-                for (name, hex) in PRESETS.iter().rev() {
-                    let Some(c) = parse_hex(hex) else { continue };
-                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, c == cur, format!("{name} accent")));
-                    ui.painter().rect_filled(rect, CornerRadius::same(R_SM), c);
-                    if c == cur {
-                        ui.painter().rect_stroke(
-                            rect.expand(2.0),
-                            CornerRadius::same(R),
-                            Stroke::new(1.5, TEXT),
-                            egui::StrokeKind::Outside,
-                        );
+            row_icon(
+                ui,
+                crate::icons::SWATCH_BOOK,
+                TEXT3,
+                "Presets",
+                "Tuned for the graphite surfaces — text in the accent stays readable.",
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (name, hex) in PRESETS.iter().rev() {
+                        let Some(c) = parse_hex(hex) else { continue };
+                        // `.color-swatch`: 24px, radius 4, border2; the active one
+                        // gets a bg3 gap and a text ring, and a check in on-ink.
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, c == cur, format!("{name} accent")));
+                        let p = ui.painter();
+                        if c == cur {
+                            p.rect_filled(rect.expand(4.0), CornerRadius::same(R_SM + 4), TEXT);
+                            p.rect_filled(rect.expand(2.0), CornerRadius::same(R_SM + 2), BG3);
+                        }
+                        p.rect_filled(rect, CornerRadius::same(R_SM), c);
+                        p.rect_stroke(rect, CornerRadius::same(R_SM), Stroke::new(1.0, BORDER2), egui::StrokeKind::Inside);
+                        if c == cur {
+                            paint_icon(ui, rect.center(), crate::icons::CHECK, 14.0, ON_INK);
+                        }
+                        if resp.on_hover_text(format!("{name} {hex}")).clicked() {
+                            acts.push(Action::SetAccent(c));
+                        }
                     }
-                    if resp.on_hover_text(format!("{name} {hex}")).clicked() {
-                        acts.push(Action::SetAccent(c));
+                },
+            );
+            row_icon(
+                ui,
+                crate::icons::PIPETTE,
+                TEXT3,
+                "Custom colour",
+                "Any colour. Mid-luminance colours work best on dark surfaces.",
+                |ui| {
+                    let mut c = app.accent_draft;
+                    let r = egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque);
+                    ui.label(RichText::new(to_hex(cur)).font(mono(12.0)).color(TEXT2));
+                    if c != app.accent_draft {
+                        app.accent_draft = c;
                     }
-                }
-            });
-            row(ui, "Custom colour", "Any colour. Mid-luminance colours work best on dark surfaces.", |ui| {
-                let mut c = app.accent_draft;
-                let r = egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque);
-                ui.label(RichText::new(to_hex(cur)).monospace().color(TEXT2));
-                if c != app.accent_draft {
-                    app.accent_draft = c;
-                }
-                if (r.changed() || r.clicked_elsewhere()) && app.accent_draft != cur {
-                    acts.push(Action::SetAccent(app.accent_draft));
-                }
-            });
-            row(ui, "Preview", "How the accent reads on controls and state.", |ui| {
+                    if (r.changed() || r.clicked_elsewhere()) && app.accent_draft != cur {
+                        acts.push(Action::SetAccent(app.accent_draft));
+                    }
+                },
+            );
+            row_icon(ui, crate::icons::EYE, TEXT3, "Preview", "How the accent reads on controls and state.", |ui| {
                 ink_button(ui, "Primary", true);
                 ghost_button(ui, "Secondary", true);
                 switch(ui, true, true, "Preview switch");
@@ -386,13 +404,24 @@ pub fn theme(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     section(
         ui,
         if cfg!(windows) { "Theming the rest of Windows" } else { "Theming the rest of the desktop" },
-        |ui| {
-            ui.label(RichText::new("third-party").size(11.0).color(TEXT3));
-        },
+        |ui| meta(ui, "third-party"),
         |ui| {
             for (name, src, desc) in desktop {
-                row(ui, name, desc, |ui| {
-                    tag(ui, src, TEXT3);
+                let glyph = {
+                    use crate::icons::*;
+                    match *name {
+                        n if n.starts_with("Wallpaper Engine") => IMAGE,
+                        "MyDockFinder" => PANEL_BOTTOM,
+                        "Rainmeter" => LAYOUT_DASHBOARD,
+                        "Windhawk" => PUZZLE,
+                        "Kvantum" => BRUSH,
+                        n if n.starts_with("System Settings") => SETTINGS_2,
+                        n if n.starts_with("Get New") => DOWNLOAD,
+                        _ => MONITOR,
+                    }
+                };
+                row_icon(ui, glyph, TEXT3, name, desc, |ui| {
+                    tag(ui, src, if src.starts_with("free") { GREEN } else { TEXT3 });
                 });
             }
         },

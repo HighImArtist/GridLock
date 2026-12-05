@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::{Action, GridLockApp};
-use eframe::egui::{Frame, Margin};
+use eframe::egui::Margin;
 use gridlock_core::protocol::Request;
 
 pub fn center(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -47,14 +47,6 @@ pub fn center(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         defender_boosters(app, ui, acts);
     }
     crate::panels::security::scanner_section(app, ui, acts);
-}
-
-#[cfg(windows)]
-fn pad(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
-    Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        f(ui)
-    });
 }
 
 /// Quick / full Defender scan with the legacy progress estimate (from the
@@ -104,7 +96,11 @@ fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     let left = (est - elapsed).max(0.0).ceil() as u64;
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(if kind == "full" { "Full scan running…" } else { "Quick scan running…" }).color(TEXT2));
+                        ui.label(
+                            RichText::new(if kind == "full" { "Full scan running…" } else { "Quick scan running…" })
+                                .size(12.0)
+                                .color(TEXT2),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(RichText::new(format!("{}:{:02}", left / 60, left % 60)).monospace().color(TEXT3));
                         });
@@ -119,7 +115,7 @@ fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                                 tag(ui, "no threats found", GREEN);
                             } else {
                                 tag(ui, &format!("{} threat(s)", threats.len()), RED);
-                                ui.label(RichText::new(threats.join(", ")).color(TEXT2));
+                                ui.label(RichText::new(threats.join(", ")).size(12.0).color(TEXT2));
                             }
                         });
                     } else {
@@ -173,7 +169,7 @@ fn defender_boosters(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         ("Tamper protection", if v["tamper"].as_bool().unwrap_or(false) { "on".into() } else { "off".into() }),
                         ("Signatures", sig),
                     ] {
-                        ui.label(RichText::new(k).color(TEXT3));
+                        ui.label(RichText::new(k).size(12.0).color(TEXT3));
                         ui.label(RichText::new(val).strong().color(TEXT));
                         ui.add_space(8.0);
                     }
@@ -302,31 +298,27 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         |ui| {
             let shown = active.as_ref().map(|a| a.name.clone()).or(selected.clone());
             let (pt, pc) = ping_text(shown.as_deref().and_then(ping_of));
-            let cells: [(&str, String, Color32); 5] = [
-                ("State", if connected { "up".into() } else { "down".into() }, if connected { GREEN } else { TEXT2 }),
-                (if connected { "Tunnel" } else { "Selected" }, shown.as_deref().map(label_of).unwrap_or_else(|| "—".into()), TEXT),
-                ("Down", active.as_ref().map(|a| fmt_bytes(a.rx_bytes)).unwrap_or_else(|| "—".into()), TEXT2),
-                ("Up", active.as_ref().map(|a| fmt_bytes(a.tx_bytes)).unwrap_or_else(|| "—".into()), TEXT2),
-                ("Ping", pt, pc),
+            let cells: [(&str, String); 5] = [
+                ("State", if connected { "up".into() } else { "down".into() }),
+                (if connected { "Tunnel" } else { "Selected" }, shown.as_deref().map(label_of).unwrap_or_else(|| "—".into())),
+                ("Down", active.as_ref().map(|a| fmt_bytes(a.rx_bytes)).unwrap_or_else(|| "—".into())),
+                ("Up", active.as_ref().map(|a| fmt_bytes(a.tx_bytes)).unwrap_or_else(|| "—".into())),
+                ("Ping", pt),
             ];
-            Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                egui::Grid::new("vpn-kv").num_columns(5).spacing([36.0, 4.0]).show(ui, |ui| {
-                    for (k, _, _) in &cells {
-                        ui.label(RichText::new(*k).size(11.0).color(TEXT3));
-                    }
-                    ui.end_row();
-                    for (_, v, c) in &cells {
-                        ui.label(RichText::new(v).monospace().color(*c));
-                    }
-                    ui.end_row();
-                });
-            });
-            hairline(ui);
-            Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            let _ = pc;
+            kv_strip(ui, &cells);
+            pad(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let sel = selected.clone().unwrap_or_default();
-                    if ink_button(ui, "Connect", admin_ok && !connected && selected.is_some() && vpn.missing_tools.is_none()).clicked() {
+                    if button(
+                        ui,
+                        Btn::Primary,
+                        Some(crate::icons::PLUG),
+                        "Connect",
+                        admin_ok && !connected && selected.is_some() && vpn.missing_tools.is_none(),
+                    )
+                    .clicked()
+                    {
                         acts.push(Action::Admin(Request::VpnUp { name: sel.clone() }, None));
                     }
                     if ghost_button(ui, "Disconnect", admin_ok && connected).clicked()
@@ -370,14 +362,22 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         ui,
         "Locations",
         |ui| {
-            if ghost_button(ui, if pinging { "Pinging…" } else { "Refresh pings" }, !pinging && !vpn.configs.is_empty()).clicked() {
+            if button(
+                ui,
+                Btn::Quiet,
+                Some(crate::icons::REFRESH_CW),
+                if pinging { "Pinging…" } else { "Refresh pings" },
+                !pinging && !vpn.configs.is_empty(),
+            )
+            .clicked()
+            {
                 head.push(Action::Refresh("vpn.pings".into()));
             }
-            ui.label(RichText::new("fastest first").size(11.0).color(TEXT4));
+            meta(ui, "fastest first");
         },
         |ui| {
             if vpn.configs.is_empty() {
-                row(ui, "No servers yet", "Import a WireGuard .conf below.", |_| {});
+                empty(ui, "No servers yet. Import a WireGuard .conf below.");
             }
             for name in &ranked {
                 let loc = locs.iter().find(|l| &l["name"] == name).cloned().unwrap_or(Value::Null);
@@ -428,7 +428,7 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             ui,
             "Kill switch",
             |ui| {
-                ui.label(RichText::new("WireGuard · block untunneled traffic").size(11.0).color(TEXT4));
+                meta(ui, "WireGuard · block untunneled traffic");
             },
             |ui| {
                 // GridLock's record of the config (the config itself is
@@ -442,7 +442,7 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     Some(false) => format!("Set to off for {}: if the tunnel drops, traffic can go out unprotected.", label_of(&sel)),
                     None => format!("Unknown for {} (imported before GridLock recorded it). Switch it to set it.", label_of(&sel)),
                 };
-                row(ui, "Block traffic outside the tunnel", &desc, |ui| {
+                row_icon(ui, crate::icons::SHIELD_CHECK, TEXT3, "Block traffic outside the tunnel", &desc, |ui| {
                     if ghost_button(ui, "Check", admin_ok).on_hover_text("Read the running tunnel's config").clicked() {
                         acts.push(Action::Admin(Request::KillSwitchStatus, None));
                     }
@@ -462,7 +462,7 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         ));
                     }
                 });
-                Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                pad(ui, |ui| {
                     ui.label(RichText::new("This is WireGuard for Windows' own kill switch (the \"Block untunneled traffic\" box in its tunnel editor): WireGuard installs Windows Filtering Platform rules only while the tunnel runs, so it is not a kill switch for a disconnected tunnel. GridLock makes the same edit to the config: it applies only to tunnels that route all traffic through one server, and a running tunnel is restarted to pick it up.").size(12.0).color(TEXT3));
                 });
             },
@@ -473,7 +473,7 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         ui,
         "Kill switch",
         |ui| {
-            ui.label(RichText::new("nftables").size(11.0).color(TEXT4));
+            meta(ui, "nftables");
         },
         |ui| {
             let armed = vpn.killswitch.clone();
@@ -489,7 +489,7 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 ),
                 (None, None) => "Off. Import a tunnel first.".into(),
             };
-            row(ui, "Block traffic outside the tunnel", &desc, |ui| {
+            row_icon(ui, crate::icons::SHIELD_CHECK, TEXT3, "Block traffic outside the tunnel", &desc, |ui| {
                 if ghost_button(ui, "Check", admin_ok).on_hover_text("Ask the kernel whether the kill switch is loaded").clicked() {
                     acts.push(Action::Admin(Request::KillSwitchStatus, None));
                 }
@@ -512,26 +512,38 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         "Import a WireGuard config",
         |_| {},
         |ui| {
-            Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            pad(ui, |ui| {
                 ui.label(RichText::new("Paste a .conf from your provider (Mullvad, ProtonVPN, a self-hosted peer…). It is checked, stored readable by administrators only, and its keys never leave this PC. The endpoint is remembered so its latency can be measured.").size(12.0).color(TEXT3));
                 ui.add_space(6.0);
                 let country = app.draft("vpn.country").unwrap_or("").to_string();
                 let label = app.draft("vpn.label").unwrap_or("").to_string();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Server name").color(TEXT3));
-                    ui.add(egui::TextEdit::singleline(&mut app.import_name).hint_text("e.g. mullvad-ams").desired_width(160.0));
-                    ui.label(RichText::new("Country").color(TEXT3));
+                // Labelled fields (`.hw-fields`): three columns, 11px label above.
+                ui.columns(3, |cols| {
+                    field_label(&mut cols[0], "Server name", "");
+                    input(&mut cols[0], &mut app.import_name, "e.g. mullvad-ams", f32::INFINITY);
+                    field_label(&mut cols[1], "Country", "");
                     let shown = gridlock_platform::vpnloc::country_name(&country).unwrap_or("Choose…");
-                    egui::ComboBox::from_id_salt("vpn-country").selected_text(shown).width(150.0).show_ui(ui, |ui| {
-                        for (c, n) in gridlock_platform::vpnloc::COUNTRIES {
-                            if ui.selectable_label(country == *c, *n).clicked() {
-                                acts.push(set_draft("vpn.country", c.to_string()));
+                    egui::ComboBox::from_id_salt("vpn-country").selected_text(shown).width(cols[1].available_width()).show_ui(
+                        &mut cols[1],
+                        |ui| {
+                            for (c, n) in gridlock_platform::vpnloc::COUNTRIES {
+                                if ui.selectable_label(country == *c, *n).clicked() {
+                                    acts.push(set_draft("vpn.country", c.to_string()));
+                                }
                             }
-                        }
-                    });
-                    ui.label(RichText::new("City / label").color(TEXT3));
+                        },
+                    );
+                    field_label(&mut cols[2], "City / label", "optional");
                     let mut l = label.clone();
-                    ui.add(egui::TextEdit::singleline(&mut l).hint_text("optional, e.g. Amsterdam").desired_width(150.0).char_limit(60));
+                    cols[2].add(
+                        egui::TextEdit::singleline(&mut l)
+                            .hint_text(RichText::new("e.g. Amsterdam").color(TEXT4))
+                            .font(regular(12.0))
+                            .margin(Margin::symmetric(9, 6))
+                            .min_size(egui::vec2(0.0, 28.0))
+                            .desired_width(f32::INFINITY)
+                            .char_limit(60),
+                    );
                     if l != label {
                         acts.push(set_draft("vpn.label", l));
                     }
@@ -545,7 +557,11 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         .desired_width(f32::INFINITY),
                 );
                 let name = gridlock_core::vpn::tunnel_name(&app.import_name);
-                let check = if app.import_text.trim().is_empty() { Err(String::new()) } else { gridlock_core::vpn::validate_config(&app.import_text).map(|_| ()) };
+                let check = if app.import_text.trim().is_empty() {
+                    Err(String::new())
+                } else {
+                    gridlock_core::vpn::validate_config(&app.import_text).map(|_| ())
+                };
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let ok = check.is_ok() && name.is_some();
@@ -574,7 +590,11 @@ pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                             ui.label(RichText::new("Give it a name (letters, digits, - and _).").color(ORANGE).size(12.0));
                         }
                         (Ok(()), Some(n)) => {
-                            ui.label(RichText::new(format!("Valid config — will be saved as {n}, readable by admins only.")).color(TEXT3).size(12.0));
+                            ui.label(
+                                RichText::new(format!("Valid config — will be saved as {n}, readable by admins only."))
+                                    .color(TEXT3)
+                                    .size(12.0),
+                            );
                         }
                         _ => {}
                     }

@@ -16,16 +16,6 @@ const PHASES: &[(&str, &str, u64)] =
     &[("idle", "Idle", 5), ("download", "Download", 12), ("cooldown", "Cooldown", 2), ("upload", "Upload", 12)];
 const TOTAL_SECS: u64 = 31;
 
-fn pad<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> R {
-    Frame::new()
-        .inner_margin(Margin::symmetric(14, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            f(ui)
-        })
-        .inner
-}
-
 fn sub(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(TEXT3));
 }
@@ -49,11 +39,11 @@ fn bullets(ui: &mut Ui, tone: Color32, title: &str, items: &[String]) {
     ui.add_space(6.0);
 }
 
+/// One `.sm-spec` pair: 12px text3 key, 12/500 value, 20px to the next.
 fn spec(ui: &mut Ui, k: &str, v: Option<String>) {
-    ui.vertical(|ui| {
-        ui.label(RichText::new(k).size(11.0).color(TEXT4));
-        ui.label(RichText::new(v.filter(|s| !s.is_empty()).unwrap_or_else(|| "unknown".into())).monospace().color(TEXT));
-    });
+    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+    ui.label(RichText::new(k).size(12.0).color(TEXT3));
+    ui.label(RichText::new(v.filter(|s| !s.is_empty()).unwrap_or_else(|| "unknown".into())).font(medium(12.0)).color(TEXT));
     ui.add_space(14.0);
 }
 
@@ -241,7 +231,7 @@ fn test_card(
                     head.push(set_draft("lat.confirm", "1".into()));
                 }
             }
-            ui.label(RichText::new("uses Cloudflare's public speed-test servers").size(11.0).color(TEXT4));
+            meta(ui, "uses Cloudflare's public speed-test servers");
         },
         |ui| {
             pad(ui, |ui| {
@@ -306,11 +296,11 @@ fn live_progress(ui: &mut Ui, p: Option<Value>) {
         } else {
             format!("{}/{} s", p["phase_ms"].as_u64().unwrap_or(0) / 1000, (p["phase_total_ms"].as_f64().unwrap_or(0.0) / 1000.0).round())
         };
-        ui.label(RichText::new(format!("{label} {t}")).color(TEXT2));
-        ui.label(RichText::new(format!("Internet {} ms", ms(&p["rtt_ms"]))).color(TEXT2));
-        ui.label(RichText::new(format!("Router {} ms", ms(&p["gw_ms"]))).color(TEXT2));
+        ui.label(RichText::new(format!("{label} {t}")).size(12.0).color(TEXT2));
+        ui.label(RichText::new(format!("Internet {} ms", ms(&p["rtt_ms"]))).size(12.0).color(TEXT2));
+        ui.label(RichText::new(format!("Router {} ms", ms(&p["gw_ms"]))).size(12.0).color(TEXT2));
         if f(&p["mbps"]).is_some() {
-            ui.label(RichText::new(format!("Throughput (GridLock's streams) {} Mbps", ms(&p["mbps"]))).color(TEXT2));
+            ui.label(RichText::new(format!("Throughput (GridLock's streams) {} Mbps", ms(&p["mbps"]))).size(12.0).color(TEXT2));
         }
     });
 }
@@ -694,14 +684,7 @@ fn history_card(ui: &mut Ui, hist: &[Value], acts: &mut Vec<Action>) {
                     }),
                 ));
             }
-            ui.label(
-                RichText::new(format!(
-                    "last {} on this PC · results vary between runs: compare several runs over the same path",
-                    hist.len()
-                ))
-                .size(11.0)
-                .color(TEXT4),
-            );
+            meta(ui, &format!("last {} on this PC · results vary between runs: compare several runs over the same path", hist.len()));
         },
         |ui| {
             pad(ui, |ui| {
@@ -727,7 +710,7 @@ fn history_card(ui: &mut Ui, hist: &[Value], acts: &mut Vec<Action>) {
                                 }
                                 "legacy" => {
                                     if let Some(g) = h["grade"].as_str() {
-                                        ui.label(RichText::new(g).color(TEXT3));
+                                        ui.label(RichText::new(g).size(12.0).color(TEXT3));
                                     }
                                     tag(ui, "old rules", TEXT3);
                                 }
@@ -816,11 +799,11 @@ fn suggestions_card(
         ui,
         "Things to try",
         |ui| {
-            ui.label(RichText::new("ranked by likely impact").size(11.0).color(TEXT4));
+            meta(ui, "ranked by likely impact");
         },
         |ui| {
-            pad(ui, |ui| {
-                sub(
+            {
+                card_sub(
                     ui,
                     if cfg!(windows) {
                         "Detected from your connection and your last complete test. Switches are reversible: Windows settings are backed up to Restore Points first, and the upload throttle lasts only until Windows restarts. None of them removes bufferbloat on the internet link; re-run the test after a change to see what it did."
@@ -828,7 +811,7 @@ fn suggestions_card(
                         "Detected from your connection and your last complete test. Switches are reversible: GridLock keeps the original in Restore Points first, and both reset when you restart. None of them removes bufferbloat on the internet link; re-run the test after a change to see what it did."
                     },
                 );
-            });
+            }
             if list.is_empty() {
                 pad(ui, |ui| {
                     sub(
@@ -964,7 +947,7 @@ fn gamepath_card(app: &GridLockApp, ui: &mut Ui, gp: &Value, running: bool, othe
                     head.push(Action::Load("result:gamepath".into(), Box::new(saved::gamepath_reset)));
                 }
             }
-            ui.label(RichText::new("does a change lower your ping?").size(11.0).color(TEXT4));
+            meta(ui, "does a change lower your ping?");
         },
         |ui| {
             pad(ui, |ui| {
@@ -1021,10 +1004,10 @@ fn field(ui: &mut Ui, app: &GridLockApp, key: &str, default: &str, hint: &str, w
 
 fn setup(app: &GridLockApp, ui: &mut Ui, other: bool, detecting: bool, acts: &mut Vec<Action>) {
     egui::Grid::new("gp-setup").num_columns(2).spacing(egui::vec2(14.0, 8.0)).show(ui, |ui| {
-        ui.label(RichText::new("Game server").color(TEXT2));
+        ui.label(RichText::new("Game server").size(12.0).color(TEXT2));
         field(ui, app, "gp.target", "", "203.0.113.7, eu1.example.net or host:port", 320.0, acts);
         ui.end_row();
-        ui.label(RichText::new("Probe").color(TEXT2));
+        ui.label(RichText::new("Probe").size(12.0).color(TEXT2));
         ui.vertical(|ui| {
             let m = seg(ui, app, "gp.method", "icmp", &[("icmp", "Ping"), ("tcp", "TCP connect")], acts);
             sub(
@@ -1038,24 +1021,24 @@ fn setup(app: &GridLockApp, ui: &mut Ui, other: bool, detecting: bool, acts: &mu
         });
         ui.end_row();
         if app.draft("gp.method") == Some("tcp") {
-            ui.label(RichText::new("Port").color(TEXT2));
+            ui.label(RichText::new("Port").size(12.0).color(TEXT2));
             field(ui, app, "gp.port", "", "443", 80.0, acts);
             ui.end_row();
         }
-        ui.label(RichText::new("Background during each round").color(TEXT2));
+        ui.label(RichText::new("Background during each round").size(12.0).color(TEXT2));
         ui.vertical(|ui| {
             let opts: Vec<(&str, &str)> = LOAD_HINT.iter().map(|(v, l, _)| (*v, *l)).collect();
             let l = seg(ui, app, "gp.load", "none", &opts, acts);
             sub(ui, LOAD_HINT.iter().find(|x| x.0 == l).map(|x| x.2).unwrap_or(""));
         });
         ui.end_row();
-        ui.label(RichText::new("Setup A").color(TEXT2));
+        ui.label(RichText::new("Setup A").size(12.0).color(TEXT2));
         field(ui, app, "gp.a", "Before", "", 220.0, acts);
         ui.end_row();
-        ui.label(RichText::new("Setup B").color(TEXT2));
+        ui.label(RichText::new("Setup B").size(12.0).color(TEXT2));
         field(ui, app, "gp.b", "After", "e.g. CAKE upload shaper on", 220.0, acts);
         ui.end_row();
-        ui.label(RichText::new("Pairs").color(TEXT2));
+        ui.label(RichText::new("Pairs").size(12.0).color(TEXT2));
         let cur: usize = app.draft("gp.pairs").and_then(|s| s.parse().ok()).unwrap_or(abtest::SOLID_PAIRS);
         egui::ComboBox::from_id_salt("gp-pairs")
             .selected_text(format!("{cur} pairs · {} rounds{}", cur * 2, if cur < abtest::SOLID_PAIRS { " (tentative)" } else { "" }))
@@ -1479,7 +1462,7 @@ fn router_card(ui: &mut Ui, open: bool, last: &Value, det: &Value) {
             .default_open(open)
             .show(ui, |ui| {
                 let t = |ui: &mut Ui, s: &str| {
-                    ui.label(RichText::new(s).color(TEXT2));
+                    ui.label(RichText::new(s).size(12.0).color(TEXT2));
                 };
                 t(ui, &format!("Bufferbloat is a queue that grows when the line is full. On most home connections that queue sits at the slowest link, usually the router/modem uplink or the ISP's equipment, where {} can't reach it. The usual remedy is a router feature called Smart Queue Management (SQM), using CAKE or FQ-CoDel: the router limits traffic slightly below the line's speed so the queue forms where it can manage it, and it serves small, latency-sensitive flows (game traffic, calls) ahead of bulk downloads.", if cfg!(windows) { "Windows" } else { "this PC" }));
                 ui.add_space(4.0);
@@ -1509,7 +1492,7 @@ fn router_card(ui: &mut Ui, open: bool, last: &Value, det: &Value) {
                 ] {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(format!("{brand}:")).strong().color(TEXT));
-                        ui.label(RichText::new(text).color(TEXT2));
+                        ui.label(RichText::new(text).size(12.0).color(TEXT2));
                     });
                 }
                 ui.add_space(4.0);

@@ -105,7 +105,7 @@ pub fn list(v: &Value) -> Vec<Value> {
 
 pub fn loading(ui: &mut Ui, what: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(format!("{what}…")).color(TEXT3));
+    ui.label(RichText::new(format!("{what}…")).size(12.0).color(TEXT3));
 }
 
 /// A `{ok:false, error}` value as a callout; true when it was one.
@@ -130,7 +130,7 @@ pub fn check_color(s: CheckState) -> (Color32, &'static str) {
 pub fn check_rows(ui: &mut Ui, checks: &[Check]) {
     for c in checks {
         let (col, word) = check_color(c.state);
-        row(ui, &c.name, &c.detail, |ui| {
+        row_icon(ui, overview::check_icon(&c.name), TEXT3, &c.name, &c.detail, |ui| {
             tag(ui, word, col);
         });
     }
@@ -170,34 +170,49 @@ pub fn severity_color(sev: &str) -> Color32 {
     }
 }
 
-/// Segmented tab bar; returns the selected id.
+/// The icon a tab id had in the old app (`.seg` buttons carry a 14px icon).
+fn tab_icon(id: &str) -> Option<&'static str> {
+    use crate::icons::*;
+    Some(match id {
+        "safe" => SHIELD_CHECK,
+        "advanced" => SLIDERS_HORIZONTAL,
+        "caution" => TRIANGLE_ALERT,
+        "apps" | "install" => DOWNLOAD,
+        "manage" => PACKAGE_MINUS,
+        "diagnose" => STETHOSCOPE,
+        "repair" => WRENCH,
+        "drivers" => PLUG,
+        "packs" => LIFE_BUOY,
+        "anticheat" => SHIELD_CHECK,
+        "performance" | "cpu" => GAUGE,
+        "quality" => SPARKLES,
+        "gpu" => CIRCUIT_BOARD,
+        "cpl" => SLIDERS_HORIZONTAL,
+        "gpusel" | "selector" => MONITOR_PLAY,
+        "driver" => INFO,
+        "monitors" => MONITOR,
+        "dual" => COLUMNS_2,
+        "hdr" => SUN_MEDIUM,
+        "color" => PALETTE,
+        _ => return None,
+    })
+}
+
+/// Segmented tabs (`.seg`); returns the selected id.
 pub fn tabs(ui: &mut Ui, app: &GridLockApp, panel: Panel, items: &[(&'static str, &str)], acts: &mut Vec<Action>) -> &'static str {
     let cur = app.tab(panel, items[0].0);
     let cur = if items.iter().any(|(id, _)| *id == cur) { cur } else { items[0].0 };
-    ui.horizontal_wrapped(|ui| {
-        for (id, label) in items {
-            let sel = cur == *id;
-            let b = egui::Button::new(RichText::new(*label).color(if sel { TEXT } else { TEXT2 }))
-                .fill(if sel { BG5 } else { BG3 })
-                .stroke(Stroke::new(1.0, if sel { accent().gamma_multiply(0.6) } else { BORDER }))
-                .corner_radius(CornerRadius::same(R_SM))
-                .min_size(egui::vec2(88.0, 28.0));
-            let r = ui.add(b);
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, sel, *label));
-            if r.clicked() {
-                acts.push(Action::Tab(panel, id));
-            }
-        }
-    });
-    ui.add_space(8.0);
+    let segs: Vec<(&'static str, &str, Option<&str>)> = items.iter().map(|(id, l)| (*id, *l, tab_icon(id))).collect();
+    if let Some(id) = seg(ui, &segs, cur) {
+        acts.push(Action::Tab(panel, id));
+    }
     cur
 }
 
-/// A tiny line chart of 0–100 values.
+/// A small 0–100 line chart (`.sm-spark`): a 1.25px line over an 8% fill,
+/// no frame.
 pub fn sparkline(ui: &mut Ui, values: &std::collections::VecDeque<f32>, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(160.0), 28.0), egui::Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(R_SM), BG4);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
     if values.len() < 2 {
         return;
     }
@@ -208,11 +223,17 @@ pub fn sparkline(ui: &mut Ui, values: &std::collections::VecDeque<f32>, color: C
         .enumerate()
         .map(|(i, v)| {
             let x = rect.left() + (off + i as f32) / n * rect.width();
-            let y = rect.bottom() - 2.0 - (v.clamp(0.0, 100.0) / 100.0) * (rect.height() - 4.0);
+            let y = rect.bottom() - 1.0 - (v.clamp(0.0, 100.0) / 100.0) * (rect.height() - 2.0);
             egui::pos2(x, y)
         })
         .collect();
-    p.add(egui::Shape::line(pts, Stroke::new(1.5, color)));
+    let p = ui.painter();
+    let fill = color.gamma_multiply(0.08);
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        p.add(egui::Shape::convex_polygon(vec![a, b, egui::pos2(b.x, rect.bottom()), egui::pos2(a.x, rect.bottom())], fill, Stroke::NONE));
+    }
+    p.add(egui::Shape::line(pts, Stroke::new(1.25, color)));
 }
 
 // ── Tweaks ──────────────────────────────────────────────────
@@ -265,10 +286,21 @@ pub fn tweak_row(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<A
         desc.push_str("\n→ ");
         desc.push_str(r);
     }
+    desc.push('\n');
+    desc.push_str(&meta);
     let helper = app.scan.as_ref().map(|s| s.helper.clone()).unwrap_or(Ok(()));
     let needs_helper = t.privilege == Privilege::Admin && helper.is_err();
     let busy = app.busy.is_some();
-    row(ui, &t.name, &desc, |ui| {
+    let mut tags = Vec::new();
+    if needs_helper {
+        tags.push(("needs admin".to_string(), ORANGE));
+    }
+    if t.needs_reboot {
+        tags.push(("restart".to_string(), TEXT3));
+    } else if t.needs_relog {
+        tags.push(("sign out".to_string(), TEXT3));
+    }
+    row_with(ui, RowSpec { name: &t.name, desc: &desc, tags, ..Default::default() }, |ui| {
         let can_toggle = !busy
             && !needs_helper
             && match &t.detection {
@@ -281,13 +313,7 @@ pub fn tweak_row(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<A
         if resp.clicked() {
             acts.push(if on { Action::OpenRestore(t.id.clone()) } else { Action::OpenPreview(t.id.clone()) });
         }
-        ui.add_space(8.0);
-        ui.vertical(|ui| {
-            ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                tag(ui, &tag_text, tag_color);
-                ui.label(RichText::new(meta).size(11.0).color(TEXT4));
-            });
-        });
+        tag(ui, &tag_text, tag_color);
     });
 }
 
@@ -297,16 +323,60 @@ pub fn tweaks_at<'a>(app: &'a GridLockApp, panel: &str, group: &str) -> Vec<&'a 
 }
 
 /// A section of the tweaks placed at (panel, group); nothing when empty.
+/// One tier as one card (`.card` + `.opt-card-sub`): the tier name with its
+/// icon, the count on the right, what the tier means under the title, then
+/// every switch and lever of the tier; an empty state when there are none.
+#[allow(clippy::too_many_arguments)]
+pub fn tier_section(
+    app: &GridLockApp,
+    ui: &mut Ui,
+    title: &str,
+    glyph: &str,
+    sub: &str,
+    panel: &str,
+    group: &str,
+    acts: &mut Vec<Action>,
+) -> usize {
+    let list = tweaks_at(app, panel, group);
+    let levers = levers_at(app, panel, group);
+    let n = list.len() + levers.len();
+    section_icon(
+        ui,
+        Some(glyph),
+        title,
+        |ui| {
+            if n > 0 {
+                meta(ui, &format!("{n} setting{}", if n == 1 { "" } else { "s" }));
+            }
+        },
+        |ui| {
+            card_sub(ui, sub);
+            for t in &list {
+                tweak_row(app, ui, t, acts);
+            }
+            for l in &levers {
+                lever_row(app, ui, l, acts);
+            }
+            if n == 0 && !gridlock_platform::actions::for_this_os().any(|a| a.panel == panel && a.group == group) {
+                empty(ui, "No tweaks in this tier for this system.");
+            }
+        },
+    );
+    ui.add_space(10.0);
+    n
+}
+
 pub fn tweak_section(app: &GridLockApp, ui: &mut Ui, title: &str, panel: &str, group: &str, acts: &mut Vec<Action>) -> usize {
     let list = tweaks_at(app, panel, group);
     let levers = levers_at(app, panel, group);
     if list.is_empty() && levers.is_empty() {
         return 0;
     }
+    let n = list.len() + levers.len();
     section(
         ui,
         title,
-        |_| {},
+        |ui| meta(ui, &format!("{n} setting{}", if n == 1 { "" } else { "s" })),
         |ui| {
             for t in &list {
                 tweak_row(app, ui, t, acts);
@@ -329,6 +399,13 @@ pub fn levers_at<'a>(app: &'a GridLockApp, panel: &str, group: &str) -> Vec<&'a 
 /// The common lever row: an editor for its domain, Preview & apply, and
 /// Restore when GridLock holds the original.
 pub fn lever_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<Action>) {
+    lever_row_with(app, ui, l, None, acts);
+}
+
+/// A lever row with an optional leading state icon. Its editor sits under
+/// the text (sliders and core pickers don't fit beside it), followed by
+/// Preview & apply and, when GridLock holds the original, Restore.
+pub fn lever_row_with(app: &GridLockApp, ui: &mut Ui, l: &LeverView, icon: Option<(&str, Color32)>, acts: &mut Vec<Action>) {
     let busy = app.busy.is_some();
     let meta = meta_line(l.tier, l.privilege, l.persistence, l.needs_reboot, false);
     let mut desc = l.desc.clone();
@@ -337,23 +414,29 @@ pub fn lever_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<A
         desc.push_str("\n→ ");
         desc.push_str(&why.unwrap_or_default());
     }
-    row(ui, &l.name, &format!("{desc}\n{meta}"), |ui| {
+    desc.push('\n');
+    desc.push_str(&meta);
+    let mut tags = Vec::new();
+    if l.needs_reboot {
+        tags.push(("restart".to_string(), TEXT3));
+    }
+    if let Err(r) = &l.domain {
+        let (t, c, _, _) = refusal_state(r);
+        tags.push((t, c));
+        row_with(ui, RowSpec { icon, name: &l.name, desc: &desc, tags, tip: "" }, |_| {});
+        return;
+    }
+    row_stacked(ui, RowSpec { icon, name: &l.name, desc: &desc, tags, tip: "" }, |ui| {
+        if let Ok(d) = &l.domain {
+            let arg = lever_editor(app, ui, &l.id, d, acts);
+            if let Some(a) = arg
+                && ink_button(ui, "Preview & apply", !busy).clicked()
+            {
+                acts.push(Action::PreviewLever(l.id.clone(), a));
+            }
+        }
         if l.has_snapshot && ghost_button(ui, "Restore", !busy).clicked() {
             acts.push(Action::OpenRestore(l.id.clone()));
-        }
-        match &l.domain {
-            Err(r) => {
-                let (t, c, _, _) = refusal_state(r);
-                tag(ui, &t, c);
-            }
-            Ok(d) => {
-                let arg = lever_editor(app, ui, &l.id, d, acts);
-                if let Some(a) = arg
-                    && ink_button(ui, "Preview & apply", !busy).clicked()
-                {
-                    acts.push(Action::PreviewLever(l.id.clone(), a));
-                }
-            }
         }
     });
 }
@@ -364,7 +447,8 @@ pub fn lever_editor(app: &GridLockApp, ui: &mut Ui, id: &str, d: &Domain, acts: 
         Domain::Range { min, max, step, unit, current, default } => {
             let mut v: i64 = app.draft(id).and_then(|s| s.parse().ok()).or(*current).or(*default).unwrap_or(*min);
             let before = v;
-            ui.add(egui::Slider::new(&mut v, *min..=*max).step_by(*step as f64).suffix(format!(" {unit}")));
+            slider(ui, &mut v, *min, *max, *step, 220.0, id);
+            ui.label(RichText::new(format!("{v} {unit}")).font(mono(12.0)).color(TEXT));
             if v != before || app.draft(id).is_none() {
                 acts.push(set_draft(id, v.to_string()));
             }
@@ -392,15 +476,14 @@ pub fn lever_editor(app: &GridLockApp, ui: &mut Ui, id: &str, d: &Domain, acts: 
                 }
             }
             let before = on.clone();
-            ui.vertical(|ui| {
-                egui::Grid::new(("cpus", id)).spacing(egui::vec2(2.0, 2.0)).show(ui, |ui| {
-                    for (i, b) in on.iter_mut().enumerate() {
-                        ui.checkbox(b, format!("{i}"));
-                        if (i + 1) % 8 == 0 {
-                            ui.end_row();
-                        }
+            ui.label(RichText::new("Cores").size(12.0).color(TEXT3));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                for (i, b) in on.iter_mut().enumerate() {
+                    if chip(ui, &i.to_string(), *b, true).clicked() {
+                        *b = !*b;
                     }
-                });
+                }
             });
             let chosen: Vec<u32> = on.iter().enumerate().filter(|(_, b)| **b).map(|(i, _)| i as u32).collect();
             if on != before || app.draft(id).is_none() {
@@ -459,7 +542,7 @@ pub fn action_rows(app: &GridLockApp, ui: &mut Ui, panel: &str, group: &str, act
                 acts.push(Action::AskAction(a.id.to_string(), None));
             }
             if a.admin {
-                ui.label(RichText::new("admin").size(11.0).color(TEXT4));
+                tag(ui, "admin", TEXT3);
             }
         });
     }
@@ -485,7 +568,14 @@ pub fn action_section(app: &GridLockApp, ui: &mut Ui, title: &str, panel: &str, 
 pub fn finding_rows(ui: &mut Ui, findings: &[Value], acts: &mut Vec<Action>, busy: bool) {
     for f in findings {
         let sev = s(&f["severity"]);
-        row(ui, &s(&f["title"]), &s(&f["detail"]), |ui| {
+        let glyph = match sev.as_str() {
+            "ok" => crate::icons::CIRCLE_CHECK,
+            "warn" => crate::icons::TRIANGLE_ALERT,
+            "danger" => crate::icons::OCTAGON_ALERT,
+            _ => crate::icons::INFO,
+        };
+        let tone = if matches!(sev.as_str(), "ok" | "warn" | "danger") { severity_color(&sev) } else { TEXT3 };
+        row_icon(ui, glyph, tone, &s(&f["title"]), &s(&f["detail"]), |ui| {
             let fix = &f["fix"];
             match s(&fix["kind"]).as_str() {
                 "action" => {

@@ -10,6 +10,7 @@
 
 mod app;
 mod data;
+mod icons;
 mod panels;
 mod probe;
 mod theme;
@@ -152,6 +153,35 @@ mod ui_tests {
             let path = Path::new(&dir).join(format!("{name}.png"));
             std::fs::create_dir_all(&dir).unwrap();
             img.save(&path).unwrap();
+        }
+    }
+
+    /// Every panel against this machine, for a visual review. Read-only: it
+    /// only opens pages, the same scans the app runs when you click them.
+    ///
+    /// GRIDLOCK_UI_SHOTS=<dir> [GRIDLOCK_UI_SIZE=1920x1040] cargo test -p gridlock-app -- --ignored live_panels
+    #[test]
+    #[ignore = "reads this machine; run by hand for screenshots"]
+    fn live_panels() {
+        let size = std::env::var("GRIDLOCK_UI_SIZE").unwrap_or_else(|_| "1180x760".into());
+        let (w, hgt) = size.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or((1180.0, 760.0));
+        let mut h = Harness::builder().with_size([w, hgt]).build_eframe(|cc| GridLockApp::new(cc, Platform::from_env()));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        let labels: Vec<&str> = crate::app::NAV.iter().flat_map(|(_, items)| items.iter().map(|i| i.title)).collect();
+        // GRIDLOCK_UI_ONLY=1,10 limits the run to those pages (1-based).
+        let only: Vec<usize> =
+            std::env::var("GRIDLOCK_UI_ONLY").unwrap_or_default().split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        for (i, label) in labels.iter().enumerate() {
+            if !only.is_empty() && !only.contains(&(i + 1)) {
+                continue;
+            }
+            let Some(tab) = h.query_by_role_and_label(egui::Role::Tab, label) else { continue };
+            tab.click();
+            for _ in 0..60 {
+                h.step();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            shot(&mut h, &format!("{:02}-{}", i + 1, label.to_lowercase().replace([' ', '/', '&'], "")));
         }
     }
 

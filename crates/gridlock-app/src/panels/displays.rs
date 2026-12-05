@@ -44,17 +44,14 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let tab =
         tabs(ui, app, Panel::Display, &[("monitors", "Monitors"), ("dual", "Dual monitor"), ("hdr", "HDR"), ("color", "Color")], acts);
     if ds.is_empty() {
-        section(
-            ui,
-            "Displays",
-            |_| {},
-            |ui| {
-                ui.label(RichText::new("No active displays found.").color(TEXT3));
-                if !s(&v["error"]).is_empty() {
-                    callout(ui, ORANGE, &s(&v["error"]));
-                }
-            },
-        );
+        card(ui, |ui| {
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| ui.label(RichText::new("No active displays found.").size(12.0).color(TEXT3)));
+            ui.add_space(12.0);
+            if !s(&v["error"]).is_empty() {
+                callout(ui, ORANGE, &s(&v["error"]));
+            }
+        });
         return;
     }
     match tab {
@@ -104,86 +101,107 @@ fn monitor_card(
     rates.dedup();
     let hz = app.draft(&khz).and_then(|r| r.parse().ok()).filter(|r| rates.contains(r)).or(rates.first().copied()).unwrap_or(chz);
     let mut hdr = Vec::new();
-    section(
+    let mut tags: Vec<(&str, Color32)> = Vec::new();
+    if d["primary"] == true {
+        tags.push(("primary", GREEN));
+    }
+    if d["hdr_supported"] == true {
+        tags.push(("hdr capable", TEXT3));
+    }
+    section_tags(
         ui,
+        Some(crate::icons::MONITOR),
         &title(i, d),
+        &tags,
         |ui| {
-            if d["primary"] == true {
-                tag(ui, "primary", GREEN);
-            } else if can_primary && ghost_button(ui, "Make primary", !busy).clicked() {
+            if d["primary"] != true && can_primary && button(ui, Btn::Quiet, Some(crate::icons::STAR), "Make primary", !busy).clicked() {
                 let dev = dev.clone();
                 hdr.push(job("changing the primary monitor", move |p| display::set_primary(p, &dev)));
             }
-            if d["hdr_supported"] == true {
-                tag(ui, "hdr capable", TEXT3);
-            }
         },
         |ui| {
-            kv(ui, "Device", &dev);
-            kv(ui, "Current mode", &format!("{cw} × {ch} @ {chz} Hz"));
-            kv(ui, "Position", &format!("({}, {})", d["x"], d["y"]));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Resolution").color(TEXT3));
-                egui::ComboBox::from_id_salt(format!("res-{dev}")).selected_text(format!("{w} × {h}")).show_ui(ui, |ui| {
-                    for (rw, rh) in &res {
-                        if ui.selectable_label((*rw, *rh) == (w, h), format!("{rw} × {rh}")).clicked() {
-                            acts.push(set_draft(&kres, format!("{rw}x{rh}")));
+            kv_strip(
+                ui,
+                &[
+                    ("Device", dev.clone()),
+                    ("Current mode", format!("{cw} × {ch} @ {chz} Hz")),
+                    ("Position", format!("({}, {})", d["x"], d["y"])),
+                ],
+            );
+            pad(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        field_label(ui, "Resolution", "");
+                        egui::ComboBox::from_id_salt(format!("res-{dev}")).width(180.0).selected_text(format!("{w} × {h}")).show_ui(
+                            ui,
+                            |ui| {
+                                for (rw, rh) in &res {
+                                    if ui.selectable_label((*rw, *rh) == (w, h), format!("{rw} × {rh}")).clicked() {
+                                        acts.push(set_draft(&kres, format!("{rw}x{rh}")));
+                                    }
+                                }
+                            },
+                        );
+                    });
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        field_label(ui, "Refresh rate", "");
+                        egui::ComboBox::from_id_salt(format!("hz-{dev}")).width(180.0).selected_text(format!("{hz} Hz")).show_ui(
+                            ui,
+                            |ui| {
+                                for r in &rates {
+                                    if ui.selectable_label(*r == hz, format!("{r} Hz")).clicked() {
+                                        acts.push(set_draft(&khz, r.to_string()));
+                                    }
+                                }
+                            },
+                        );
+                    });
+                    ui.with_layout(Layout::left_to_right(Align::Max), |ui| {
+                        let same = (w, h, hz) == (cw, ch, chz);
+                        if ghost_button(ui, "Apply mode", !busy && can_mode && !same).clicked() {
+                            let dev = dev.clone();
+                            acts.push(job("changing the display mode", move |p| display::set_mode(p, &dev, w, h, hz)));
                         }
-                    }
+                    });
                 });
-                ui.label(RichText::new("Refresh rate").color(TEXT3));
-                egui::ComboBox::from_id_salt(format!("hz-{dev}")).selected_text(format!("{hz} Hz")).show_ui(ui, |ui| {
-                    for r in &rates {
-                        if ui.selectable_label(*r == hz, format!("{r} Hz")).clicked() {
-                            acts.push(set_draft(&khz, r.to_string()));
-                        }
-                    }
-                });
-                let same = (w, h, hz) == (cw, ch, chz);
-                if ghost_button(ui, "Apply mode", !busy && can_mode && !same).clicked() {
-                    let dev = dev.clone();
-                    acts.push(job("changing the display mode", move |p| display::set_mode(p, &dev, w, h, hz)));
+                if !can_mode {
+                    note(ui, "This desktop doesn't let other programs change modes; use its display settings.");
                 }
             });
-            if !can_mode {
-                ui.label(
-                    RichText::new("This desktop doesn't let other programs change modes; use its display settings.")
-                        .color(TEXT3)
-                        .size(12.0),
-                );
-            }
         },
     );
     acts.extend(hdr);
 }
 
 fn dual(ui: &mut Ui, ds: &[Value], busy: bool, can_topology: bool, can_clone: bool, can_primary: bool, acts: &mut Vec<Action>) {
-    section(
+    section_full_icon(
         ui,
+        crate::icons::COLUMNS_2,
         "Multi-monitor topology",
+        if cfg!(windows) { "same as Win+P" } else { "extend, or one screen only" },
         |ui| {
-            ui.label(RichText::new(if cfg!(windows) { "same as Win+P" } else { "extend, or one screen only" }).color(TEXT3).size(12.0));
-        },
-        |ui| {
-            ui.label(
-                RichText::new(if ds.len() < 2 {
+            note(
+                ui,
+                if ds.len() < 2 {
                     "Only one monitor is connected."
                 } else {
                     "Every layout change asks to be kept and reverts by itself after 15 seconds if you don't, so a black screen fixes itself."
-                })
-                .color(TEXT2),
+                },
             );
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                 let ok = !busy && can_topology && ds.len() >= 2;
-                for (mode, label, needs_clone) in [
-                    ("extend", "Extend", false),
-                    ("clone", "Duplicate", true),
-                    ("internal", "First screen only", false),
-                    ("external", "Second screen only", false),
+                for (mode, label, glyph, needs_clone) in [
+                    ("extend", "Extend", crate::icons::COLUMNS_2, false),
+                    ("clone", "Duplicate", crate::icons::COPY, true),
+                    ("internal", "First screen only", crate::icons::MONITOR, false),
+                    ("external", "Second screen only", crate::icons::MONITOR, false),
                 ] {
-                    if ghost_button(ui, label, ok && (!needs_clone || can_clone)).clicked() {
+                    if button(ui, Btn::Ghost, Some(glyph), label, ok && (!needs_clone || can_clone)).clicked() {
                         acts.push(job("changing the display layout", move |p| display::topology(p, mode)));
                     }
                 }
@@ -191,25 +209,25 @@ fn dual(ui: &mut Ui, ds: &[Value], busy: bool, can_topology: bool, can_clone: bo
         },
     );
     ui.add_space(10.0);
-    section(
-        ui,
-        "Primary monitor",
-        |ui| {
-            ui.label(RichText::new("owns the taskbar, new windows and most game launches").color(TEXT3).size(12.0));
-        },
-        |ui| {
-            for (i, d) in ds.iter().enumerate() {
-                row(ui, &title(i, d), &format!("{} · {}×{} @ {} Hz", s(&d["device"]), d["width"], d["height"], d["hz"]), |ui| {
+    section_full_icon(ui, crate::icons::STAR, "Primary monitor", "owns the taskbar, new windows and most game launches", |ui| {
+        for (i, d) in ds.iter().enumerate() {
+            row_icon(
+                ui,
+                crate::icons::MONITOR,
+                TEXT3,
+                &title(i, d),
+                &format!("{} · {}×{} @ {} Hz", s(&d["device"]), d["width"], d["height"], d["hz"]),
+                |ui| {
                     if d["primary"] == true {
                         tag(ui, "primary", GREEN);
                     } else if ghost_button(ui, "Make primary", !busy && can_primary).clicked() {
                         let dev = s(&d["device"]);
                         acts.push(job("changing the primary monitor", move |p| display::set_primary(p, &dev)));
                     }
-                });
-            }
-        },
-    );
+                },
+            );
+        }
+    });
 }
 
 fn hdr(ui: &mut Ui, ds: &[Value], busy: bool, can_hdr: bool, acts: &mut Vec<Action>) {
@@ -228,7 +246,7 @@ fn hdr(ui: &mut Ui, ds: &[Value], busy: bool, can_hdr: bool, acts: &mut Vec<Acti
                 } else {
                     "off"
                 };
-                row(ui, &title(i, d), &s(&d["device"]), |ui| {
+                row_icon(ui, crate::icons::MONITOR, TEXT3, &title(i, d), &s(&d["device"]), |ui| {
                     if switch(ui, on, !busy && sup && can_hdr, &format!("HDR for monitor {}: {state}", i + 1)).clicked() {
                         let dev = s(&d["device"]);
                         acts.push(job("switching HDR", move |p| display::set_hdr(p, &dev, !on)));
@@ -236,17 +254,18 @@ fn hdr(ui: &mut Ui, ds: &[Value], busy: bool, can_hdr: bool, acts: &mut Vec<Acti
                     tag(ui, state, if on { GREEN } else { TEXT3 });
                 });
             }
-            ui.label(
-            RichText::new(if cfg!(windows) {
-                "The same switch as Settings → Display → HDR, for monitors whose driver reports HDR capability. SDR content may look washed out with HDR on; that's normal."
-            } else if can_hdr {
-                "The same switch as System Settings → Display → HDR, for monitors KDE reports as HDR-capable. SDR content may look washed out with HDR on; that's normal."
-            } else {
-                "HDR switching needs KDE Plasma 6 on Wayland; other desktops set it in their own display settings."
-            })
-            .color(TEXT3)
-            .size(12.0),
-        );
+            pad(ui, |ui| {
+                note(
+                    ui,
+                    if cfg!(windows) {
+                        "The same switch as Settings → Display → HDR, for monitors whose driver reports HDR capability. SDR content may look washed out with HDR on; that's normal."
+                    } else if can_hdr {
+                        "The same switch as System Settings → Display → HDR, for monitors KDE reports as HDR-capable. SDR content may look washed out with HDR on; that's normal."
+                    } else {
+                        "HDR switching needs KDE Plasma 6 on Wayland; other desktops set it in their own display settings."
+                    },
+                );
+            });
         },
     );
 }
@@ -255,7 +274,7 @@ fn color(app: &GridLockApp, ui: &mut Ui, ds: &[Value], busy: bool, can: (bool, b
     let (can_b, can_c, can_g) = can;
     callout(
         ui,
-        TEXT3,
+        accent(),
         if cfg!(windows) {
             "Software gamma LUT through the GPU's gamma ramp — non-destructive: Reset or a reboot restores neutral color. Gamma below 1.0 brightens shadows, above 1.0 deepens them."
         } else if can_g {
@@ -269,32 +288,41 @@ fn color(app: &GridLockApp, ui: &mut Ui, ds: &[Value], busy: bool, can: (bool, b
         let dev = s(&d["device"]);
         let get = |k: &str, def: f64| app.draft(&format!("disp.{k}.{dev}")).and_then(|v| v.parse::<f64>().ok()).unwrap_or(def);
         let start_b = d["brightness"].as_u64().map(|b| b as f64).unwrap_or(100.0);
-        let (mut b, mut c, mut g) = (get("b", start_b), get("c", 100.0), get("g", 100.0));
+        let (b0, c0, g0) = (get("b", start_b), get("c", 100.0), get("g", 100.0));
+        let (mut bi, mut ci, mut gi) = (b0.round() as i64, c0.round() as i64, g0.round() as i64);
         let mut hdr = Vec::new();
-        section(
+        section_icon(
             ui,
+            Some(crate::icons::PALETTE),
             &title(i, d),
             |ui| {
-                if ghost_button(ui, "Reset neutral", !busy && (can_b || can_g)).clicked() {
+                if button(ui, Btn::Quiet, Some(crate::icons::ROTATE_CCW), "Reset neutral", !busy && (can_b || can_g)).clicked() {
                     let dev = dev.clone();
                     hdr.push(job("resetting color", move |p| display::color_reset(p, &dev)));
                 }
             },
             |ui| {
-                let max_b = if can_g || cfg!(windows) { 150.0 } else { 100.0 };
-                ui.add_enabled(can_b, egui::Slider::new(&mut b, 50.0..=max_b).step_by(1.0).suffix(" %").text("Brightness"));
-                ui.add_enabled(can_c, egui::Slider::new(&mut c, 50.0..=150.0).step_by(1.0).suffix(" %").text("Contrast"));
-                ui.add_enabled(
-                    can_g,
-                    egui::Slider::new(&mut g, 60.0..=160.0).step_by(1.0).custom_formatter(|v, _| format!("{:.2}", v / 100.0)).text("Gamma"),
+                let max_b = if can_g || cfg!(windows) { 150 } else { 100 };
+                slider_strip(
+                    ui,
+                    &mut [
+                        SliderCell::new("Brightness", &mut bi, 50, max_b, 1, "%").enabled(can_b),
+                        SliderCell::new("Contrast", &mut ci, 50, 150, 1, "%").enabled(can_c),
+                        SliderCell::new("Gamma", &mut gi, 60, 160, 1, "").fmt(|v| format!("{:.2}", v as f64 / 100.0)).enabled(can_g),
+                    ],
                 );
-                if ghost_button(ui, "Apply color", !busy && (can_b || can_g)).clicked() {
-                    let dev = dev.clone();
-                    acts.push(job("applying color", move |p| display::set_color(p, &dev, b as u32, c as u32, g / 100.0)));
-                }
+                pad(ui, |ui| {
+                    ui.add_space(6.0);
+                    let (b, c, g) = (bi as f64, ci as f64, gi as f64);
+                    if button(ui, Btn::Ghost, Some(crate::icons::CHECK), "Apply color", !busy && (can_b || can_g)).clicked() {
+                        let dev = dev.clone();
+                        acts.push(job("applying color", move |p| display::set_color(p, &dev, b as u32, c as u32, g / 100.0)));
+                    }
+                });
             },
         );
-        for (k, v, old) in [("b", b, get("b", start_b)), ("c", c, get("c", 100.0)), ("g", g, get("g", 100.0))] {
+        let (b, c, g) = (bi as f64, ci as f64, gi as f64);
+        for (k, v, old) in [("b", b, b0.round()), ("c", c, c0.round()), ("g", g, g0.round())] {
             if v != old {
                 acts.push(set_draft(&format!("disp.{k}.{dev}"), format!("{v}")));
             }

@@ -9,7 +9,7 @@
 
 use crate::theme::*;
 use crate::widgets::*;
-use eframe::egui::{self, Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Modifiers, RichText, Stroke, Ui};
+use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Key, Layout, Margin, Modifiers, Rect, RichText, Sense, Stroke, Ui};
 use gridlock_core::lever::Domain;
 use gridlock_core::protocol::{Request, Response};
 use gridlock_core::snapshot::SnapshotEntry;
@@ -54,6 +54,31 @@ pub struct NavItem {
 
 const fn nav(panel: Panel, title: &'static str, keywords: &'static str) -> NavItem {
     NavItem { panel, title, keywords }
+}
+
+/// The old app's sidebar icon for each panel (lucide, `shell/nav.ts`).
+pub fn panel_icon(p: Panel) -> &'static str {
+    use crate::icons::*;
+    match p {
+        Panel::Dashboard => LAYOUT_GRID,
+        Panel::Sysmon => ACTIVITY,
+        Panel::Security => SHIELD_CHECK,
+        Panel::Exe => FILE_SEARCH,
+        Panel::Vpn => NETWORK,
+        Panel::Overclock => GAUGE,
+        Panel::Nvidia => CIRCUIT_BOARD,
+        Panel::Amd => CPU,
+        Panel::Display => MONITOR,
+        Panel::Msi => WAYPOINTS,
+        Panel::Tweaks => SLIDERS_HORIZONTAL,
+        Panel::Restore => HISTORY,
+        Panel::Registry => FILE_CODE_2,
+        Panel::Latency => WIFI,
+        Panel::Fps => GAMEPAD_2,
+        Panel::Debloat => PACKAGE_MINUS,
+        Panel::Troubleshoot => WRENCH,
+        Panel::Theme => PALETTE,
+    }
 }
 
 /// The legacy navigation, group by group.
@@ -953,108 +978,191 @@ fn scan(p: &Platform) -> Scan {
 
 // ── Frame: title bar, sidebar, dialogs, palette ─────────────
 
+/// A dialog head (`.glass-modal-head`): 13/600 title, hairline across the
+/// whole dialog below it.
+fn dialog_title(ui: &mut Ui, title: &str) {
+    ui.label(RichText::new(title).font(semibold(13.0)).color(TEXT));
+    ui.add_space(6.0);
+    let y = ui.cursor().top();
+    let r = ui.max_rect();
+    ui.painter().hline(r.left() - 14.0..=r.right() + 14.0, y, Stroke::new(1.0, BORDER));
+    ui.add_space(12.0);
+}
+
 impl GridLockApp {
+    /// `.titlebar`: brand over the sidebar column, the page name, the
+    /// palette trigger centred, live meters and VPN state on the right.
     fn titlebar(&mut self, ui: &mut Ui) {
-        ui.horizontal_centered(|ui| {
+        let full = ui.max_rect();
+        let wide = full.width() > 1180.0;
+        // Brand (lock mark + name), as wide as the sidebar.
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.add_space(14.0);
+        icon(ui, crate::icons::LOCK, 16.0, accent());
+        ui.label(RichText::new("GridLock").font(semibold(12.0)).color(TEXT));
+        let used = ui.cursor().left() - full.left();
+        ui.add_space((216.0 - used).max(0.0));
+        if wide {
+            ui.label(RichText::new(panel_title(self.panel)).font(medium(12.0)).color(TEXT2));
+        }
+        if self.platform.is_simulated() {
+            ui.add_space(8.0);
+            tag(ui, "simulation", ORANGE);
+        }
+        // Search trigger, centred in the window, but never over the crumb.
+        let w = (full.width() * 0.4).min(420.0);
+        let mut rect = Rect::from_center_size(egui::pos2(full.center().x, full.center().y), egui::vec2(w, 24.0));
+        let clear = ui.cursor().left() + 8.0;
+        if rect.left() < clear {
+            rect = rect.translate(egui::vec2(clear - rect.left(), 0.0));
+        }
+        let resp = ui.interact(rect, ui.scope_id().with("palette-trigger"), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Search panels and tweaks (Ctrl+K)"));
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::same(R), BG4);
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(R),
+            Stroke::new(1.0, if resp.hovered() { BORDER2 } else { BORDER }),
+            egui::StrokeKind::Inside,
+        );
+        let fg = if resp.hovered() { TEXT2 } else { TEXT3 };
+        paint_icon(ui, rect.left_center() + egui::vec2(15.0, 0.0), crate::icons::SEARCH, 13.0, fg);
+        ui.painter().text(rect.left_center() + egui::vec2(30.0, 0.0), Align2::LEFT_CENTER, "Search panels and tweaks", regular(12.0), fg);
+        let mut x = rect.right() - 6.0;
+        for k in ["K", "Ctrl"] {
+            let g = ui.painter().layout_no_wrap(k.to_string(), mono_medium(10.0), TEXT3);
+            let kw = (g.size().x + 8.0).max(18.0);
+            let kr = Rect::from_min_size(egui::pos2(x - kw, rect.center().y - 9.0), egui::vec2(kw, 18.0));
+            ui.painter().rect_filled(kr, CornerRadius::same(4), BG3);
+            ui.painter().rect_stroke(kr, CornerRadius::same(4), Stroke::new(1.0, BORDER2), egui::StrokeKind::Inside);
+            ui.painter().hline(kr.x_range().shrink(2.0), kr.bottom() - 1.0, Stroke::new(1.0, BORDER2));
+            ui.painter().galley(kr.center() - g.size() / 2.0 - egui::vec2(0.0, 0.5), g, TEXT3);
+            x -= kw + 4.0;
+        }
+        if resp.clicked() {
+            self.palette = Some((String::new(), 0));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(12.0);
-            ui.label(RichText::new("GridLock").strong().color(TEXT));
-            ui.label(RichText::new("›").color(TEXT4));
-            ui.label(RichText::new(panel_title(self.panel)).color(TEXT2));
-            if self.platform.is_simulated() {
-                ui.add_space(8.0);
-                tag(ui, "simulation", ORANGE);
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let vpn = self.scan.as_ref().map(|s| (&s.vpn.interfaces, &s.vpn.killswitch));
+            let (text, col) = match vpn {
+                Some((ifs, ks)) if !ifs.is_empty() => (format!("vpn {}{}", ifs[0].name, if ks.is_some() { " · ks" } else { "" }), GREEN),
+                Some((_, Some(_))) => ("vpn off · ks armed".to_string(), ORANGE),
+                Some(_) => ("vpn off".to_string(), TEXT3),
+                None => ("vpn —".to_string(), TEXT3),
+            };
+            ui.label(RichText::new(text).font(mono(11.0)).color(col));
+            ui.add_space(6.0);
+            dot(ui, col.gamma_multiply(0.9));
+            ui.add_space(12.0);
+            let (r, _) = ui.allocate_exact_size(egui::vec2(1.0, 18.0), Sense::hover());
+            ui.painter().rect_filled(r, 0.0, BORDER);
+            if full.width() > 860.0 {
                 ui.add_space(12.0);
-                let vpn = self.scan.as_ref().map(|s| (&s.vpn.interfaces, &s.vpn.killswitch));
-                match vpn {
-                    Some((ifs, ks)) if !ifs.is_empty() => {
-                        tag(ui, &format!("vpn {}{}", ifs[0].name, if ks.is_some() { " · ks" } else { "" }), GREEN)
-                    }
-                    Some((_, Some(_))) => tag(ui, "vpn off · ks armed", ORANGE),
-                    _ => tag(ui, "vpn off", TEXT3),
-                };
-                ui.add_space(8.0);
                 let (u, t) = self.mem;
                 let ram = if t > 0 { u as f32 / t as f32 * 100.0 } else { 0.0 };
-                ui.label(RichText::new(format!("cpu {:>3.0}%  ram {:>3.0}%", self.cpu, ram)).monospace().color(TEXT2));
-                if let Some(b) = &self.busy {
-                    ui.add_space(8.0);
-                    tag(ui, &format!("{b}…"), accent());
-                }
-                ui.add_space(16.0);
-                let trigger = egui::Button::new(RichText::new("Search panels and tweaks    Ctrl K").color(TEXT3).size(12.0))
-                    .fill(BG4)
-                    .stroke(Stroke::new(1.0, BORDER))
-                    .corner_radius(CornerRadius::same(R_SM))
-                    .min_size(egui::vec2(260.0, 24.0));
-                if ui.add(trigger).clicked() {
-                    self.palette = Some((String::new(), 0));
-                }
-            });
+                let mut job = egui::text::LayoutJob::default();
+                let dim = egui::TextFormat::simple(mono(11.0), TEXT3);
+                let val = egui::TextFormat::simple(mono_medium(11.0), TEXT2);
+                job.append("cpu ", 0.0, dim.clone());
+                job.append(&format!("{:.0}%", self.cpu), 0.0, val.clone());
+                job.append("   ram ", 0.0, dim);
+                job.append(&format!("{ram:.0}%"), 0.0, val);
+                ui.label(job);
+            }
+            if let Some(b) = &self.busy {
+                ui.add_space(12.0);
+                tag(ui, &format!("{b}…"), accent());
+            }
         });
     }
 
+    /// `.sidebar`: group labels (11/500 text4), 28px items with a 16px icon,
+    /// the selected one on bg5 with the accent bar at the edge, a mono badge
+    /// for failing security checks, version at the foot.
     fn sidebar(&self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let full = ui.max_rect();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.add_space(6.0);
-            for (group, items) in NAV {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    ui.label(RichText::new(*group).size(11.0).color(TEXT3));
-                });
-                for it in items.iter().filter(|it| self.visible(it.panel)) {
-                    let selected = self.panel == it.panel;
-                    let mut text = it.title.to_string();
-                    if it.panel == Panel::Security
-                        && let Some(s) = &self.scan
-                    {
-                        let n = s.security.iter().filter(|c| c.state == gridlock_platform::CheckState::Fail).count();
-                        if n > 0 {
-                            text = format!("{} {n}", it.title);
+            Frame::new().inner_margin(Margin { left: 8, right: 8, top: 10, bottom: 12 }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 1.0;
+                for (gi, (group, items)) in NAV.iter().enumerate() {
+                    let items: Vec<&NavItem> = items.iter().filter(|it| self.visible(it.panel)).collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    if gi > 0 {
+                        ui.add_space(14.0);
+                    }
+                    let (lr, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.0), Sense::hover());
+                    ui.painter().text(lr.left_center() + egui::vec2(8.0, 0.0), Align2::LEFT_CENTER, *group, medium(11.0), TEXT4);
+                    ui.add_space(3.0);
+                    for it in items {
+                        let selected = self.panel == it.panel;
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, it.title));
+                        let hot = resp.hovered();
+                        let painter = ui.painter();
+                        if selected {
+                            painter.rect_filled(rect, CornerRadius::same(R), BG5);
+                            painter.rect_filled(
+                                Rect::from_min_size(egui::pos2(full.left(), rect.top() + 7.0), egui::vec2(2.0, rect.height() - 14.0)),
+                                1.0,
+                                accent(),
+                            );
+                        } else if hot {
+                            painter.rect_filled(rect, CornerRadius::same(R), SURFACE2);
+                        }
+                        let ic = if selected || hot { TEXT2 } else { TEXT3 };
+                        paint_icon(ui, rect.left_center() + egui::vec2(8.0, 0.0), panel_icon(it.panel), 16.0, ic);
+                        ui.painter().text(
+                            rect.left_center() + egui::vec2(25.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            it.title,
+                            regular(13.0),
+                            if selected || hot { TEXT } else { TEXT2 },
+                        );
+                        if it.panel == Panel::Security
+                            && let Some(s) = &self.scan
+                        {
+                            let n = s.security.iter().filter(|c| c.state == gridlock_platform::CheckState::Fail).count();
+                            if n > 0 {
+                                ui.painter().text(
+                                    rect.right_center() - egui::vec2(8.0, 0.0),
+                                    Align2::RIGHT_CENTER,
+                                    n.to_string(),
+                                    mono(11.0),
+                                    ORANGE,
+                                );
+                            }
+                        }
+                        if resp.has_focus() {
+                            ui.painter().rect_stroke(
+                                rect.shrink(1.0),
+                                CornerRadius::same(R_SM),
+                                Stroke::new(2.0, accent()),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if resp.clicked() {
+                            acts.push(Action::Nav(it.panel));
                         }
                     }
-                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 27.0), egui::Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, it.title));
-                    let painter = ui.painter();
-                    if selected {
-                        painter.rect_filled(rect.shrink2(egui::vec2(6.0, 1.0)), CornerRadius::same(R_SM), BG5);
-                        painter.rect_filled(
-                            egui::Rect::from_min_size(rect.min + egui::vec2(6.0, 5.5), egui::vec2(2.0, 16.0)),
-                            1.0,
-                            accent(),
-                        );
-                    } else if resp.hovered() {
-                        painter.rect_filled(rect.shrink2(egui::vec2(6.0, 1.0)), CornerRadius::same(R_SM), BG4);
-                    }
-                    painter.text(
-                        rect.left_center() + egui::vec2(18.0, 0.0),
-                        egui::Align2::LEFT_CENTER,
-                        text,
-                        egui::FontId::proportional(13.0),
-                        if selected { TEXT } else { TEXT2 },
-                    );
-                    if resp.has_focus() {
-                        painter.rect_stroke(
-                            rect.shrink(2.0),
-                            CornerRadius::same(R_SM),
-                            Stroke::new(1.5, accent()),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if resp.clicked() {
-                        acts.push(Action::Nav(it.panel));
-                    }
                 }
-            }
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                ui.label(RichText::new(format!("GridLock v{}", env!("CARGO_PKG_VERSION"))).size(11.0).color(TEXT4));
+                // Foot: pinned to the bottom when the list is shorter than the column.
+                let left = (full.bottom() - ui.cursor().top() - 34.0).max(14.0);
+                ui.add_space(left);
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("GridLock").font(mono(11.0)).color(TEXT4));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).font(mono(11.0)).color(TEXT4));
+                    });
+                });
             });
-            ui.add_space(8.0);
         });
     }
 
@@ -1083,15 +1191,14 @@ impl GridLockApp {
         let frame = Frame::new()
             .fill(BG3)
             .stroke(Stroke::new(1.0, BORDER2))
-            .corner_radius(CornerRadius::same(R_LG))
-            .inner_margin(Margin::same(16))
-            .shadow(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(120) });
+            .corner_radius(CornerRadius::same(R_XL))
+            .inner_margin(Margin::symmetric(14, 12))
+            .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(140) });
         let resp = egui::Modal::new(egui::Id::unique("dialog")).frame(frame).show(ctx, |ui| {
-            ui.set_width(560.0);
+            ui.set_width(520.0);
             match d {
                 Dialog::Preview { key, name, admin, arg, plan } => {
-                    ui.label(RichText::new(name).size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, name);
                     match plan {
                         None => {
                             ui.label(RichText::new("Reading the current values…").color(TEXT3));
@@ -1134,7 +1241,7 @@ impl GridLockApp {
                                 ui.label(RichText::new("Your system will ask for your password (polkit / UAC).").color(TEXT3).size(12.0));
                                 ui.add_space(6.0);
                             }
-                            ui.horizontal(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ink_button(ui, "Apply", !p.is_noop()).clicked() {
                                     acts.push(match arg {
                                         Some(a) => Action::ApplyLever(key.split('=').next().unwrap_or("").to_string(), a.clone()),
@@ -1149,15 +1256,14 @@ impl GridLockApp {
                     }
                 }
                 Dialog::ConfirmRestore { id, name, admin, entries } => {
-                    ui.label(RichText::new(format!("Turn off: {name}")).size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, &format!("Turn off: {name}"));
                     ui.label(RichText::new("These saved values will be written back and read again to confirm:").color(TEXT2).size(12.0));
                     ui.add_space(6.0);
                     for e in entries {
                         ui.label(RichText::new(format!("{}  →  {}", e.target, show(e.original.as_ref()))).monospace().size(11.0).color(TEXT));
                     }
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ink_button(ui, "Restore", true).clicked() {
                             acts.push(Action::Rollback(id.clone(), *admin));
                         }
@@ -1167,8 +1273,7 @@ impl GridLockApp {
                     });
                 }
                 Dialog::Bundle { id, name, items } => {
-                    ui.label(RichText::new(name).size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, name);
                     match items {
                         None => {
                             ui.label(RichText::new("Reading the current values…").color(TEXT3));
@@ -1199,7 +1304,7 @@ impl GridLockApp {
                                         ui.label(RichText::new(&it.name).color(TEXT));
                                         tag(ui, word, col);
                                         if it.admin {
-                                            ui.label(RichText::new("needs admin").size(11.0).color(TEXT4));
+                                            tag(ui, "needs admin", TEXT3);
                                         }
                                     });
                                     for l in lines {
@@ -1213,7 +1318,7 @@ impl GridLockApp {
                                 ui.label(RichText::new("Your system asks for your password once for the admin part.").color(TEXT3).size(12.0));
                                 ui.add_space(6.0);
                             }
-                            ui.horizontal(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ink_button(ui, "Apply bundle", pending > 0).clicked() {
                                     acts.push(Action::ApplyBundle(id.clone()));
                                 }
@@ -1225,15 +1330,14 @@ impl GridLockApp {
                     }
                 }
                 Dialog::ConfirmRestoreAll => {
-                    ui.label(RichText::new("Restore everything?").size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, "Restore everything?");
                     ui.label(
                         RichText::new("Every value GridLock saved is written back, newest first. Anything that can't be restored stays listed.")
                             .color(TEXT2)
                             .size(12.0),
                     );
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if danger_button(ui, "Restore everything", true).clicked() {
                             acts.push(Action::RollbackAll);
                         }
@@ -1243,8 +1347,7 @@ impl GridLockApp {
                     });
                 }
                 Dialog::ConfirmAction { id, arg, title, body } => {
-                    ui.label(RichText::new(title).size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, title);
                     ui.label(RichText::new(body).color(TEXT2).size(12.0));
                     let admin = gridlock_platform::actions::spec(id).is_some_and(|s| s.admin);
                     if admin && !self.platform.is_simulated() {
@@ -1252,7 +1355,7 @@ impl GridLockApp {
                         ui.label(RichText::new("Your system will ask for your password (polkit / UAC).").color(TEXT3).size(12.0));
                     }
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ink_button(ui, "Run", true).clicked() {
                             acts.push(Action::RunAction(id.clone(), arg.clone()));
                         }
@@ -1263,8 +1366,7 @@ impl GridLockApp {
                 }
                 Dialog::KeepDisplay { device, msg, until } => {
                     let left = until.saturating_duration_since(Instant::now()).as_secs();
-                    ui.label(RichText::new("Keep these display settings?").size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, "Keep these display settings?");
                     ui.label(
                         RichText::new(format!(
                             "{msg}\n\nThey revert automatically in {left} seconds unless you keep them — so a mode your monitor can't show fixes itself."
@@ -1273,7 +1375,7 @@ impl GridLockApp {
                         .size(12.0),
                     );
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ink_button(ui, "Keep", left > 0).clicked() {
                             let device = device.clone();
                             acts.push(Action::Job(
@@ -1297,8 +1399,7 @@ impl GridLockApp {
                     }
                 }
                 Dialog::ConfirmKill { name, pids } => {
-                    ui.label(RichText::new(format!("End {name}?")).size(15.0).strong().color(TEXT));
-                    ui.add_space(4.0);
+                    dialog_title(ui, &format!("End {name}?"));
                     ui.label(
                         RichText::new(format!(
                             "{} process(es). Unsaved work in it is lost. GridLock asks it to close first and only forces it when it doesn't.",
@@ -1308,7 +1409,7 @@ impl GridLockApp {
                         .size(12.0),
                     );
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if danger_button(ui, "End process", true).clicked() {
                             acts.push(Action::Kill(pids.clone()));
                         }
@@ -1348,12 +1449,32 @@ impl GridLockApp {
         items.retain(|(n, k, _)| q.is_empty() || n.to_lowercase().contains(&q) || k.contains(&q));
         items.truncate(12);
         let mut chosen: Option<usize> = None;
-        let frame =
-            Frame::new().fill(BG3).stroke(Stroke::new(1.0, BORDER2)).corner_radius(CornerRadius::same(R_LG)).inner_margin(Margin::same(10));
+        // `.palette`: 620 wide, radius 10, a 46px search line, 36px items with
+        // an icon and a meta column, a hint footer.
+        let frame = Frame::new().fill(BG3).stroke(Stroke::new(1.0, BORDER2)).corner_radius(CornerRadius::same(R_XL)).shadow(egui::Shadow {
+            offset: [0, 12],
+            blur: 32,
+            spread: 0,
+            color: Color32::from_black_alpha(140),
+        });
         let resp = egui::Modal::new(egui::Id::unique("palette")).frame(frame).show(ctx, |ui| {
-            ui.set_width(520.0);
-            let te = ui.add(egui::TextEdit::singleline(query).hint_text("Go to a panel or find a tweak…").desired_width(f32::INFINITY));
-            te.request_focus();
+            ui.set_width(620.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            Frame::new().inner_margin(Margin::symmetric(14, 0)).show(ui, |ui| {
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 46.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    icon(ui, crate::icons::SEARCH, 16.0, TEXT3);
+                    let te = ui.add(
+                        egui::TextEdit::singleline(query)
+                            .hint_text(RichText::new("Go to a panel or find a tweak…").color(TEXT4))
+                            .font(regular(14.0))
+                            .frame(egui::Frame::NONE)
+                            .desired_width(f32::INFINITY),
+                    );
+                    te.request_focus();
+                });
+            });
+            hairline(ui);
             if ui.input(|i| i.key_pressed(Key::ArrowDown)) {
                 *sel = (*sel + 1).min(items.len().saturating_sub(1));
             }
@@ -1363,19 +1484,49 @@ impl GridLockApp {
             if ui.input(|i| i.key_pressed(Key::Enter)) && !items.is_empty() {
                 chosen = Some((*sel).min(items.len() - 1));
             }
-            ui.add_space(6.0);
-            for (i, (n, kind, _)) in items.iter().enumerate() {
-                let r = ui.add(
-                    egui::Button::new(RichText::new(n.to_string()).color(TEXT))
-                        .fill(if i == *sel { BG5 } else { Color32::TRANSPARENT })
-                        .stroke(Stroke::NONE)
-                        .min_size(egui::vec2(ui.available_width(), 26.0)),
-                );
-                let r = r.on_hover_text(kind.split(' ').next().unwrap_or(""));
-                if r.clicked() {
-                    chosen = Some(i);
+            Frame::new().inner_margin(Margin::same(6)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if items.is_empty() {
+                    ui.add_space(22.0);
+                    ui.vertical_centered(|ui| ui.label(RichText::new("Nothing matches.").size(12.0).color(TEXT3)));
+                    ui.add_space(22.0);
                 }
-            }
+                for (i, (n, kind, a)) in items.iter().enumerate() {
+                    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), Sense::click());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, n));
+                    if i == *sel || r.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(R), BG5);
+                    }
+                    let glyph = match a {
+                        Action::Nav(p) => panel_icon(*p),
+                        _ => crate::icons::TOGGLE_RIGHT,
+                    };
+                    paint_icon(ui, rect.left_center() + egui::vec2(16.0, 0.0), glyph, 16.0, TEXT3);
+                    ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), Align2::LEFT_CENTER, n, regular(13.0), TEXT);
+                    let meta = if kind.starts_with("panel") { "panel" } else { "tweak" };
+                    ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), Align2::RIGHT_CENTER, meta, regular(11.0), TEXT3);
+                    if r.clicked() {
+                        chosen = Some(i);
+                    }
+                }
+            });
+            hairline(ui);
+            Frame::new().inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    use crate::icons::{ARROW_DOWN, ARROW_UP, CORNER_DOWN_LEFT};
+                    for (keys, what) in [(&[ARROW_UP, ARROW_DOWN][..], "move"), (&[CORNER_DOWN_LEFT][..], "open"), (&[][..], "close")] {
+                        if keys.is_empty() {
+                            ui.label(RichText::new("esc").font(mono(11.0)).color(TEXT3));
+                        }
+                        for k in keys {
+                            icon(ui, k, 12.0, TEXT3);
+                        }
+                        ui.label(RichText::new(what).size(11.0).color(TEXT3));
+                        ui.add_space(10.0);
+                    }
+                });
+            });
         });
         if let Some(i) = chosen {
             let (_, _, a) = items.swap_remove(i);
@@ -1447,55 +1598,68 @@ impl eframe::App for GridLockApp {
             self.palette = if self.palette.is_some() { None } else { Some((String::new(), 0)) };
         }
 
-        egui::Panel::top("titlebar")
-            .exact_size(36.0)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::new().fill(BG2).stroke(Stroke::new(1.0, BORDER)))
-            .show(ui, |ui| self.titlebar(ui));
+        egui::Panel::top("titlebar").exact_size(36.0).resizable(false).show_separator_line(false).frame(Frame::new().fill(BG2)).show(
+            ui,
+            |ui| {
+                ui.horizontal_centered(|ui| self.titlebar(ui));
+                let r = ui.max_rect();
+                ui.painter().hline(r.x_range(), r.bottom(), Stroke::new(1.0, BORDER));
+            },
+        );
 
-        egui::Panel::left("sidebar")
-            .exact_size(216.0)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::new().fill(BG2).stroke(Stroke::new(1.0, BORDER)))
-            .show(ui, |ui| self.sidebar(ui, &mut acts));
+        egui::Panel::left("sidebar").exact_size(216.0).resizable(false).show_separator_line(false).frame(Frame::new().fill(BG2)).show(
+            ui,
+            |ui| {
+                let r = ui.max_rect();
+                ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, BORDER));
+                self.sidebar(ui, &mut acts);
+            },
+        );
 
+        // Main column: 20/24/32 padding, at most 1240 wide, centred.
+        egui::CentralPanel::no_frame().frame(Frame::new().fill(BG)).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let full = ui.available_rect_before_wrap();
+                let w = (full.width() - 48.0).clamp(200.0, 1240.0);
+                let x = full.left() + ((full.width() - w) / 2.0).max(24.0);
+                let col = Rect::from_min_size(egui::pos2(x, full.top() + 20.0), egui::vec2(w, f32::INFINITY));
+                let r = ui.scope_builder(egui::UiBuilder::new().max_rect(col).layout(Layout::top_down(Align::Min)), |ui| {
+                    ui.set_width(w);
+                    crate::panels::show(self, ui, &mut acts);
+                });
+                ui.allocate_rect(Rect::from_min_max(full.min, egui::pos2(full.right(), r.response.rect.bottom() + 32.0)), Sense::hover());
+            });
+        });
+
+        // Toast (`.notif`): bottom right, bg4, hairline, float shadow.
         if let Some((msg, ok, at)) = &self.toast {
             let (msg, ok, at) = (msg.clone(), *ok, *at);
             if ok && at.elapsed() > Duration::from_secs(6) {
                 self.toast = None;
             } else {
-                egui::Panel::bottom("toast")
-                    .resizable(false)
-                    .show_separator_line(false)
-                    .frame(
+                egui::Area::new(egui::Id::unique("toast"))
+                    .anchor(Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -16.0))
+                    .order(egui::Order::Foreground)
+                    .show(&ctx, |ui| {
                         Frame::new()
                             .fill(BG4)
-                            .stroke(Stroke::new(1.0, if ok { BORDER2 } else { RED }))
-                            .inner_margin(Margin::symmetric(14, 8)),
-                    )
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            tag(ui, if ok { "done" } else { "failed" }, if ok { GREEN } else { RED });
-                            ui.label(RichText::new(&msg).color(TEXT));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ghost_button(ui, "Dismiss", true).clicked() {
-                                    self.toast = None;
-                                }
+                            .stroke(Stroke::new(1.0, if ok { BORDER2 } else { RED.gamma_multiply(0.5) }))
+                            .corner_radius(CornerRadius::same(R))
+                            .inner_margin(Margin::symmetric(12, 7))
+                            .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(140) })
+                            .show(ui, |ui| {
+                                ui.set_max_width(420.0);
+                                ui.horizontal(|ui| {
+                                    tag(ui, if ok { "done" } else { "failed" }, if ok { GREEN } else { RED });
+                                    ui.add(egui::Label::new(RichText::new(&msg).size(12.0).color(TEXT)).wrap());
+                                    if quiet_button(ui, "Dismiss", true).clicked() {
+                                        self.toast = None;
+                                    }
+                                });
                             });
-                        });
                     });
             }
         }
-
-        egui::CentralPanel::no_frame().frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 16))).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(1040.0));
-                crate::panels::show(self, ui, &mut acts);
-                ui.add_space(24.0);
-            });
-        });
 
         self.dialog_ui(&ctx, &mut acts);
         self.palette_ui(&ctx, &mut acts);

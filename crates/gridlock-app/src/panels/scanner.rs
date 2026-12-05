@@ -69,7 +69,7 @@ pub fn protections(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         },
         |ui| {
             if app.events.is_empty() {
-                ui.label(RichText::new("No events yet.").color(TEXT3));
+                empty(ui, "No events yet.");
             }
             event_rows(ui, app.events.iter().rev().take(50));
         },
@@ -113,13 +113,9 @@ fn vt_row(app: &GridLockApp, ui: &mut Ui, state: Option<&Value>, busy: bool, act
 }
 
 fn event_rows<'a>(ui: &mut Ui, events: impl Iterator<Item = &'a (std::time::SystemTime, String, bool)>) {
-    for (t, msg, ok) in events {
+    for (i, (t, msg, ok)) in events.enumerate() {
         let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        ui.horizontal_wrapped(|ui| {
-            dot(ui, if *ok { GREEN } else { RED });
-            ui.label(RichText::new(fmt_time(secs)).color(TEXT3).size(12.0).monospace());
-            ui.label(RichText::new(msg).color(TEXT2).size(12.0));
-        });
+        audit_row(ui, i > 0, &fmt_time(secs), if *ok { "ok" } else { "failed" }, if *ok { GREEN } else { RED }, msg);
     }
 }
 
@@ -143,10 +139,14 @@ pub fn interceptor(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         acts.push(scan_action(path, None));
     }
     let busy = app.busy.is_some();
-    realtime_card(app, ui, busy, acts);
-    ui.add_space(10.0);
-    manual_card(app, ui, busy, acts);
-    ui.add_space(10.0);
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    {
+        let app: &GridLockApp = app;
+        grid2(ui, |ui| realtime_card(app, ui, busy, &mut left), |ui| manual_card(app, ui, busy, &mut right));
+    }
+    acts.extend(left);
+    acts.extend(right);
+    ui.add_space(12.0);
     quarantine_card(app, ui, busy, acts);
     ui.add_space(10.0);
     #[cfg(windows)]
@@ -171,12 +171,7 @@ pub fn interceptor(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 .take(30)
                 .collect();
             if evs.is_empty() {
-                ui.label(
-                    RichText::new(
-                        "No intercepts yet. Arm the interceptor, then download a program, script or archive into Downloads or Desktop.",
-                    )
-                    .color(TEXT3),
-                );
+                empty(ui, "No intercepts yet. Arm the interceptor, then download a program, script or archive into Downloads or Desktop.");
             }
             event_rows(ui, evs.into_iter());
             for v in app.intercepts.iter().take(3) {
@@ -218,6 +213,7 @@ fn realtime_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Acti
                     "Watches {} (including folders you extract into Downloads) for programs, installers, scripts, shortcuts, disk images and archives. {what}",
                     if dirs.is_empty() { "Downloads and Desktop".to_string() } else { dirs }
                 ))
+                .size(12.0)
                 .color(TEXT2),
             );
             ui.add_space(6.0);
@@ -281,17 +277,18 @@ fn manual_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action
             } else {
                 "Runs the same checks as the interceptor on any file: ClamAV, download origin, the publisher's checksum, disguise and structure checks, and VirusTotal reputation. Drop a file on the window, type its path, or pick a recent download."
             })
+            .size(12.0)
             .color(TEXT2),
         );
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut p = path.clone();
-                ui.add(egui::TextEdit::singleline(&mut p).hint_text("Full path of the file").desired_width(360.0));
+                input(ui, &mut p, "Full path of the file", 260.0);
                 if p != path {
                     acts.push(set_draft("scan.path", p));
                 }
                 let mut c = sum.clone();
-                ui.add(egui::TextEdit::singleline(&mut c).hint_text("Publisher's SHA-256 (optional)").desired_width(220.0));
+                input(ui, &mut c, "Publisher's SHA-256 (optional)", 200.0);
                 if c != sum {
                     acts.push(set_draft("scan.sum", c));
                 }
@@ -303,7 +300,7 @@ fn manual_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action
                 let items = list(&r["items"]);
                 if !items.is_empty() {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Recent downloads").color(TEXT3).size(12.0));
+                    ui.label(RichText::new("Recent downloads").font(medium(11.0)).color(TEXT3));
                     for it in items.iter().take(6) {
                         row(ui, &s(&it["name"]), &format!("{} · {}", fmt_bytes(it["size"].as_u64().unwrap_or(0)), s(&it["path"])), |ui| {
                             if ghost_button(ui, "Scan", !scanning).clicked() {
@@ -375,7 +372,7 @@ pub fn verdict_view(ui: &mut Ui, v: &Value, compact: bool) {
         tag(ui, &level, level_color(&level));
         ui.label(RichText::new(s(&v["headline"])).strong().color(TEXT));
         if compact {
-            ui.label(RichText::new(s(&v["name"])).color(TEXT3));
+            ui.label(RichText::new(s(&v["name"])).size(12.0).color(TEXT3));
         }
     });
     for r in list(&v["reasons"]) {
@@ -387,7 +384,7 @@ pub fn verdict_view(ui: &mut Ui, v: &Value, compact: bool) {
         };
         ui.horizontal_wrapped(|ui| {
             dot(ui, tone);
-            ui.label(RichText::new(s(&r["text"])).color(TEXT2));
+            ui.label(RichText::new(s(&r["text"])).size(12.0).color(TEXT2));
         });
     }
     if compact {
@@ -474,7 +471,7 @@ fn quarantine_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Ac
                 } else {
                     "Files GridLock removed are stored scrambled so they can't run. A restored file comes back without its run permission; set it again only if you trust it."
                 })
-                .color(TEXT2),
+                .size(12.0).color(TEXT2),
             );
             let Some(q) = &q else {
                 loading(ui, "Reading the quarantine");
@@ -484,7 +481,7 @@ fn quarantine_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Ac
                 return;
             }
             if items.is_empty() {
-                ui.label(RichText::new("Nothing in quarantine.").color(TEXT3));
+                empty(ui, "Nothing in quarantine.");
             }
             for it in &items {
                 let id = s(&it["id"]);
@@ -545,7 +542,7 @@ fn policy_guard_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<
                 RichText::new(
                     "System-wide signed-code-only execution via Windows App Control. GridLock deploys Microsoft's Signed and Reputable code-integrity policy (SRP is deprecated since Windows 11 22H2). Audit only logs would-be blocks to the CodeIntegrity event log; start there. Enforce blocks unsigned executables and can break legitimate unsigned apps. Rollback is one click (CiTool, no reboot), and the policy is unsigned so an administrator can always delete it from CiPolicies\\Active.",
                 )
-                .color(TEXT2),
+                .size(12.0).color(TEXT2),
             );
             if let Some(v) = &st
                 && !v["ok"].as_bool().unwrap_or(true)
@@ -591,7 +588,7 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
                 RichText::new(
                     "The quick virus scan runs a signature scan headlessly on the Windows Defender engine; no window opens. Malwarebytes is an optional extra layer: GridLock reads its detection logs and quarantine from disk (read-only), but its consumer engine has no API, so its scans can only be started from the Malwarebytes window.",
                 )
-                .color(TEXT2),
+                .size(12.0).color(TEXT2),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -607,7 +604,9 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
             });
             if !installed {
                 ui.label(
-                    RichText::new("Malwarebytes not detected. Install it from malwarebytes.com to add its detections here.").color(TEXT3),
+                    RichText::new("Malwarebytes not detected. Install it from malwarebytes.com to add its detections here.")
+                        .size(12.0)
+                        .color(TEXT3),
                 );
                 return;
             }
@@ -624,11 +623,12 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
                     d["quarantine_count"].as_u64().unwrap_or(0),
                     d["scans_parsed"].as_u64().unwrap_or(0)
                 ))
+                .size(12.0)
                 .color(TEXT2),
             );
             let dets = list(&d["detections"]);
             if dets.is_empty() {
-                ui.label(RichText::new("No detections in recent scan logs.").color(TEXT3));
+                ui.label(RichText::new("No detections in recent scan logs.").size(12.0).color(TEXT3));
             }
             for t in dets {
                 row(ui, &s(&t["name"]), &format!("{} {}", s(&t["when"]), s(&t["path"])), |_| {});
@@ -658,7 +658,7 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
                 RichText::new(
                     "Linux has no built-in antivirus. GridLock uses ClamAV when it's installed: the interceptor asks its daemon (clamd), and the scan below checks your whole Downloads folder, report-only. Install it with your package manager (clamav and clamav-daemon); freshclam keeps its signatures current.",
                 )
-                .color(TEXT2),
+                .size(12.0).color(TEXT2),
             );
             if let Some(age) = st.as_ref().and_then(|v| v["db_age_days"].as_u64()) {
                 let c = if age > 7 { ORANGE } else { TEXT3 };
@@ -733,6 +733,7 @@ fn url_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     r["suspicious"].as_u64().unwrap_or(0),
                     r["harmless"].as_u64().unwrap_or(0)
                 ))
+                .size(12.0)
                 .color(TEXT2),
             );
         },
