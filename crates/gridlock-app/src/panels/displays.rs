@@ -42,7 +42,7 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let can = |k: &str| caps[k].as_bool().unwrap_or(false);
     let busy = app.busy.is_some();
     let tab =
-        tabs(ui, app, Panel::Display, &[("monitors", "Monitors"), ("dual", "Dual monitor"), ("hdr", "HDR"), ("color", "Color")], acts);
+        tabs(ui, app, Panel::Display, &[("monitors", "Per monitor"), ("dual", "Dual monitor"), ("hdr", "HDR"), ("color", "Color")], acts);
     if ds.is_empty() {
         card(ui, |ui| {
             ui.add_space(12.0);

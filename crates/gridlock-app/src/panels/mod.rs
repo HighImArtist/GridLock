@@ -499,6 +499,41 @@ pub fn set_draft(key: &str, v: String) -> Action {
     Action::Draft(key.to_string(), v)
 }
 
+// ── File picker ─────────────────────────────────────────────
+
+/// File-type filters for the file dialog: (label, extensions). Empty = all.
+pub type PickFilters = &'static [(&'static str, &'static [&'static str])];
+
+/// "Browse…": the system's file dialog (Explorer's on Windows, the desktop
+/// portal's on Linux) on a worker thread, so the window keeps drawing. The
+/// chosen path comes back through `take_pick` with the same key.
+pub fn pick_file(key: &str, title: &'static str, filters: PickFilters) -> Action {
+    Action::Load(
+        format!("pick:{key}"),
+        Box::new(move |_| {
+            let mut d = rfd::FileDialog::new().set_title(title);
+            for (name, ext) in filters {
+                d = d.add_filter(*name, ext);
+            }
+            d.pick_file().map_or(Value::Null, |f| serde_json::json!({ "path": f.to_string_lossy() }))
+        }),
+    )
+}
+
+/// Whether the dialog for `key` is still open.
+pub fn picking(app: &GridLockApp, key: &str) -> bool {
+    app.loading(&format!("pick:{key}"))
+}
+
+/// The path the last `pick_file(key)` returned, handed out once.
+pub fn take_pick(app: &mut GridLockApp, key: &str) -> Option<String> {
+    let k = format!("pick:{key}");
+    if app.loading(&k) {
+        return None;
+    }
+    app.data.remove(&k).and_then(|v| v["path"].as_str().map(str::to_string))
+}
+
 // ── Actions ─────────────────────────────────────────────────
 
 /// Rows for every action placed at (panel, group) on this OS.

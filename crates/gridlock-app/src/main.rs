@@ -202,12 +202,17 @@ mod ui_tests {
         settle(&mut h, "bundle apply", |a| a.idle() && a.last_toast().is_some());
         let (msg, ok) = h.state().last_toast().unwrap();
         assert!(ok, "{msg}");
-        assert!(msg.starts_with("Applied 4"), "{msg}");
+        // The Windows build simulates Windows: its own FPS bundle (registry
+        // values in the simulated hive) instead of the Linux files.
+        assert!(msg.starts_with(if cfg!(windows) { "Applied 15" } else { "Applied 4" }), "{msg}");
         let rd = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap();
-        assert_eq!(rd("proc/sys/vm/swappiness"), "10");
-        assert_eq!(rd("proc/sys/vm/max_map_count"), "1048576");
-        assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "0");
-        assert_eq!(rd("sim/power-profile"), "performance");
+        #[cfg(not(windows))]
+        {
+            assert_eq!(rd("proc/sys/vm/swappiness"), "10");
+            assert_eq!(rd("proc/sys/vm/max_map_count"), "1048576");
+            assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "0");
+            assert_eq!(rd("sim/power-profile"), "performance");
+        }
         std::thread::sleep(Duration::from_millis(200));
         h.step();
         h.step();
@@ -226,13 +231,19 @@ mod ui_tests {
         settle(&mut h, "restore all", |a| a.idle() && a.last_toast().is_some_and(|(m, _)| m.contains("Restored")));
         let (msg, ok) = h.state().last_toast().unwrap();
         assert!(ok, "{msg}");
-        assert_eq!(rd("proc/sys/vm/swappiness"), "60");
-        assert_eq!(rd("proc/sys/vm/max_map_count"), "65530");
-        assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "1");
-        assert_eq!(rd("sim/power-profile"), "balanced");
+        #[cfg(not(windows))]
+        {
+            assert_eq!(rd("proc/sys/vm/swappiness"), "60");
+            assert_eq!(rd("proc/sys/vm/max_map_count"), "65530");
+            assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "1");
+            assert_eq!(rd("sim/power-profile"), "balanced");
+        }
+        #[cfg(windows)]
+        let _ = rd;
     }
 
     #[test]
+    #[cfg(not(windows))] // Linux pages and files (sysctl, CAKE)
     fn panels_render_and_a_tweak_applies_and_restores() {
         let t = fake_machine();
         let platform = Platform::simulated(t.path().to_path_buf());
@@ -309,6 +320,7 @@ mod ui_tests {
     /// switch is sized from it (90% of the measured upload), applied through
     /// the usual preview, and restored.
     #[test]
+    #[cfg(not(windows))] // Linux pages and files (sysctl, CAKE)
     fn latency_page_sizes_the_upload_shaper_from_the_last_test() {
         let t = fake_machine();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();

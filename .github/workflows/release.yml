@@ -77,12 +77,17 @@ jobs:
           New-Item -ItemType Directory $d | Out-Null
           Copy-Item target/release/gridlock.exe, target/release/gridlock-helper.exe, target/release/gridlock-svc.exe, `
                     install.ps1, packaging/windows/install.cmd, LICENSE, THIRD-PARTY-NOTICES.txt $d
+          # Intel PresentMon 1.10.0 (MIT) for the before/after FPS proof: the official
+          # release file, pinned by hash (the app checks the same hash before running it).
+          $pm = "$d/PresentMon-x64.exe"
+          Invoke-WebRequest 'https://github.com/GameTechDev/PresentMon/releases/download/v1.10.0/PresentMon-1.10.0-x64.exe' -OutFile $pm
+          if ((Get-FileHash $pm -Algorithm SHA256).Hash -ne 'e57a2f8ee1de1ef1a5516d875f1b115e881943cd729fe9c5a2f88b1dc79a8a3b') { throw 'PresentMon hash mismatch' }
           Compress-Archive -Path $d -DestinationPath '${{ matrix.asset }}'
           # Windows PowerShell 5.1, as most users have it
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d/install.ps1"
           if ($LASTEXITCODE -ne 0) { throw 'install failed' }
           $exe = Join-Path $env:ProgramFiles 'GridLock\gridlock.exe'
-          foreach ($f in 'gridlock.exe', 'gridlock-helper.exe', 'gridlock-svc.exe') {
+          foreach ($f in 'gridlock.exe', 'gridlock-helper.exe', 'gridlock-svc.exe', 'PresentMon-x64.exe') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "GridLock\$f"))) { throw "$f not installed" }
           }
           if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\GridLock.lnk")) { throw 'no shortcut' }

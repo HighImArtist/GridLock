@@ -38,6 +38,8 @@ sha2 = "=0.10.9"
 ureq = { version = "=3.5.2", default-features = false, features = ["json"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 libc = "=0.2.191"
+notify = { version = "=8.2.2", default-features = false }
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

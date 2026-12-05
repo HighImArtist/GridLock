@@ -19,6 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 eframe.workspace = true
 sysinfo.workspace = true
+rfd.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

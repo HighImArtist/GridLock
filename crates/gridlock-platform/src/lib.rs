@@ -644,8 +644,10 @@ fn rollback_response(r: Result<gridlock_core::tweak::RollbackReport, gridlock_co
 mod score_tests {
     use super::*;
 
-    /// Finding 11: no shared temp folder when there is no home.
+    /// Finding 11: no shared temp folder when there is no home. (XDG paths:
+    /// Linux only; Windows uses known folders.)
     #[test]
+    #[cfg(not(windows))]
     fn user_state_dir_never_falls_back_to_temp() {
         let s = |v: &str| Some(std::ffi::OsString::from(v));
         assert_eq!(user_state_dir(None, None), None);

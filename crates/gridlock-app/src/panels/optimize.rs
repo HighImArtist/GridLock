@@ -35,6 +35,16 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     }
+    anti_cheat_note(
+        ui,
+        if cfg!(windows) {
+            "Nothing here touches Secure Boot, TPM, memory integrity or system drivers — these are ordinary Windows settings that Easy Anti-Cheat, BattlEye, Vanguard and Ricochet are fine with."
+        } else {
+            "Nothing here loads kernel modules, touches Secure Boot or changes game files — only ordinary kernel and power settings."
+        },
+    );
+    #[cfg(windows)]
+    restore_point_card(app, ui, acts);
     let items =
         with_content(app, "tweaks", &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution"), ("apps", "App installer")]);
     let items = &items[..];
@@ -64,15 +74,46 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     }
 }
 
+/// The legacy "Safe with anti-cheat." alert above the switches.
+fn anti_cheat_note(ui: &mut Ui, text: &str) {
+    callout_glyph(ui, crate::icons::SHIELD_CHECK, GREEN, "Safe with anti-cheat.", text);
+    ui.add_space(10.0);
+}
+
+/// The legacy "Create a System Restore point first" card: Windows' own
+/// snapshot on top of GridLock's per-setting undo.
+#[cfg(windows)]
+fn restore_point_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    const ID: &str = "win.act.restore-point";
+    let busy = app.busy.is_some();
+    let helper_ok = app.scan.as_ref().is_some_and(|s| s.helper.is_ok());
+    let desc = app.data.get(&format!("result:{ID}")).map(|r| s(&r["message"])).filter(|m| !m.is_empty()).unwrap_or_else(|| {
+        "A Windows snapshot you can roll back to with System Restore if anything goes wrong, on top of GridLock's own per-setting undo. Needs administrator rights; Windows allows one new point per 24 hours.".into()
+    });
+    card(ui, |ui| {
+        row_icon(ui, crate::icons::HISTORY, TEXT3, "Create a System Restore point first", &desc, |ui| {
+            if button(ui, Btn::Ghost, Some(crate::icons::HISTORY), "Create restore point", !busy && helper_ok).clicked() {
+                acts.push(Action::RunAction(ID.into(), None));
+            }
+        });
+    });
+    ui.add_space(10.0);
+}
+
 // ── Restore Points ──────────────────────────────────────────
 
 pub fn restore(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let total = app.scan.as_ref().map_or(0, |s| s.admin_entries.as_ref().map_or(0, Vec::len) + s.user_entries.as_ref().map_or(0, Vec::len));
     let busy = app.busy.is_some();
     let mut ask_all = false;
+    let mut refresh = false;
     page_header_actions(ui, "Restore Points", "Every value GridLock changed, as it was before. Restore one change or everything.", |ui| {
         ask_all = danger_button(ui, "Restore everything", app.scan.is_some() && total > 0 && !busy).clicked();
+        refresh = button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Refresh", app.scan.is_some() && !busy).clicked();
     });
+    if refresh {
+        acts.push(Action::Rescan);
+    }
     app.banners(ui);
     let Some(s) = &app.scan else {
         loading(ui, "Reading the stores");
@@ -272,6 +313,14 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     };
+    anti_cheat_note(
+        ui,
+        if cfg!(windows) {
+            "Ordinary Windows and graphics-driver settings only — nothing touches Secure Boot, TPM, memory integrity or system drivers. Settings that change how a game itself behaves (like Fullscreen Optimizations) say so."
+        } else {
+            "Ordinary kernel and power settings only — nothing loads kernel modules, touches Secure Boot or changes game files."
+        },
+    );
     let x3d = gridlock_platform::winpower::x3d_kind(&scan.cpu_name);
     if x3d == gridlock_platform::winpower::X3dKind::DualCcd {
         callout(
@@ -345,8 +394,19 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 {
                     hdr.push(Action::AskAction(auto_id.into(), None));
                 }
+                if button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Refresh", !busy).clicked() {
+                    hdr.push(Action::Refresh("debloat.removable".into()));
+                }
             },
             |ui| {
+                card_sub(
+                    ui,
+                    if cfg!(windows) {
+                        "Hand-picked, safe-to-remove Store apps. Removal is per-user and reinstallable from the Store; Auto-delete removes only the apps marked auto. Edge, WebView2, OneDrive, the Store, Photos and the Xbox sign-in components that games need are never on this list."
+                    } else {
+                        "Hand-picked, safe-to-remove packages from apt, Snap and Flatpak: crash and usage reporters, bundled games and optional apps. Auto-delete removes only the apps marked auto. The desktop, systemd, apt, snapd, NetworkManager, PipeWire and the login screen are refused whatever a list says."
+                    },
+                );
                 for r in &rows {
                     let installed = r["installed"].as_bool().unwrap_or(false);
                     let kind = s(&r["kind"]);

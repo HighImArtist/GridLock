@@ -743,6 +743,16 @@ pub fn callout_lead(ui: &mut Ui, tone: Color32, lead: &str, text: &str) {
     } else {
         (icons::INFO, accent(), BORDER2)
     };
+    callout_with(ui, glyph, ic, edge, lead, text);
+}
+
+/// A callout with its own icon (the legacy "Safe with anti-cheat" alert
+/// carries a shield): neutral border, icon in `ic`.
+pub fn callout_glyph(ui: &mut Ui, glyph: &str, ic: Color32, lead: &str, text: &str) {
+    callout_with(ui, glyph, ic, BORDER2, lead, text);
+}
+
+fn callout_with(ui: &mut Ui, glyph: &str, ic: Color32, edge: Color32, lead: &str, text: &str) {
     Frame::new()
         .fill(BG3)
         .stroke(Stroke::new(1.0, edge))

@@ -154,6 +154,8 @@ fn cpl_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<Action>
 }
 
 pub fn gpu_selector(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    let picked = take_pick(app, "gpupref");
+    let choosing = picking(app, "gpupref");
     let gpus = app.scan.as_ref().map(|s| s.gpus.clone()).unwrap_or_default();
     section(
         ui,
@@ -196,15 +198,20 @@ pub fn gpu_selector(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) 
                     "Pin an app to the high-performance or power-saving GPU — the same DirectX\\UserGpuPreferences switch Windows' Graphics settings page writes. Each change is saved to Restore Points first.",
                 );
                 ui.add_space(6.0);
-                let cur = app.draft("gpupref.path").unwrap_or("").to_string();
+                let cur = picked.clone().or_else(|| app.draft("gpupref.path").map(str::to_string)).unwrap_or_default();
                 let mut path = cur.clone();
-                ui.add(
-                    egui::TextEdit::singleline(&mut path)
-                        .hint_text("C:\\Games\\game.exe")
-                        .desired_width(ui.available_width().min(520.0))
-                        .font(egui::TextStyle::Monospace),
-                );
-                if path != cur {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut path)
+                            .hint_text("C:\\Games\\game.exe")
+                            .desired_width((ui.available_width() - 100.0).clamp(160.0, 520.0))
+                            .font(egui::TextStyle::Monospace),
+                    );
+                    if button(ui, Btn::Ghost, Some(crate::icons::FOLDER_OPEN), "Browse…", !choosing).clicked() {
+                        acts.push(pick_file("gpupref", "Choose the game or app", &[("Programs", &["exe"])]));
+                    }
+                });
+                if path != cur || picked.is_some() {
                     acts.push(set_draft("gpupref.path", path.clone()));
                 }
                 let ok = nvcpl::valid_exe_path(&path);

@@ -95,7 +95,8 @@ function Invoke-GridLockSetup {
         # A registered boot watchdog keeps its registration; only its file is replaced.
         if ($svc -and $svc.Status -ne 'Stopped') { Stop-Service -Name GridLockSvc -Force }
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        foreach ($f in $exes + 'LICENSE', 'THIRD-PARTY-NOTICES.txt') {
+        # PresentMon (Intel, MIT) powers the before/after FPS proof; the release bundles it.
+        foreach ($f in $exes + 'PresentMon-x64.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.txt') {
             $from = Join-Path $src $f
             if (Test-Path $from) { Copy-Item -LiteralPath $from -Destination $dir -Force }
         }

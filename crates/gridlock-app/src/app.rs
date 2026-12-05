@@ -302,6 +302,8 @@ pub enum Action {
     CloseDialog,
     Query(String),
     Refresh(String),
+    /// Read the system again (Restore Points' Refresh).
+    Rescan,
     OpenBundle(String),
     ApplyBundle(String),
     AskKill(String, Vec<u32>),
@@ -334,6 +336,7 @@ pub struct GridLockApp {
     pub cpu_hist: VecDeque<f32>,
     pub mem_hist: VecDeque<f32>,
     pub gpu_hist: VecDeque<f32>,
+    pub temp_hist: VecDeque<f32>,
     pub telemetry: Vec<Option<Telemetry>>,
     pub data: HashMap<String, Value>,
     inflight: HashSet<String>,
@@ -378,6 +381,7 @@ impl GridLockApp {
             cpu_hist: VecDeque::with_capacity(HISTORY),
             mem_hist: VecDeque::with_capacity(HISTORY),
             gpu_hist: VecDeque::with_capacity(HISTORY),
+            temp_hist: VecDeque::with_capacity(HISTORY),
             telemetry: Vec::new(),
             data: HashMap::new(),
             inflight: HashSet::new(),
@@ -458,6 +462,9 @@ impl GridLockApp {
                 Msg::Telemetry(t) => {
                     let util = t.iter().flatten().filter_map(|t| t.util_pct).max();
                     push_hist(&mut self.gpu_hist, util.map(|u| u as f32).unwrap_or(0.0));
+                    // Sparklines run 0–100; temperatures to 110 °C.
+                    let temp = t.iter().flatten().filter_map(|t| t.temp_c).reduce(f32::max);
+                    push_hist(&mut self.temp_hist, temp.map_or(0.0, |c| (c / 1.1).min(100.0)));
                     self.telemetry = t;
                     self.telemetry_inflight = false;
                     self.last_telemetry = Some(Instant::now());
@@ -569,7 +576,7 @@ impl GridLockApp {
         ctx.request_repaint_after(Duration::from_secs(1));
     }
 
-    fn refresh_procs(&mut self) {
+    pub fn refresh_procs(&mut self) {
         self.last_procs = Some(Instant::now());
         let Some(sys) = &mut self.sys else { return };
         // The default refresh leaves out the owner, so every process looked
@@ -624,6 +631,7 @@ impl GridLockApp {
                         });
                     }
                 }
+                Action::Rescan => self.rescan(ctx),
                 Action::Refresh(key) => {
                     self.data.remove(&key);
                     if self.inflight.insert(key.clone()) {
@@ -1595,6 +1603,7 @@ impl GridLockApp {
     pub fn bundle_ready(&self) -> bool {
         matches!(&self.dialog, Some(Dialog::Bundle { items: Some(_), .. }))
     }
+    #[cfg(not(windows))] // used by the Linux-only UI test
     pub fn preview_ready(&self) -> bool {
         matches!(&self.dialog, Some(Dialog::Preview { plan: Some(_), .. }))
     }

@@ -155,22 +155,57 @@ fn gpu_oc(app: &GridLockApp, ui: &mut Ui, g: &Value, busy: bool, acts: &mut Vec<
         ui.add_space(10.0);
     }
     let t = &g["throttle"];
-    section(
+    let vram = app.scan.as_ref().and_then(|sc| sc.gpus.iter().find(|x| x.name == name)).and_then(|x| x.vram_total_mb);
+    // The legacy pair: what limits the clocks now, next to the card's limits.
+    grid2(
         ui,
-        "Throttle status",
-        |_| {},
         |ui| {
-            let reasons: Vec<String> = list(&t["reasons"]).iter().map(s).collect();
-            let pstate = s(&t["pstate"]);
-            row(
+            section_tags(
                 ui,
-                "What is holding clocks back",
-                &if reasons.is_empty() { "Nothing — the GPU is free to boost (or idle).".to_string() } else { reasons.join(", ") },
+                Some(crate::icons::THERMOMETER),
+                "Throttle status",
+                &[("live", TEXT3)],
+                |_| {},
                 |ui| {
-                    if !pstate.is_empty() {
-                        tag(ui, &pstate, TEXT2);
-                    }
-                    tag(ui, if reasons.is_empty() { "clear" } else { "limited" }, if reasons.is_empty() { GREEN } else { ORANGE });
+                    let reasons: Vec<String> = list(&t["reasons"]).iter().map(s).collect();
+                    let pstate = s(&t["pstate"]);
+                    row(
+                        ui,
+                        "What is holding clocks back",
+                        &if reasons.is_empty() {
+                            "Nothing — the GPU is free to boost (or idle).".to_string()
+                        } else {
+                            reasons.join(", ")
+                        },
+                        |ui| {
+                            if !pstate.is_empty() {
+                                tag(ui, &pstate, TEXT2);
+                            }
+                            tag(ui, if reasons.is_empty() { "clear" } else { "limited" }, if reasons.is_empty() { GREEN } else { ORANGE });
+                        },
+                    );
+                },
+            );
+        },
+        |ui| {
+            section_tags(
+                ui,
+                Some(crate::icons::CIRCUIT_BOARD),
+                "Safe envelope",
+                &[("hardware-scanned", GREEN)],
+                |_| {},
+                |ui| {
+                    pad(ui, |ui| {
+                        egui::Grid::new(("envelope", &suffix)).num_columns(2).spacing(egui::vec2(24.0, 6.0)).show(ui, |ui| {
+                            kv(ui, "GPU", &name);
+                            if let Some(v) = vram {
+                                kv(ui, "VRAM", &format!("{:.0} GB", v as f32 / 1024.0));
+                            }
+                            kv(ui, "Power limit range", &format!("{}–{} W", i(&l["power_min_w"]), i(&l["power_max_w"])));
+                            kv(ui, "Core clock offset", &format!("up to +{} MHz", i(&l["core_cap"])));
+                            kv(ui, "Memory clock offset", &format!("up to +{} MHz", i(&l["mem_cap"])));
+                        });
+                    });
                 },
             );
         },

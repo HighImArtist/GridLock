@@ -105,7 +105,13 @@ pub fn is_protected(key: &str, name: &str) -> bool {
     if ANTICHEAT.iter().any(|p| k.contains(p)) {
         return true;
     }
+    // AMD's V-Cache driver keeps each game's preference as a "Type" value in
+    // its own Preferences\App\<game> key: data the AMD page writes, not
+    // service configuration. Only that exact spot is exempt.
+    let vcache_game =
+        k.split_once("\\services\\amd3dvcache\\preferences\\app\\").is_some_and(|(_, game)| !game.is_empty() && !game.contains('\\'));
     if k.contains("\\services\\")
+        && !(vcache_game && n == "type")
         && matches!(
             n.as_str(),
             "start" | "imagepath" | "type" | "delayedautostart" | "servicedll" | "objectname" | "failureactions" | "failurecommand"
@@ -197,6 +203,20 @@ mod tests {
         assert!(!is_allowed("HKLM\\SYSTEM\\CurrentControlSetEvil"));
         assert!(!is_allowed("HKLM\\SOFTWARE\\Classes\\exefile"));
         assert!(!is_allowed("HKU\\.DEFAULT"));
+    }
+
+    // Found by running the Windows tests: the per-game V-Cache "Type" value
+    // was caught by the generic service rule. Exactly that spot is exempt.
+    #[test]
+    fn vcache_game_type_is_the_only_services_exemption() {
+        let base = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\amd3dvcache";
+        assert!(!is_protected(&format!("{base}\\Preferences\\App\\GridLock_cs2"), "Type"));
+        assert!(is_protected(base, "Type"));
+        assert!(is_protected(base, "Start"));
+        assert!(is_protected(&format!("{base}\\Preferences\\Type"), "Start"));
+        assert!(is_protected(&format!("{base}\\Preferences\\App\\x\\y"), "Type"));
+        assert!(is_protected(&format!("{base}\\Preferences\\App\\x"), "ImagePath"));
+        assert!(is_protected("HKLM\\SYSTEM\\CurrentControlSet\\Services\\evil\\Preferences\\App\\x", "Type"));
     }
 
     #[test]

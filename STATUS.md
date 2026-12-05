@@ -24,7 +24,7 @@ legacy ones.
 | Dashboard | done | done | Specs, live CPU/RAM/GPU strip with history, protection summary, recent events. |
 | System Monitor | done | done | Grouped process table, filter, sort, pause, kill with protected-process gate. |
 | Security Center | done | done | Posture checks + hardening score; hardening switches (Linux 8, Windows legacy set); Windows: Defender quick/full scan with ETA progress, Protection boosters (switches, recommended set, strict ones confirm their caveat, passive-mode warning), Reputation page; GridLock protections (kill switch, interceptor, VirusTotal BYOK, "no updater"); audit log. Linux: ClamAV instead of Defender. |
-| EXE Interceptor | deviation | deviation | Legacy layered verdict, quarantine, VirusTotal (4/min, key in Credential Manager / Secret Service). Watches by polling every 2 s instead of a file-system hook (no extra dependency, same code on both OSes). |
+| EXE Interceptor | done | done | Legacy layered verdict, quarantine, VirusTotal (4/min, key in Credential Manager / Secret Service). Watches with `notify` like the legacy app (ReadDirectoryChangesW / inotify): a new file is checked about a second after it settles, with a 2 s poll underneath in case the watcher can't start. Manual scan: Browse and scan… (system file dialog), a typed path, drag and drop, or a recent download. |
 | VPN Manager | done | deviation | Connection card (state, tunnel, live down/up, ping), locations ranked by ICMP ping with country/label, connect / disconnect / reconnect / change location (one consent prompt, old tunnel restored if the new one fails), import (bound to the config's SHA-256), forget. Kill switch: Linux = GridLock's nftables switch (resolve-before-block, endpoint pinning, forwarded traffic included, re-armed on a location change, live check against the kernel). Windows = WireGuard's own "Block untunneled traffic" per tunnel (design decision), not the legacy WFP session: it blocks only while its tunnel runs, so not while disconnected and not for the short moment of a location change or restart (stated in the app; SECURITY.md #4). |
 | NVIDIA Optimizer | deviation | done | Windows: NVAPI DRS global-profile levers (7 settings incl. OpenGL-only group), one-click perf set, GPU selector (per-app DirectX GPU preference), driver info, before/after FPS proof. Linux: the same levers as keys of a GridLock application profile in `~/.nv/nvidia-application-profiles-rc` (OpenGL driver keys; no PowerMizer or pre-rendered-frames key exists); GPU selector is PRIME guidance (Linux picks the GPU per launch). |
 | AMD Optimizer | done | done | Windows (design decision): read-only detection and telemetry, Ryzen core parking (power plan), Radeon ULPS toggle, capability-gated. Linux: amdgpu performance level, power profile, power cap, X3D cache mode, EPP; OverDrive read-only (needs a kernel parameter GridLock won't set). |
@@ -39,7 +39,7 @@ legacy ones.
 | Theme Builder | done | done | Live accent recolor + desktop guide. |
 | Network & Latency | deviation | done | Bufferbloat test with phases, grades, timeline, history (on disk, not localStorage), suggestions with levers (Windows: DO cap, QoS throttle as an action pair, TCP autotuning cap, Wi-Fi power; Linux: CAKE shaper sized from the last test, Wi-Fi power save), router guide, myths. |
 | Game path test | deviation | deviation | A/B session (ABBA rounds, 2–5 pairs) with comparison and settings diff. Server detection: Windows needs GridLock elevated (ETW capture); Linux sees connected UDP sockets only, no packet rates. |
-| Before/after FPS proof | deviation | done | Windows: PresentMon capture. Linux: reads the MangoHud log the user starts with the log key (GridLock can't hook a running game). |
+| Before/after FPS proof | deviation | done | Windows: PresentMon capture with the legacy app's PresentMon 1.10.0, bundled by the release (official file, SHA-256 pinned in the workflow and checked again before it runs). Linux: reads the MangoHud log the user starts with the log key (GridLock can't hook a running game). |
 | Boot watchdog | n/a | done | `gridlock-svc`: LocalSystem service, armed only by reboot-to-revert levers (MSI mode). Locks its ProgramData folders before trusting the marker, commits once a user reaches the console desktop, replays the undo writes after the failed-boot threshold. Linux needs none: admin changes there are runtime state. |
 | Simulation / dry run | done | done | `--sim <dir>`, `--probe` read-only report. |
 
@@ -51,8 +51,9 @@ legacy ones.
   confirmed a second time in the helper's own window.
 - Admin changes on Linux: one polkit action per request kind, so the
   password prompt names the request.
-- No file picker: paths are typed (an exe path for the GPU preference,
-  a program name for captures).
+- File picker: the system dialog (`rfd`: Explorer's on Windows, the desktop
+  portal's on Linux) for Browse and scan and the GPU preference; captures
+  still take a program name, as in the legacy app.
 
 ### Dropped on Linux (no meaning there)
 
@@ -108,5 +109,7 @@ to do: [SECURITY.md](SECURITY.md).
 
 eframe / egui_kittest 0.37.0, nvml-wrapper 0.13.0, sysinfo 0.40.3,
 windows 0.62.2, serde 1.0.229, serde_json 1.0.154, thiserror 2.0.21,
-tempfile 3.27.0, sha2 0.10.9, ureq 3.5.2, zbus 5.19.0, libc 0.2.191.
+tempfile 3.27.0, sha2 0.10.9, ureq 3.5.2, zbus 5.19.0, libc 0.2.191,
+notify 8.2.2 (EXE Interceptor watch), rfd 0.17.2 (file dialog; xdg-portal
+backend on Linux). Bundled with the Windows release: Intel PresentMon 1.10.0.
 Toolchain pinned in `rust-toolchain.toml`.

@@ -104,32 +104,50 @@ fn load_strip(app: &GridLockApp, ui: &mut Ui, procs: bool) {
             sub: format!("{:.1} of {}", u as f64 / 1_073_741_824.0, fmt_bytes(t)),
             spark: Some((&app.mem_hist, GREEN)),
         },
-        Stat {
-            label: "GPU".into(), unit: if gpu == "—" { "" } else { "%" }, value: gpu, sub: temp, spark: Some((&app.gpu_hist, ORANGE))
-        },
     ];
+    let gpu_unit = if gpu == "—" { "" } else { "%" };
     if procs {
+        // The legacy System Monitor strip: GPU load and temperature apart,
+        // then the system disk with the uptime.
+        let name = app.scan.as_ref().and_then(|s| s.gpus.first()).map(|g| g.name.clone()).unwrap_or_default();
+        cells.push(Stat { label: "GPU load".into(), unit: gpu_unit, value: gpu, sub: name, spark: Some((&app.gpu_hist, ORANGE)) });
+        let tc = tel.and_then(|t| t.temp_c);
         cells.push(Stat {
-            label: "Processes".into(),
-            value: app.procs.iter().map(|p| p.pids.len()).sum::<usize>().to_string(),
-            unit: "",
-            sub: format!("{} programs", app.procs.len()),
+            label: "GPU temp".into(),
+            value: tc.map_or_else(|| "—".into(), |c| format!("{c:.0}")),
+            unit: if tc.is_some() { "°C" } else { "" },
+            sub: tel.and_then(|t| t.fan_pct).map(|f| format!("fan {f}%")).unwrap_or_default(),
+            spark: Some((&app.temp_hist, RED)),
+        });
+        let (label, val, _) = disk_cell(app);
+        let has = val != "—";
+        cells.push(Stat {
+            label,
+            value: val,
+            unit: if has { "%" } else { "" },
+            sub: format!("uptime {}", fmt_uptime(uptime())),
             spark: None,
         });
     } else {
-        let (label, val, sub) = match &app.disk {
-            Some((m, total, avail)) => (
-                format!("Disk {m}"),
-                format!("{:.0}", (1.0 - *avail as f64 / (*total).max(1) as f64) * 100.0),
-                format!("{} free of {}", fmt_bytes(*avail), fmt_bytes(*total)),
-            ),
-            None => ("Disk".into(), "—".into(), String::new()),
-        };
+        cells.push(Stat { label: "GPU".into(), unit: gpu_unit, value: gpu, sub: temp, spark: Some((&app.gpu_hist, ORANGE)) });
+        let (label, val, sub) = disk_cell(app);
         let has = val != "—";
         cells.push(Stat { label, value: val, unit: if has { "%" } else { "" }, sub, spark: None });
         cells.push(Stat { label: "Uptime".into(), value: fmt_uptime(uptime()), unit: "", sub: "since last boot".into(), spark: None });
     }
     stat_strip(ui, &cells);
+}
+
+/// The system disk: label, used %, and how much is free.
+fn disk_cell(app: &GridLockApp) -> (String, String, String) {
+    match &app.disk {
+        Some((m, total, avail)) => (
+            format!("Disk {m}"),
+            format!("{:.0}", (1.0 - *avail as f64 / (*total).max(1) as f64) * 100.0),
+            format!("{} free of {}", fmt_bytes(*avail), fmt_bytes(*total)),
+        ),
+        None => ("Disk".into(), "—".into(), String::new()),
+    }
 }
 
 /// Which icon a protection or tool check had in the old app.
@@ -302,11 +320,13 @@ pub fn sysmon(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     }
     let shown = rows.len();
     let mut toggle_pause = false;
+    let mut refresh = false;
     section_icon(
         ui,
         Some(crate::icons::APP_WINDOW),
         "Processes",
         |ui| {
+            refresh = button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Refresh", true).clicked();
             let (g, l) = if paused { (crate::icons::PLAY, "Resume") } else { (crate::icons::PAUSE, "Pause") };
             toggle_pause = button(ui, Btn::Quiet, Some(g), l, true).clicked();
             let mut f = filter.clone();
@@ -340,6 +360,9 @@ pub fn sysmon(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     );
     if toggle_pause {
         app.procs_paused = !paused;
+    }
+    if refresh {
+        app.refresh_procs();
     }
     acts.extend(hdr);
 }

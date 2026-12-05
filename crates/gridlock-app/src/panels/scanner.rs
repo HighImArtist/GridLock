@@ -138,6 +138,11 @@ pub fn interceptor(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         acts.push(set_draft("scan.path", path.clone()));
         acts.push(scan_action(path, None));
     }
+    // So is a file chosen with Browse and scan.
+    if let Some(path) = take_pick(app, "scan") {
+        acts.push(set_draft("scan.path", path.clone()));
+        acts.push(scan_action(path, None));
+    }
     let busy = app.busy.is_some();
     let (mut left, mut right) = (Vec::new(), Vec::new());
     {
@@ -250,6 +255,20 @@ fn realtime_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Acti
     acts.extend(hdr);
 }
 
+/// The legacy picker's filter: what can run code, then everything.
+const SCAN_FILTERS: PickFilters = if cfg!(windows) {
+    &[
+        (
+            "Programs, installers, scripts & archives",
+            &["exe", "msi", "msix", "dll", "scr", "bat", "cmd", "ps1", "vbs", "js", "hta", "lnk", "jar", "zip", "rar", "7z", "iso"],
+        ),
+        ("All files", &["*"]),
+    ]
+} else {
+    // Linux runs files by permission, not by extension: show everything.
+    &[]
+};
+
 fn scan_action(path: String, sum: Option<String>) -> Action {
     Action::Load(
         "result:scan.file".into(),
@@ -294,6 +313,10 @@ fn manual_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action
                 }
                 if ink_button(ui, if scanning { "Scanning…" } else { "Scan" }, !scanning && !path.trim().is_empty()).clicked() {
                     acts.push(scan_action(path.clone(), Some(sum.clone()).filter(|s| !s.trim().is_empty())));
+                }
+                let choosing = picking(app, "scan");
+                if button(ui, Btn::Ghost, Some(crate::icons::FOLDER_OPEN), "Browse and scan…", !scanning && !choosing).clicked() {
+                    acts.push(pick_file("scan", "Choose a file to scan", SCAN_FILTERS));
                 }
             });
             if let Some(r) = &recent {

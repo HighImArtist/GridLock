@@ -394,10 +394,36 @@ pub fn valid_process(p: &str) -> bool {
     }
 }
 
+/// SHA-256 of Intel's official `PresentMon-1.10.0-x64.exe`, the build the
+/// release bundles as `PresentMon-x64.exe` (the same file the legacy app
+/// shipped). The capture flags below are written for exactly this version.
+pub const PRESENTMON_SHA256: &str = "e57a2f8ee1de1ef1a5516d875f1b115e881943cd729fe9c5a2f88b1dc79a8a3b";
+
+/// Whether `bytes` are the bundled PresentMon build.
+pub fn is_bundled_presentmon(bytes: &[u8]) -> bool {
+    sha256_hex(bytes) == PRESENTMON_SHA256
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod presentmon_pin {
+    #[test]
+    fn hash_is_lowercase_hex_sha256() {
+        assert_eq!(super::sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(super::PRESENTMON_SHA256.len(), 64);
+        assert!(!super::is_bundled_presentmon(b"MZ not presentmon"));
+    }
+}
+
 #[cfg(windows)]
 // ── Locate the PresentMon exe ────────────────────────────────
-// Bundled next to the GridLock exe (Tauri `resources`), or overridable, or on
-// PATH as a last resort. Absolute path only — never trust a bare name.
+// Bundled next to the GridLock exe by the installer. Absolute path only, and
+// only the exact build the release ships (checked by hash): the capture may
+// run elevated, so a swapped exe must never be started.
 fn locate() -> Option<PathBuf> {
     // Dev builds only: the release app may be elevated, and an env-chosen exe
     // (settable by any same-user process) would run as admin on Capture.
@@ -419,7 +445,7 @@ fn locate() -> Option<PathBuf> {
     for root in roots {
         for n in names {
             let cand = root.join(n);
-            if cand.is_file() {
+            if cand.is_file() && std::fs::read(&cand).is_ok_and(|b| is_bundled_presentmon(&b)) {
                 return Some(cand);
             }
         }
@@ -483,7 +509,7 @@ pub fn available(p: &Platform) -> serde_json::Value {
         match locate() {
             Some(x) => serde_json::json!({ "ok": true, "available": true, "tool": TOOL, "path": x.to_string_lossy() }),
             None => {
-                serde_json::json!({ "ok": true, "available": false, "tool": TOOL, "why": "PresentMon isn't installed alongside GridLock." })
+                serde_json::json!({ "ok": true, "available": false, "tool": TOOL, "why": "PresentMon isn't installed alongside GridLock. Reinstall GridLock to get it back." })
             }
         }
     }

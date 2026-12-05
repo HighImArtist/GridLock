@@ -3,12 +3,14 @@
 //! files that can run code, judges each one with the layered verdict and
 //! removes what's dangerous.
 //!
-//! The legacy app used a `notify` (ReadDirectoryChangesW) watcher; this build
-//! polls every two seconds instead (no extra dependency, same code on both
-//! OSes). A file is analysed once its size and time have been stable for one
-//! poll, which also skips browsers' half-written downloads. Analysis runs on a
-//! fixed pool of two workers behind a bounded queue, so a flood of files can
-//! never spawn unbounded work.
+//! Like the legacy app, a `notify` watcher (ReadDirectoryChangesW on Windows,
+//! inotify on Linux) reports changes as they happen; each one triggers a quick
+//! re-scan of the folders. A file is analysed once its size and time have been
+//! stable for one check (half a second after a change), which also skips
+//! browsers' half-written downloads. A two-second poll stays underneath, so a
+//! watcher that can't start (or misses an event) never leaves a file
+//! unchecked. Analysis runs on a fixed pool of two workers behind a bounded
+//! queue, so a flood of files can never spawn unbounded work.
 
 use super::verdict::{Engine, Level, Verdict};
 use crate::Platform;
@@ -22,6 +24,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 const POLL: Duration = Duration::from_secs(2);
+/// After a change event: wait this long, then check again until stable.
+const SETTLE: Duration = Duration::from_millis(500);
 const WORKERS: usize = 2;
 const QUEUE_CAP: usize = 64;
 const MAX_ENTRIES: usize = 20_000;
@@ -213,6 +217,25 @@ fn snapshot(dirs: &[PathBuf]) -> Snapshot {
     s
 }
 
+/// A change watcher on the watched folders (Downloads recursively, the
+/// Desktop flat) that sends a wake-up per event. None when the OS refuses
+/// (for example, inotify's watch limit is reached): polling then carries on.
+fn change_watcher(dirs: &[PathBuf], wake: std::sync::mpsc::Sender<()>) -> Option<notify::RecommendedWatcher> {
+    use notify::{RecursiveMode, Watcher};
+    let mut w = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+        if ev.is_ok() {
+            let _ = wake.send(());
+        }
+    })
+    .ok()?;
+    let mut any = false;
+    for (i, d) in dirs.iter().enumerate() {
+        let mode = if i == 0 { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+        any |= w.watch(d, mode).is_ok();
+    }
+    any.then_some(w)
+}
+
 /// One poll: files that are new or changed since `known` and have been
 /// stable since the previous poll (`pending`). Updates both maps.
 pub fn diff(known: &mut Snapshot, pending: &mut Snapshot, now: Snapshot) -> Vec<PathBuf> {
@@ -303,10 +326,24 @@ pub fn start(p: Arc<Platform>) -> Response {
     }
     let (stop2, dirs2) = (stop.clone(), dirs.clone());
     std::thread::spawn(move || {
+        let (wake_tx, wake) = std::sync::mpsc::channel::<()>();
+        // Kept alive for the thread's lifetime; dropping it stops the watch.
+        let _watcher = change_watcher(&dirs2, wake_tx);
         let mut known = snapshot(&dirs2);
         let mut pending = Snapshot::new();
         while !stop2.load(Ordering::Relaxed) {
-            std::thread::sleep(POLL);
+            // A file still settling is checked again soon; otherwise wait for
+            // a change event, or the poll interval at the latest.
+            let wait = if pending.is_empty() { POLL } else { SETTLE };
+            match wake.recv_timeout(wait) {
+                Ok(()) => {
+                    std::thread::sleep(SETTLE);
+                    while wake.try_recv().is_ok() {}
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                // No watcher: plain polling.
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(wait),
+            }
             if stop2.load(Ordering::Relaxed) {
                 break;
             }
@@ -399,6 +436,9 @@ fn analyze(p: &Platform, path: &Path, dirs: &[PathBuf]) {
 mod tests {
     use super::*;
 
+    // The event list, settings and armed state are process-wide.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
     #[test]
     fn user_dirs_parse_safely() {
         let home = Path::new("/home/u");
@@ -448,6 +488,7 @@ mod tests {
 
     #[test]
     fn interceptor_quarantines_in_simulation() {
+        let _serial = lock(&SERIAL);
         let dir = tempfile::tempdir().unwrap();
         let dl = dir.path().join("home/Downloads");
         std::fs::create_dir_all(&dl).unwrap();
@@ -465,5 +506,27 @@ mod tests {
         let q = super::super::quarantine::list(&p);
         assert_eq!(q["items"].as_array().unwrap().len(), 1);
         *lock(&CONFIG) = None;
+    }
+
+    #[test]
+    fn armed_watch_reacts_to_a_new_download_within_a_second_or_so() {
+        let _serial = lock(&SERIAL);
+        let dir = tempfile::tempdir().unwrap();
+        let dl = dir.path().join("home/Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        let p = Arc::new(Platform::simulated(dir.path().to_path_buf()));
+        assert!(start(p).ok);
+        std::thread::sleep(Duration::from_millis(300));
+        drain();
+        std::fs::write(dl.join("setup.exe"), b"MZ\0\0 pretend program").unwrap();
+        // Polling alone needs two 2 s rounds; the change watcher well under that.
+        let t = std::time::Instant::now();
+        let mut seen = false;
+        while t.elapsed() < Duration::from_millis(1900) && !seen {
+            std::thread::sleep(Duration::from_millis(50));
+            seen = drain().iter().any(|e| e.action.ends_with("INTERCEPTED"));
+        }
+        stop();
+        assert!(seen, "no verdict within 1.9 s of the download");
     }
 }
