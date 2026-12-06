@@ -112,9 +112,9 @@ fn outside(t: &Target) -> Option<String> {
         #[cfg(not(windows))]
         Target::PowerProfile => Some(sh("powerprofilesctl get").1),
         #[cfg(not(windows))]
-        Target::UserIni { file, group, key } => {
-            sh("command -v kreadconfig6").0.then(|| sh(&format!("kreadconfig6 --file '{file}' --group '{group}' --key '{key}'")).1)
-        }
+        Target::UserIni { file, group, key } => sh("command -v kreadconfig6")
+            .0
+            .then(|| sh(&format!("LC_ALL=C.UTF-8 kreadconfig6 --file '{file}' --group '{group}' --key '{key}' 2>/dev/null")).1),
         #[cfg(not(windows))]
         Target::NftTable { family, name } => {
             Some(if sh(&format!("sudo -n nft list table {family} {name}")).0 { "present" } else { "absent" }.to_string())
@@ -453,7 +453,10 @@ fn cases() -> Vec<Case> {
             .pre("resolvectl query ubuntu.com >/dev/null 2>&1; resolvectl query archive.ubuntu.com >/dev/null 2>&1; sudo -n resolvectl statistics | grep -i 'cache size'")
             .post("sudo -n resolvectl statistics | grep -iE 'current cache size: *0'"),
         // The cloud image uses systemd-networkd, not NetworkManager.
-        case("linux.repair.net-restart").either().risky(),
+        case("linux.repair.net-restart")
+            .pre("systemctl show systemd-networkd -p ActiveEnterTimestampMonotonic --value > /tmp/gl-net-before; cat /tmp/gl-net-before")
+            .post("systemctl is-active systemd-networkd && test \"$(systemctl show systemd-networkd -p ActiveEnterTimestampMonotonic --value)\" != \"$(cat /tmp/gl-net-before)\" && ip -4 addr show scope global | grep -q inet")
+            .risky(),
         case("linux.repair.cups-restart")
             .pre("systemctl show cups -p ActiveEnterTimestampMonotonic --value > /tmp/gl-cups-before; cat /tmp/gl-cups-before")
             .post("systemctl is-active cups && test \"$(systemctl show cups -p ActiveEnterTimestampMonotonic --value)\" != \"$(cat /tmp/gl-cups-before)\""),

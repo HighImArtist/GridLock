@@ -1,21 +1,52 @@
 # GridLock — status
 
-Updated 2026-12-06 (version 1.1; security review fixes of 2026-12-04: [SECURITY.md](SECURITY.md)).
+Updated 2026-12-06 (version 1.2; security review fixes of 2026-12-04: [SECURITY.md](SECURITY.md)).
 Architecture and safety model: [ARCHITECTURE.md](ARCHITECTURE.md). Live
 tests on the development PC: [TESTLOG.md](TESTLOG.md).
 
 **Legend:** done = implemented, wired into the UI and covered by tests;
 deviation = done, but it works differently from the legacy app (reason given);
 dropped = no meaning on that OS (reason given).
-"Tested" means automated tests on Linux: fake system roots, a simulated
-Windows (`winsim`) and offscreen UI tests. **Nothing has run on AMD
-hardware, and the Windows interface has not run on a real Windows PC.** The
-Windows exe is built by the release workflow on a Windows Server 2025 runner,
-which also installs it, runs `--probe` and uninstalls it. Since 1.1.1 the
-unit tests (core 41, platform 196) and one live check (the DeBloater's winget
-removal, from install to gone) run on that real Windows machine too, through
-the "Windows live check" workflow. Its UI runs offscreen under wine in
-simulation. The other Windows system changes have not run on Windows.
+"Tested" means automated tests on Linux (fake system roots, a simulated
+Windows `winsim`, offscreen UI tests) and, since 1.2, a live run of every
+switch, lever and action on two throwaway machines: an Ubuntu 26.04 virtual
+machine and a Windows Server 2025 machine (see "New in 1.2" and
+[TESTLOG.md](TESTLOG.md)). **Nothing has run on AMD hardware, and nobody has
+used the Windows interface by hand on a real PC.**
+
+## New in 1.2 (2026-12-06)
+
+| Feature | Linux | Windows |
+|---|---|---|
+| Click a row's text for a plain explanation ("In plain words", "Good for", "Keep in mind", and for switches what changes on this PC and how to undo it) | done: 208 explanations cover every switch, lever, action, NVIDIA setting and game option; a test fails when one is missing | done, same test on the Windows catalog |
+| NVIDIA driver update (Troubleshooter → Drivers) | done: shows the driver in use, what the distribution offers and NVIDIA's newest; "Update" upgrades the installed driver packages with apt and nothing else. Never NVIDIA's `.run` installer. A real upgrade ran in the VM | done: NVIDIA's newest for the card, downloaded from NVIDIA, opened only when Windows trusts the signature and the signer is NVIDIA Corporation. Download, check and installer start ran on real Windows |
+| Live test of everything (`tests/live_all.rs`, `tools/live/`) | 17 switches, 2 levers, 28 action checks in the VM; all pass or are refused for a stated reason (hardware a VM does not have) | 86 switches, 3 levers, 54 action checks. All pass except one switch that is refused (AMD-only) and the hour-long Defender full scan, which was not run |
+
+Bugs the live runs found, all fixed in 1.2:
+
+- Linux: connecting a VPN failed on Ubuntu 24.10 and newer. AppArmor lets
+  `wg-quick` read configs only in `/etc/wireguard`; GridLock keeps them in
+  `/etc/gridlock/vpn`. The config is now handed over as a marked copy in
+  `/etc/wireguard` while the tunnel is up.
+- Linux: undoing the CAKE upload shaper failed on an interface that had
+  `pfifo_fast` before.
+- Linux: an app installed with Flatpak for one account could not be removed
+  (the helper runs as root and looked only at system-wide apps).
+- Linux: lists longer than 40 lines were cut, so most apt packages showed as
+  not installed, and long firmware and service lists were incomplete.
+- Linux: "Restart networking" only knew NetworkManager; it now restarts
+  systemd-networkd where that runs instead.
+- Windows: the telemetry-tasks action switched off every task in two folders
+  although it names two, and failed on one Windows protects. It now touches
+  the two named tasks and says which one Windows keeps on.
+- Windows: installing a driver update that is no longer offered answered
+  "Done".
+- Windows: the network reset reported failure for one setting Windows often
+  refuses, and a repair made of several tools looked only at the last one.
+- Windows: without a working graphics driver GridLock closed without a
+  word. It now shows a message that says why.
+
+Version 1.2 has not been released; it is on the branch `live-all`.
 
 ## New in 1.1 (2026-12-06)
 
@@ -127,20 +158,23 @@ to do: [SECURITY.md](SECURITY.md).
 
 ## Untested
 
-- At runtime on Windows, everything except the unit tests and the winget
-  removal check named above: registry IO, NVAPI, power plans, UAC
-  helper, ProgramData DACLs, WireGuard for Windows (incl. the
-  block-untunneled edit), DXGI, ETW, PresentMon, Defender cmdlets, the
-  `gridlock-svc` service (install, boot evaluation, rollback), and the
-  security fixes: rebuilt child environment, VPN import handoff by
-  handle, the helper's confirmation window, nonce answers (SECURITY.md).
+- NVIDIA's installer running to the end on a PC with an NVIDIA card (the
+  test machines have none; it was started and seen running).
+- The Linux NVIDIA update on a PC with the driver loaded (the VM upgrade
+  moved real packages, but no kernel module was in use).
+- Windows: "Block untunneled traffic" with a tunnel up (it would cut the
+  test machine off), the `gridlock-svc` boot watchdog across a real
+  restart, NVAPI levers, MSI mode, display changes, the UAC helper's own
+  confirmation window (the live run talks to the helper code in-process as
+  administrator), the Defender full scan.
+- The Windows window on a graphics card (on the test machine it ran on
+  Mesa's software renderer).
+- Linux: power profile, CPU governor, I/O scheduler, IRQ and GPU levers are
+  refused in the VM (no such hardware there); they were tested on this PC in
+  1.0 (TESTLOG.md). KDE switches were checked with KDE's own config reader,
+  not on a running Plasma session.
 - AMD on real hardware (sysfs levers are tested on fake sysfs only).
-- The Linux helper through real `pkexec`/polkit (incl. the per-request
-  actions), real `nft` (incl. the kill switch's forward chain), real
-  `wg-quick` (simulation only; installing the helper system-wide was out of
-  scope on this PC).
-- MangoHud captures (MangoHud is not installed here).
-- The UI on a real screen (rendered offscreen in tests; screenshots checked).
+- MangoHud captures.
 
 ## Dependencies (exact pins)
 

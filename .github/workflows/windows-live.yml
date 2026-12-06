@@ -88,6 +88,9 @@ jobs:
         if: always()
         run: cargo test --locked -p gridlock-app
 
+      # The runner has no graphics card. First the bare machine: GridLock has
+      # to say why it can't open a window. Then with Mesa's software OpenGL
+      # next to the program, the real window has to come up.
       - name: The real window and the read-only report
         if: always()
         shell: pwsh
@@ -95,17 +98,41 @@ jobs:
           cargo build --locked -p gridlock-app -p gridlock-helper
           & target\debug\gridlock.exe --probe | Out-File -Encoding utf8 probe.json
           "probe.json: $((Get-Item probe.json).Length) bytes"
-          $p = Start-Process -FilePath target\debug\gridlock.exe -PassThru
-          Start-Sleep -Seconds 25
-          "gridlock.exe running: $(-not $p.HasExited), window title: '$((Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle)'"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
           New-Item -ItemType Directory -Force shots | Out-Null
-          $bmp.Save("$PWD\shots\00-real-window.png")
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+            $bmp.Save("$PWD\shots\$name.png")
+          }
+          Add-Type -Namespace GL -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);'
+          function Start-GridLock($wait) {
+            $p = Start-Process -FilePath target\debug\gridlock.exe -PassThru
+            Start-Sleep -Seconds $wait
+            $wins = Get-Process | Where-Object { $_.MainWindowTitle -like 'GridLock*' }
+            Write-Host "gridlock.exe running: $(-not $p.HasExited), windows: '$(($wins | ForEach-Object MainWindowTitle) -join "', '")'"
+            (New-Object -ComObject Shell.Application).MinimizeAll()
+            foreach ($w in $wins) { [GL.Win]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [GL.Win]::SetForegroundWindow($w.MainWindowHandle) | Out-Null }
+            Start-Sleep -Seconds 3
+            return $p
+          }
+          $p = Start-GridLock 20
+          Shot '00-no-graphics-driver'
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          try {
+            $rel = Invoke-RestMethod https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest
+            $asset = $rel.assets | Where-Object name -like 'mesa3d-*-release-msvc.7z' | Select-Object -First 1
+            "Mesa software OpenGL: $($asset.name)"
+            Invoke-WebRequest $asset.browser_download_url -OutFile mesa.7z
+            7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll -y | Select-String 'Everything is Ok'
+            Copy-Item mesa\x64\*.dll target\debug\
+            $p = Start-GridLock 40
+            Shot '00-real-window'
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Remove-Item target\debug\opengl32.dll, target\debug\libgallium_wgl.dll -ErrorAction SilentlyContinue
+          } catch { "Mesa step did not run: $_" }
 
       - name: Keep the results
         if: always()

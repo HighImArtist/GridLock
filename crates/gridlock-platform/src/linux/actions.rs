@@ -209,7 +209,16 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
         "linux.repair.journal-vacuum" => respond(label, tool("/usr/bin/journalctl", &["--vacuum-time=14d"], false)),
         "linux.repair.dpkg-configure" => respond(label, tool("/usr/bin/dpkg", &["--configure", "-a"], false)),
         "linux.repair.dns-flush" => respond(label, tool("/usr/bin/resolvectl", &["flush-caches"], false)),
-        "linux.repair.net-restart" => respond(label, tool(SYSTEMCTL, &["restart", "NetworkManager.service"], false)),
+        // Desktops run NetworkManager; servers and cloud images systemd-networkd.
+        "linux.repair.net-restart" => {
+            match ["NetworkManager.service", "systemd-networkd.service"]
+                .into_iter()
+                .find(|unit| tool(SYSTEMCTL, &["is-active", "--quiet", unit], false).is_ok())
+            {
+                Some(unit) => respond(label, tool(SYSTEMCTL, &["restart", unit], false)),
+                None => Response::err("Neither NetworkManager nor systemd-networkd is running here, so GridLock has nothing to restart."),
+            }
+        }
         "linux.repair.cups-restart" => respond(label, tool(SYSTEMCTL, &["restart", "cups.service"], false)),
         "linux.nvidia.driver-update" => match crate::nvdriver::linux::update() {
             Ok(note) => Response::ok(note, serde_json::Value::Null),

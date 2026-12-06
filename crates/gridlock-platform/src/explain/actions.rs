@@ -54,7 +54,7 @@ pub const ACTIONS: &[Explain] = &[
     ),
     x(
         "linux.repair.net-restart",
-        "Restarts NetworkManager, the program that manages your cable, Wi-Fi and VPN connections.",
+        "Restarts the program that manages your cable, Wi-Fi and VPN connections: NetworkManager on a desktop, systemd-networkd on a system without it.",
         "No internet while the cable or Wi-Fi looks connected, or a connection that hangs on connecting.",
         "Every connection drops for a few seconds and comes back. Downloads, calls and online games are interrupted.",
     ),

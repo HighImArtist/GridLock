@@ -591,6 +591,22 @@ pub fn is_series_name(name: &str) -> bool {
     (2..=4).contains(&digits) && matches!(&rest[digits..], "" | "-open" | "-server" | "-server-open")
 }
 
+/// What an upgrade did: the driver version before and after, read from the
+/// packages whose version changed, and how many changed. A package left
+/// behind by another version (its version is part of its name) does not
+/// count.
+pub fn upgraded(before: &[Pkg], after: &[Pkg]) -> Option<(String, String, usize)> {
+    let changed: Vec<(&Pkg, &Pkg)> =
+        after.iter().filter_map(|a| before.iter().find(|b| b.name == a.name && b.version != a.version).map(|b| (b, a))).collect();
+    let newest = |versions: Vec<&str>| {
+        versions.into_iter().filter(|v| !version_key(v).is_empty()).max_by_key(|v| version_key(v)).unwrap_or_default().to_string()
+    };
+    let drivers = || changed.iter().filter(|c| c.0.source.starts_with("nvidia-graphics-drivers"));
+    let from = newest(drivers().map(|c| upstream_version(&c.0.version)).collect());
+    let to = newest(drivers().map(|c| upstream_version(&c.1.version)).collect());
+    (!changed.is_empty()).then_some((from, to, changed.len()))
+}
+
 /// One line of apt's plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
@@ -712,17 +728,17 @@ pub mod linux {
         }
         run.map_err(|e| format!("apt could not upgrade the driver packages: {e}"))?;
         let after = installed().unwrap_or_default();
-        let changed = after.iter().filter(|a| before.iter().any(|b| b.name == a.name && b.version != a.version)).count();
-        let (from, to) = (set_version(&before).unwrap_or_default(), set_version(&after).unwrap_or_default());
         let lists =
             if refreshed { "" } else { " The package lists could not be refreshed (no network?), so this is as of the last refresh." };
-        Ok(if changed == 0 {
-            format!("The NVIDIA driver is already the newest your distribution offers ({from}). Nothing was changed.{lists}")
-        } else {
-            format!(
-                "NVIDIA driver updated from {from} to {to} ({changed} package{}). Restart the PC now: until you do, games and other programs that use the graphics card can fail to start.{lists}",
-                if changed == 1 { "" } else { "s" }
-            )
+        Ok(match upgraded(&before, &after) {
+            None => format!(
+                "The NVIDIA driver is already the newest your distribution offers ({}). Nothing was changed.{lists}",
+                set_version(&after).unwrap_or_default()
+            ),
+            Some((from, to, n)) => format!(
+                "NVIDIA driver updated from {from} to {to} ({n} package{}). Restart the PC now: until you do, games and other programs that use the graphics card can fail to start.{lists}",
+                if n == 1 { "" } else { "s" }
+            ),
         })
     }
 }
@@ -871,6 +887,24 @@ ii \tbash\t5.2.37-2ubuntu5\tbash\n";
         assert!(driver_packages("").is_empty());
         // A name that could be read as an option never reaches apt.
         assert!(driver_packages("ii \t--purge\t1\tnvidia-graphics-drivers-620\n").is_empty());
+    }
+
+    #[test]
+    fn an_upgrade_is_reported_from_the_packages_that_changed() {
+        let pkg =
+            |name: &str, version: &str| Pkg { name: name.into(), version: version.into(), source: "nvidia-graphics-drivers-580".into() };
+        // The firmware package of another version is still installed: its version is in its name.
+        let left_over = pkg("nvidia-firmware-580-580.196.07", "580.196.07-0ubuntu0.26.04.1");
+        let before = [pkg("nvidia-utils-580", "580.142-0ubuntu3"), pkg("libnvidia-compute-580", "580.142-0ubuntu3"), left_over.clone()];
+        let after = [
+            pkg("nvidia-utils-580", "580.196.07-0ubuntu0.26.04.1"),
+            pkg("libnvidia-compute-580", "580.196.07-0ubuntu0.26.04.1"),
+            left_over,
+            pkg("nvidia-firmware-580-580.200", "580.200-0ubuntu1"),
+        ];
+        assert_eq!(upgraded(&before, &after), Some(("580.142".into(), "580.196.07".into(), 2)));
+        assert_eq!(upgraded(&before, &before), None);
+        assert_eq!(upgraded(&[], &[]), None);
     }
 
     #[test]

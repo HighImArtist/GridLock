@@ -2,7 +2,7 @@
 
 > System optimizer · Security hardener · VPN manager, for Linux and Windows
 
-![Version](https://img.shields.io/badge/version-1.1.2-blue)
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-informational)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -13,7 +13,9 @@ written fully in Rust, interface included: one native binary (egui), no web
 view, no Node.
 
 It changes system settings, so it is built to be safe first: every change can be
-undone, and anything it can't verify as safe, it refuses.
+undone, and anything it can't verify as safe, it refuses. Click the text of any
+switch or button and it explains, in plain words, what it does, what it is good
+for and what to keep in mind.
 
 ## Modules
 
@@ -33,7 +35,7 @@ undone, and anything it can't verify as safe, it refuses.
 | **MSI / IRQ Affinity** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
 | **DeBloater** | Windows: curated Appx removal, winget installer, and removal of installed catalog programs through winget. Linux: curated Flatpak, Snap and APT |
 | **Restore Points** | Undo for every change, per bundle or everything at once |
-| **Troubleshooter** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux |
+| **Troubleshooter** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux. NVIDIA driver updates: on Windows NVIDIA's newest driver, downloaded from NVIDIA and signature-checked before its installer opens; on Linux the driver packages of your distribution |
 | **Display & Monitors** | Resolution, refresh rate, primary display, HDR; layout changes revert after 15 s unless kept |
 | **Network & Latency** | Bufferbloat test with grades and history, suggested fixes, A/B game-path test |
 | **Theme Builder** | Live accent recolor |
@@ -134,15 +136,21 @@ gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new 
 
 ## Status
 
-- **Tested on Linux** (Kubuntu, NVIDIA): 276 automated tests, plus live tests on
-  real hardware. Each change was applied, verified, rolled back and confirmed
-  back at its original value. See [TESTLOG.md](TESTLOG.md).
-- **Windows:** the release is built, installed, probed and uninstalled on a Windows
-  Server 2025 machine, and the unit tests (237) plus a live check of the DeBloater's
-  winget removal run there. The interface itself has not been used on a real Windows PC yet.
+- **Tested on Linux:** 298 automated tests, and every switch, lever and action
+  run for real in a throwaway Ubuntu 26.04 virtual machine through the installed
+  helper and polkit: applied, checked with the system's own tools, undone,
+  checked again. That includes a WireGuard tunnel with the kill switch, the
+  firewall tried from outside, and a real NVIDIA driver package upgrade.
+  See [TESTLOG.md](TESTLOG.md).
+- **Tested on Windows:** the same on a real Windows Server 2025 machine: 86
+  switches, 3 levers and 53 action checks (sfc, DISM and CHKDSK included), a WireGuard
+  tunnel, and the NVIDIA update from download to the installer starting. The
+  machine has no graphics card, so the window itself ran there only on a
+  software renderer.
 - **Security review:** 14 findings fixed or narrowed, see [SECURITY.md](SECURITY.md).
-- **Not yet tested:** AMD on real hardware, and the VPN, firewall and display
-  features on a live system.
+- **Not yet tested:** AMD hardware, NVIDIA's installer finishing on a PC with an
+  NVIDIA card, display changes, and the Windows interface used by hand on a
+  real PC.
 
 ## License
 

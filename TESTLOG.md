@@ -83,6 +83,9 @@ and was removed afterwards.
 
 ## Not tested live (out of scope on this PC)
 
+Since 1.2.0 most of this list runs in a throwaway virtual machine instead:
+see "Verification for 1.2.0" at the end.
+
 Network (BBR, ICMP redirects, rp_filter, syncookies, CAKE shaper, Wi-Fi
 power save), firewall (nftables inbound deny, VPN kill switch), VPN, IRQ
 affinity (device interrupt routing), NVIDIA power limit / overclock /
@@ -169,3 +172,57 @@ Not run: the Windows interface on a real Windows PC.
 | By hand on this PC (Ubuntu 26.04, GameMode 1.8.2) | apt left the group uncreated and `gamemoded -t` failed on the governor; after creating the group and adding the account it printed "All Tests Passed!" |
 
 Not run: the "Add me" button clicked in the installed program on this PC (the account was already added by hand).
+
+## Verification for 1.2.0 (2026-12-06)
+
+Run by Claude Fable 5.2. Nothing here ran on the development PC except the
+automated tests, the builds and one read-only look at its NVIDIA packages.
+
+Two throwaway machines:
+
+- **Linux VM:** Ubuntu 26.04.1 (kernel 7.0.0-44) under QEMU/KVM on this PC,
+  reachable only over SSH on 127.0.0.1 (`tools/live/linux-vm.sh`). GridLock
+  1.1.2 was installed with `install.sh`, then the helper replaced by the
+  build under test. Every admin request went through `pkexec`, polkit and
+  the installed helper, as in the app.
+- **Windows VM:** a GitHub-hosted Windows Server 2025 machine (build 26100),
+  workflow "Windows live check", runs 47604543933 and 47606357560. Admin
+  requests ran in-process as administrator.
+
+`tests/live_all.rs` turns every switch and lever on, checks the result with
+the system's own tool (`sysctl`, `nft`, `tc`, `kreadconfig6`, `reg`,
+`powercfg`, `netsh`), undoes it and checks the original is back; it runs every
+action and checks its effect.
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` (Linux) | ok: 298 passed (app 7, core 43, gpu 11, platform 237) |
+| `cargo clippy --workspace --all-targets -- -D warnings`, Linux and `x86_64-pc-windows-msvc`; `cargo fmt --check` | ok |
+| Windows platform tests under Proton 11.0 wine | 215 passed |
+| Unit tests on real Windows | core 41, platform 214 passed |
+| **Linux VM, switches** | 17 offered: 9 pass, 3 already on, 5 refused (no cpufreq, no power-profiles-daemon, no fitting disk, no X3D CPU). With a stand-in for Plasma: 4 KDE switches pass |
+| **Linux VM, levers** | CAKE shaper pass; CPU tuning refused (no turbo switch in a VM) |
+| **Linux VM, actions** | 28 of 28 checks pass (network restart included); nothing left in the restore store |
+| **Linux VM, NVIDIA update** | Ubuntu's older driver set 580.142 installed, GridLock's "Update" brought it to 580.196.07 (3 packages); packages that came in as dependencies kept that mark; a second run said "already the newest" |
+| **Linux VM, VPN and kill switch** (`tools/live/linux-vm-functional.sh`) | 35 of 35: import (private key not readable by the account, a config with `PostUp` refused), tunnel up with a WireGuard handshake to a second network namespace, traffic through the tunnel passes, kill switch cuts the web, the gateway and DNS outside the tunnel and keeps cutting when the tunnel interface goes down, disarm, down, forget |
+| **Linux VM, firewall from outside** | 5 of 5: with the switch on a new connection from the host is refused while the VM's own connections work; off again it gets in and the rules are gone |
+| **Linux VM, bundles** | hardening bundle on and undone, three changes then "undo everything": every value back, firewall table gone |
+| **Windows VM, switches** | 86: 77 pass, 8 already on, 1 refused (AMD ULPS); nothing left in the restore store |
+| **Windows VM, levers** | 3 of 3 pass |
+| **Windows VM, actions** | 53 of 54 checks pass: 45 in the main step, 6 long repairs (sfc 239 s, DISM scan/restore/cleanup, CHKDSK 248 s, Defender quick scan), 2 network repairs. Not run: the Defender full scan (about an hour) |
+| **Windows VM, NVIDIA** | look-up for 5 cards; 988 MB downloaded from NVIDIA in 12 s; signature valid and signed by NVIDIA Corporation; a changed copy refused (`Tampered`); notepad.exe refused (signed by Microsoft); the installer started and was running after 20 s; the action on a PC without a card says so |
+| **Windows VM, VPN** | WireGuard for Windows 1.1.1 installed with winget; import, connect (tunnel service RUNNING, listed as up), disconnect, forget; a config with `PostUp` and one that changed after approval refused |
+| **Windows VM, interface** | all 18 pages drawn against the real system; `--probe` 20 KB; without a graphics driver the window "GridLock could not start" appears |
+| **This PC, read-only** | NVIDIA section data: RTX 5060 Ti, driver 620.73.04 in use, 44 driver packages, Ubuntu offers nothing newer, NVIDIA's newest for Linux is 620.85.02 |
+
+Please confirm (could not be verified here):
+
+1. NVIDIA's installer finishing an update on a Windows PC with an NVIDIA card.
+2. The Linux "Update" on this PC when Ubuntu publishes a driver newer than
+   620.73.04, followed by a restart.
+3. The Windows window on a real graphics card, used by hand.
+4. "Block untunneled traffic" on Windows with a working VPN server.
+5. VPN connect from the installed GridLock on this PC (the fix was tested in
+   the VM, on the same Ubuntu release and AppArmor profile).
+
+Run by Claude Fable 5.2.

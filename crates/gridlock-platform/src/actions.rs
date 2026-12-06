@@ -543,7 +543,7 @@ pub const ACTIONS: &[ActionSpec] = &[
         "troubleshoot",
         "network",
         "Restart networking",
-        "Restarts NetworkManager: every connection drops and reconnects. The counterpart of Windows' network reset.",
+        "Restarts the network service (NetworkManager, or systemd-networkd where that runs instead): every connection drops and reconnects. The counterpart of Windows' network reset.",
         true,
     ),
     a(

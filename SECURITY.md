@@ -34,6 +34,33 @@ at the end).
 | 13 | Low | Windows: helper answer matched by timestamp. | The UI passes a nonce; the helper writes `helper\answer-<nonce>.json` (new file, nonce inside) and prunes its own old answers; the UI takes only its own. | Fixed |
 | 14 | Info | Lever arguments with `:` `,` `+` refused before UAC; interface names could start with `-`; docs suggested a fixed `/tmp` sim folder. | The command line accepts `[A-Za-z0-9._,:+-]` per argument (the helper still applies the per-position grammar); interface names can't start with `-`; docs use `mktemp -d`. `install.sh` copying from a user-writable build folder is normal for a source install (a package should build in a clean place). | Fixed |
 
+## Added in 1.2.0 (2026-12-06, Claude Fable 5.2)
+
+- **NVIDIA driver look-up.** Only when "Check NVIDIA" or the install is
+  pressed. GridLock fetches NVIDIA's public list of cards and asks for the
+  newest driver with the card's two ids and the id of the operating system.
+  Nothing else is sent. HTTPS only.
+- **NVIDIA download (Windows).** The address comes from NVIDIA's answer and
+  is fetched only when it is `https://<name>.download.nvidia.com/…​.exe`
+  with a plain path. The file is opened so nobody can write to it, Windows
+  has to trust its Authenticode signature and the signer's organisation has
+  to be `NVIDIA Corporation`; otherwise it is deleted and not opened. Checked
+  on real Windows: NVIDIA's file passes, a copy with changed bytes is refused
+  (`Tampered`), a program signed by someone else is refused. NVIDIA's
+  installer asks for administrator rights itself; GridLock's helper is not
+  involved.
+- **NVIDIA update (Linux).** The helper runs `apt-get update` and
+  `apt-get install --only-upgrade --no-remove` for the installed packages
+  built from NVIDIA's driver source (names read from dpkg, checked against a
+  safe character set, never from the request). `--no-remove` makes apt stop
+  instead of taking a package away. NVIDIA's `.run` file is never downloaded
+  or run.
+- **VPN config copy.** While a tunnel is up, its config is also in
+  `/etc/wireguard/<name>.conf` (0600, first line a GridLock marker), because
+  AppArmor allows `wg-quick` no other place. A file there without the marker
+  is never overwritten or deleted, and a tunnel can't be imported under its
+  name.
+
 ## Needs a check on real Windows
 
 1. Finding 1: set `SystemRoot`, `PSModulePath` and `COR_PROFILER` in
