@@ -86,7 +86,7 @@ pub fn firmware_device_allowed(p: &Platform, id: &str) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 pub mod linux {
     use super::*;
-    use crate::linux::actions::tool;
+    use crate::linux::actions::tool_out;
 
     /// One journal entry of interest.
     #[derive(Debug, Clone, PartialEq)]
@@ -278,7 +278,7 @@ pub mod linux {
     }
 
     pub fn firmware_updates() -> Result<Vec<Value>, String> {
-        let out = tool("/usr/bin/fwupdmgr", &["get-updates", "--json"], false)?;
+        let out = tool_out("/usr/bin/fwupdmgr", &["get-updates", "--json"], false)?;
         let v: Value =
             serde_json::from_str(out.trim_start_matches(|c| c != '{')).map_err(|e| format!("fwupd answered something unexpected: {e}"))?;
         Ok(v["Devices"]
@@ -299,7 +299,7 @@ pub mod linux {
 
     pub fn report() -> Value {
         let mut f = Vec::new();
-        let journal = tool(
+        let journal = tool_out(
             "/usr/bin/journalctl",
             &[
                 "-p",
@@ -335,7 +335,7 @@ pub mod linux {
             if user {
                 args.insert(0, "--user");
             }
-            if let Ok(t) = tool("/usr/bin/systemctl", &args, true) {
+            if let Ok(t) = tool_out("/usr/bin/systemctl", &args, true) {
                 failed.extend(parse_failed_units(&t).into_iter().map(|u| if user { format!("{u} (your session)") } else { u }));
             }
         }
@@ -354,7 +354,7 @@ pub mod linux {
                 fix_action("linux.repair.failed-reset", "Clear failed services"),
             ));
         }
-        if let Ok(t) = tool("/usr/bin/coredumpctl", &["list", "--since=-7d", "--json=short", "--no-pager"], true) {
+        if let Ok(t) = tool_out("/usr/bin/coredumpctl", &["list", "--since=-7d", "--json=short", "--no-pager"], true) {
             let rows = parse_coredumps(&t);
             if !rows.is_empty() {
                 // Headline by program: one program crashing in a loop (a test
@@ -376,7 +376,7 @@ pub mod linux {
                 ));
             }
         }
-        if let Ok(t) = tool("/usr/bin/df", &["-P", "-B1", "/", "/home"], false) {
+        if let Ok(t) = tool_out("/usr/bin/df", &["-P", "-B1", "/", "/home"], false) {
             let mut seen = Vec::new();
             for (m, size, avail) in parse_df(&t) {
                 if size == 0 || seen.contains(&m) {

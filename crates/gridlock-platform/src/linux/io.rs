@@ -436,11 +436,19 @@ impl SystemIo for LinuxIo {
                     // Back to a default kind: deleting the root qdisc makes the
                     // kernel attach its default again (mq / fq_codel / noqueue).
                     None => {
-                        let cur = self.run(TC, &["qdisc", "show", "dev", iface, "root"], None).ok().and_then(|o| parse_root_qdisc(&o));
-                        if cur.as_deref() == Some(s.as_str()) {
+                        let root = || self.run(TC, &["qdisc", "show", "dev", iface, "root"], None).ok().and_then(|o| parse_root_qdisc(&o));
+                        if root().as_deref() == Some(s.as_str()) {
                             return Ok(());
                         }
-                        self.run(TC, &["qdisc", "del", "dev", iface, "root"], None).map(|_| ())
+                        self.run(TC, &["qdisc", "del", "dev", iface, "root"], None)?;
+                        // The kernel attached today's default, which is not
+                        // always what the interface had: one that came up
+                        // before `net.core.default_qdisc` was set keeps
+                        // pfifo_fast. Put the saved kind back by name.
+                        if root().as_deref() != Some(s.as_str()) && matches!(s.as_str(), "fq_codel" | "fq" | "pfifo_fast" | "noqueue") {
+                            self.run(TC, &["qdisc", "replace", "dev", iface, "root", s], None)?;
+                        }
+                        Ok(())
                     }
                 }
             }

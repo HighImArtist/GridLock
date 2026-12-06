@@ -1,9 +1,15 @@
-# Runs GridLock's live Windows checks on a real Windows machine. Started by
-# hand: gh workflow run windows-live.yml
+# Runs GridLock's live Windows checks on a real Windows machine: a throwaway
+# virtual machine GitHub starts for this run and deletes afterwards.
+# Started by hand: gh workflow run windows-live.yml [-f slow=true]
 name: Windows live check
 
 on:
   workflow_dispatch:
+    inputs:
+      slow:
+        description: Also the long repairs (sfc, DISM, CHKDSK, Defender scan)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ env:
 jobs:
   live:
     runs-on: windows-2025
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
 
@@ -28,8 +35,85 @@ jobs:
         if: always()
         run: cargo test --locked -p gridlock-platform --lib armed_watch -- --nocapture
 
+      - name: What this Windows offers (catalog dump)
+        if: always()
+        run: cargo test --locked -p gridlock-platform --test dump -- --ignored --nocapture
+
+      # Turns every switch and lever on, checks it with reg / powercfg /
+      # netsh, undoes it and checks the original is back; runs every action
+      # and checks its effect.
+      - name: Every switch, lever and action, for real
+        if: always()
+        env:
+          GRIDLOCK_LIVE_ALL: '1'
+          GRIDLOCK_THROWAWAY: 'yes'
+          GRIDLOCK_LIVE_OUT: ${{ github.workspace }}\live
+        run: cargo test --locked -p gridlock-platform --test live_all -- --ignored --nocapture --test-threads=1
+
       - name: DeBloater remove-package round trip (winget)
         if: always()
         env:
           GRIDLOCK_LIVE: '1'
         run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture
+
+      # Every page drawn against this real Windows (read-only), saved as PNG.
+      - name: Every page against this Windows
+        if: always()
+        env:
+          GRIDLOCK_UI_SHOTS: ${{ github.workspace }}\shots
+          GRIDLOCK_UI_SIZE: 1200x750
+        run: cargo test --locked -p gridlock-app -- --ignored --nocapture live_panels
+
+      - name: Interface tests on Windows
+        if: always()
+        run: cargo test --locked -p gridlock-app
+
+      - name: The real window and the read-only report
+        if: always()
+        shell: pwsh
+        run: |
+          cargo build --locked -p gridlock-app -p gridlock-helper
+          & target\debug\gridlock.exe --probe | Out-File -Encoding utf8 probe.json
+          "probe.json: $((Get-Item probe.json).Length) bytes"
+          $p = Start-Process -FilePath target\debug\gridlock.exe -PassThru
+          Start-Sleep -Seconds 25
+          "gridlock.exe running: $(-not $p.HasExited), window title: '$((Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle)'"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $bmp.Save("$PWD\shots\00-real-window.png")
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-live
+          path: |
+            live.*.json
+            shots/
+            probe.json
+          if-no-files-found: warn
+
+      - name: The long repairs
+        if: always() && inputs.slow
+        env:
+          GRIDLOCK_LIVE_ALL: '1'
+          GRIDLOCK_THROWAWAY: 'yes'
+          GRIDLOCK_SLOW: '1'
+          GRIDLOCK_ONLY: win.repair.sfc,win.repair.dism,win.repair.chkdsk,win.defender.quick-scan
+        run: cargo test --locked -p gridlock-platform --test live_all -- --ignored --nocapture --test-threads=1 every_action
+
+      # Last: these two can cut this machine off from the network.
+      - name: Network repairs
+        if: always()
+        continue-on-error: true
+        env:
+          GRIDLOCK_LIVE_ALL: '1'
+          GRIDLOCK_THROWAWAY: 'yes'
+          GRIDLOCK_RISKY: '1'
+          GRIDLOCK_ONLY: win.repair.dns-renew,win.repair.net-reset
+        run: cargo test --locked -p gridlock-platform --test live_all -- --ignored --nocapture --test-threads=1 every_action

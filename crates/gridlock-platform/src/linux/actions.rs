@@ -18,6 +18,19 @@ const SYSTEMCTL: &str = "/usr/bin/systemctl";
 /// `systemctl --user`, flatpak --user) — never as root: the helper's tools
 /// always get the cleared environment.
 pub fn tool(exe: &str, args: &[&str], session: bool) -> Result<String, String> {
+    let (out, err, ok) = run_tool(exe, args, session)?;
+    let text = format!("{out}\n{err}");
+    if ok { Ok(tail(&text, 40)) } else { Err(tail(&text, 20)) }
+}
+
+/// Like [`tool`], for output that is parsed instead of shown: everything the
+/// tool wrote to standard output, without its messages on standard error.
+pub fn tool_out(exe: &str, args: &[&str], session: bool) -> Result<String, String> {
+    let (out, err, ok) = run_tool(exe, args, session)?;
+    if ok { Ok(out) } else { Err(tail(&format!("{out}\n{err}"), 20)) }
+}
+
+fn run_tool(exe: &str, args: &[&str], session: bool) -> Result<(String, String, bool), String> {
     if !Path::new(exe).exists() {
         return Err(format!("{exe} is not installed"));
     }
@@ -29,8 +42,7 @@ pub fn tool(exe: &str, args: &[&str], session: bool) -> Result<String, String> {
         c.env("LC_ALL", "C");
     }
     let out = c.output().map_err(|e| format!("{exe}: {e}"))?;
-    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if out.status.success() { Ok(tail(&text, 40)) } else { Err(tail(&text, 20)) }
+    Ok((String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned(), out.status.success()))
 }
 
 fn respond(label: &str, r: Result<String, String>) -> Response {
@@ -40,19 +52,56 @@ fn respond(label: &str, r: Result<String, String>) -> Response {
     }
 }
 
+/// The name of the account that started the helper (never root).
+pub fn caller_account() -> Result<String, String> {
+    use crate::games::{user_name, valid_name};
+    let uid = super::caller_uid().filter(|u| *u != 0).ok_or("couldn't tell which account asked for this")?;
+    user_name(Path::new("/"), uid)
+        .or_else(|| tool_out("/usr/bin/id", &["-nu", &uid.to_string()], false).ok().map(|o| o.trim().to_string()).filter(|n| valid_name(n)))
+        .ok_or_else(|| "couldn't find the name of your account".to_string())
+}
+
+const FLATPAK: &str = "/usr/bin/flatpak";
+const RUNUSER: &str = "/usr/sbin/runuser";
+
+/// Flatpak apps installed for one account live in that account's home
+/// folder, where root's `flatpak` does not look. The helper runs those
+/// commands as the account that asked.
+pub fn flatpak_as_caller(args: &[&str]) -> Result<String, String> {
+    let user = caller_account()?;
+    let mut full = vec!["-u", user.as_str(), "--", FLATPAK];
+    full.extend_from_slice(args);
+    tool_out(RUNUSER, &full, false)
+}
+
+/// The app ids in a `flatpak list --columns=application` answer.
+pub fn flatpak_ids(out: &str) -> Vec<String> {
+    out.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.contains(' ')).collect()
+}
+
+/// Uninstall one Flatpak app wherever it is installed: system-wide (as root)
+/// or for the account that asked.
+fn flatpak_uninstall(id: &str) -> Result<String, String> {
+    let system = tool_out(FLATPAK, &["list", "--system", "--app", "--columns=application"], false).map(|o| flatpak_ids(&o)).unwrap_or_default();
+    if system.iter().any(|a| a == id) {
+        return tool(FLATPAK, &["uninstall", "--system", "--noninteractive", "-y", id], false);
+    }
+    if !super::io::is_root() {
+        return tool(FLATPAK, &["uninstall", "--user", "--noninteractive", "-y", id], true);
+    }
+    flatpak_as_caller(&["uninstall", "--user", "--noninteractive", "-y", id])
+}
+
 /// Create GameMode's group when it is missing and add the account that
 /// started the helper to it. Both names are checked and passed as separate
 /// arguments.
 fn gamemode_group_setup() -> Result<String, String> {
-    use crate::games::{gamemode_group, group_members, user_name, valid_name};
+    use crate::games::{gamemode_group, group_members};
     let root = Path::new("/");
     let Some(group) = gamemode_group(root) else {
         return Ok("This GameMode version needs no group.".into());
     };
-    let uid = super::caller_uid().filter(|u| *u != 0).ok_or("couldn't tell which account asked for this")?;
-    let user = user_name(root, uid)
-        .or_else(|| tool("/usr/bin/id", &["-nu", &uid.to_string()], false).ok().map(|o| o.trim().to_string()).filter(|n| valid_name(n)))
-        .ok_or("couldn't find the name of your account")?;
+    let user = caller_account()?;
     if group_members(root, &group).is_some_and(|m| m.contains(&user)) {
         return Ok(format!("{user} is already in the group {group}."));
     }
@@ -166,7 +215,7 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
             None => Response::err("no device"),
         },
         "linux.debloat.flatpak-remove" => match arg {
-            Some(id) => respond(label, tool("/usr/bin/flatpak", &["uninstall", "--system", "--noninteractive", "-y", id], false)),
+            Some(id) => respond(label, flatpak_uninstall(id)),
             None => Response::err("no app"),
         },
         "linux.debloat.snap-remove" => match arg {
@@ -190,9 +239,7 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
                     continue;
                 }
                 let res = match action {
-                    "linux.debloat.flatpak-remove" => {
-                        tool("/usr/bin/flatpak", &["uninstall", "--system", "--noninteractive", "-y", &r.id], false)
-                    }
+                    "linux.debloat.flatpak-remove" => flatpak_uninstall(&r.id),
                     "linux.debloat.snap-remove" => tool("/usr/bin/snap", &["remove", &r.id], false),
                     _ => tool("/usr/bin/apt-get", &["remove", "-y", &r.id], false),
                 };
@@ -248,6 +295,12 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn flatpak_list_lines_become_app_ids() {
+        let out = "com.github.tchx84.Flatseal\n  org.kde.kmines  \n\nerror: something went wrong\n";
+        assert_eq!(super::flatpak_ids(out), ["com.github.tchx84.Flatseal", "org.kde.kmines"]);
+    }
 
     #[test]
     fn temp_clean_skips_links_new_files_and_other_owners() {

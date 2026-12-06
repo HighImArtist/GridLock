@@ -2,7 +2,7 @@
 //! snap, Flatpak) and whether an apt removal would take anything else with it.
 
 use crate::debloat::Kind;
-use crate::linux::actions::tool;
+use crate::linux::actions::tool_out;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -47,24 +47,31 @@ pub fn parse_apt_sim(text: &str) -> Vec<String> {
 
 pub fn installed() -> Installed {
     let apt =
-        tool("/usr/bin/dpkg-query", &["-W", "-f", "${Package} ${db:Status-Abbrev}\n"], false).map(|s| parse_dpkg(&s)).unwrap_or_default();
-    let snap = tool("/usr/bin/snap", &["list"], false).map(|s| parse_snap(&s)).unwrap_or_default();
-    let flatpak = tool("/usr/bin/flatpak", &["list", "--app", "--columns=application"], true)
-        .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
-        .unwrap_or_default();
+        tool_out("/usr/bin/dpkg-query", &["-W", "-f", "${Package} ${db:Status-Abbrev}\n"], false).map(|s| parse_dpkg(&s)).unwrap_or_default();
+    let snap = tool_out("/usr/bin/snap", &["list"], false).map(|s| parse_snap(&s)).unwrap_or_default();
+    use crate::linux::actions::{flatpak_as_caller, flatpak_ids};
+    let mut flatpak: HashSet<String> =
+        tool_out("/usr/bin/flatpak", &["list", "--app", "--columns=application"], true).map(|s| flatpak_ids(&s).into_iter().collect()).unwrap_or_default();
+    // As root (the helper) that list has only system-wide apps: add the ones
+    // installed for the account that asked.
+    if crate::linux::io::is_root()
+        && let Ok(own) = flatpak_as_caller(&["list", "--user", "--app", "--columns=application"])
+    {
+        flatpak.extend(flatpak_ids(&own));
+    }
     Installed { apt, snap, flatpak }
 }
 
 /// Refuse an apt removal that is essential/required or would remove anything
 /// beyond the package itself (a dependency chain into the desktop).
 pub fn apt_removal_is_contained(pkg: &str) -> Result<(), String> {
-    let meta = tool("/usr/bin/dpkg-query", &["-W", "-f", "${Essential} ${Priority}", pkg], false)
+    let meta = tool_out("/usr/bin/dpkg-query", &["-W", "-f", "${Essential} ${Priority}", pkg], false)
         .map_err(|e| format!("can't read {pkg}'s package data: {e}"))?;
     let m = meta.to_ascii_lowercase();
     if m.contains("yes") || m.contains("required") || m.contains("important") {
         return Err(format!("{pkg} is an essential/required package; GridLock never removes it"));
     }
-    let sim = tool("/usr/bin/apt-get", &["-s", "remove", pkg], false).map_err(|e| format!("apt couldn't plan the removal: {e}"))?;
+    let sim = tool_out("/usr/bin/apt-get", &["-s", "remove", pkg], false).map_err(|e| format!("apt couldn't plan the removal: {e}"))?;
     let gone = parse_apt_sim(&sim);
     let extra: Vec<&String> = gone.iter().filter(|g| g.as_str() != pkg).collect();
     if !gone.iter().any(|g| g == pkg) {
