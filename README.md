@@ -31,7 +31,7 @@ undone, and anything it can't verify as safe, it refuses.
 | **FPS Boost** | Every switch labelled with what tests show for it ([EVIDENCE.md](EVIDENCE.md)); "Boost everything" turns on only the ones with evidence, one restore point per tweak |
 | **Game Profiles** | Settings bound to one game. Linux: Steam and Heroic games with per-game GameMode, MangoHud, NVIDIA Smooth Motion and threaded OpenGL, plus gaming readiness checks. Windows: per-game graphics card and fullscreen optimizations |
 | **MSI / IRQ Affinity** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
-| **DeBloater** | Windows: curated Appx removal and winget installer. Linux: curated Flatpak, Snap and APT |
+| **DeBloater** | Windows: curated Appx removal, winget installer, and removal of installed catalog programs through winget. Linux: curated Flatpak, Snap and APT |
 | **Restore Points** | Undo for every change, per bundle or everything at once |
 | **Troubleshooter** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux |
 | **Display & Monitors** | Resolution, refresh rate, primary display, HDR; layout changes revert after 15 s unless kept |

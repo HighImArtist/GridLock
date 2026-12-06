@@ -24,7 +24,12 @@ jobs:
       - name: Unit tests on Windows
         run: cargo test --locked -p gridlock-platform -p gridlock-core --lib
 
+      - name: Download watcher timing
+        if: always()
+        run: cargo test --locked -p gridlock-platform --lib armed_watch -- --nocapture
+
       - name: DeBloater remove-package round trip (winget)
+        if: always()
         env:
           GRIDLOCK_LIVE: '1'
         run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture

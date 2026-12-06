@@ -300,6 +300,11 @@ pub fn is_running() -> bool {
     lock(&RUNNING).is_some()
 }
 
+/// Files the watcher has handed to analysis (tests time the watcher with it,
+/// apart from how long the scan engines then take).
+#[cfg(test)]
+static HANDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub fn start(p: Arc<Platform>) -> Response {
     let mut r = lock(&RUNNING);
     if r.is_some() {
@@ -349,6 +354,8 @@ pub fn start(p: Arc<Platform>) -> Response {
             }
             for path in diff(&mut known, &mut pending, snapshot(&dirs2)) {
                 if looks_runnable(&path) {
+                    #[cfg(test)]
+                    HANDED.fetch_add(1, Ordering::Relaxed);
                     // A full queue means a flood: drop the surplus.
                     let _ = tx.try_send(path);
                 }
@@ -518,15 +525,27 @@ mod tests {
         assert!(start(p).ok);
         std::thread::sleep(Duration::from_millis(300));
         drain();
+        let handed_before = HANDED.load(Ordering::Relaxed);
         std::fs::write(dl.join("setup.exe"), b"MZ\0\0 pretend program").unwrap();
-        // Polling alone needs two 2 s rounds; the change watcher well under that.
+        // Polling alone needs two 2 s rounds; the change watcher hands the
+        // file to analysis well under that.
         let t = std::time::Instant::now();
+        let mut handed = false;
+        while t.elapsed() < Duration::from_millis(1900) && !handed {
+            std::thread::sleep(Duration::from_millis(50));
+            handed = HANDED.load(Ordering::Relaxed) > handed_before;
+        }
+        let hand_off = t.elapsed();
+        // The verdict follows once the engines are done; on a real Windows
+        // that includes a Defender scan, so it gets its own, longer limit.
         let mut seen = false;
-        while t.elapsed() < Duration::from_millis(1900) && !seen {
+        while t.elapsed() < Duration::from_secs(60) && !seen {
             std::thread::sleep(Duration::from_millis(50));
             seen = drain().iter().any(|e| e.action.ends_with("INTERCEPTED"));
         }
+        println!("watcher handed the file over after {hand_off:?}, verdict after {:?}", t.elapsed());
         stop();
-        assert!(seen, "no verdict within 1.9 s of the download");
+        assert!(handed, "the watcher did not hand the download to analysis within 1.9 s");
+        assert!(seen, "no verdict within 60 s of the download");
     }
 }

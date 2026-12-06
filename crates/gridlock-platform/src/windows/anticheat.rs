@@ -338,6 +338,15 @@ struct DetectOutcome {
 /// *installed* (with evidence + running flag), plus any probe errors so callers
 /// can fail closed on an inconclusive scan. A *definitive* Absent clears a
 /// signal; only a real Error sets `probe_failed`.
+/// Every installed service's key name, lower-cased. The registry keeps the
+/// case the installer used (`EasyAntiCheat`, `atvi-randgrid_sr`), and the
+/// catalog's `service_contains` tokens are lower-case, so the names have to
+/// be folded before they are compared. (Found by the first test run on a real
+/// Windows machine: without this a differently-cased service was missed.)
+fn service_names() -> Option<Vec<String>> {
+    restore::reg_subkey_names(SERVICES_KEY.trim_end_matches('\\')).map(|v| v.into_iter().map(|n| n.to_ascii_lowercase()).collect())
+}
+
 fn probe() -> DetectOutcome {
     // No process list = an inconclusive probe (fail closed), never "none running".
     let procs_read = running_process_names();
@@ -353,7 +362,7 @@ fn probe() -> DetectOutcome {
     // One enumeration of the whole service list, shared by every product's
     // `service_contains` tokens. None ⇒ the key could not be read at all, which
     // is a probe failure (fail closed) rather than "no services installed".
-    let all_services = restore::reg_subkey_names(SERVICES_KEY.trim_end_matches('\\'));
+    let all_services = service_names();
     if all_services.is_none() {
         probe_failed = true;
         probe_errors.push("services key (enumeration error)".to_string());
@@ -576,9 +585,17 @@ mod tests {
     fn service_enumeration_is_readable() {
         // The new signal is useless if the enumeration itself fails — that would
         // silently fail the gate closed forever. Every Windows box has services.
-        let names = restore::reg_subkey_names("HKLM:\\SYSTEM\\CurrentControlSet\\Services").expect("services key must enumerate");
-        assert!(names.len() > 50, "implausibly few services: {}", names.len());
+        let names = service_names().expect("services key must enumerate");
+        // Wine ships about 30 services; a real Windows has hundreds.
+        assert!(names.len() > 20, "implausibly few services: {}", names.len());
         assert!(names.iter().all(|n| n == &n.to_ascii_lowercase()), "names must be lower-cased for substring matching");
+        // The raw registry names are mixed-case on a real Windows, which is
+        // why they are folded: a token must match whatever case was installed.
+        let raw = restore::reg_subkey_names(SERVICES_KEY.trim_end_matches('\\')).expect("raw names");
+        assert_eq!(raw.len(), names.len());
+        for (r, n) in raw.iter().zip(&names) {
+            assert!(r.eq_ignore_ascii_case(n));
+        }
     }
 
     #[test]
