@@ -57,6 +57,9 @@ pub enum Target {
     /// One key of GridLock's global profile in the user's NVIDIA application
     /// profiles file (Linux, `~/.nv/nvidia-application-profiles-rc`).
     NvAppProfile { key: String },
+    /// One key of a per-user desktop settings file under `~/.config` (KDE's
+    /// INI format): `file` like `kwinrc`, `group` without brackets.
+    UserIni { file: String, group: String, key: String },
 }
 
 impl Target {
@@ -82,6 +85,7 @@ impl Target {
             Target::Qdisc { iface } => format!("qdisc:{iface}"),
             Target::NvDrs { setting } => format!("nvdrs:{setting:#010x}"),
             Target::NvAppProfile { key } => format!("nvprofile:{key}"),
+            Target::UserIni { file, group, key } => format!("ini:{file}:{group}:{key}"),
         }
     }
 }
@@ -107,6 +111,7 @@ impl fmt::Display for Target {
             Target::Qdisc { iface } => write!(f, "queueing discipline ({iface})"),
             Target::NvDrs { setting } => write!(f, "NVIDIA 3D setting {setting:#010x} (global profile)"),
             Target::NvAppProfile { key } => write!(f, "NVIDIA application profile key {key}"),
+            Target::UserIni { file, group, key } => write!(f, "~/.config/{file} [{group}] {key}"),
         }
     }
 }

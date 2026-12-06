@@ -126,3 +126,22 @@ PC. All cargo commands at `nice -n 19 ionice -c3 … -j 4`.
 | `cargo check --workspace --target x86_64-pc-windows-gnu` | ok |
 | `cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu` | ok, no warnings |
 | Windows exe link / runtime | not done (as above); see SECURITY.md for the Windows checks |
+
+## Verification for 1.1.0 (2026-12-06, toolchain 1.98.1)
+
+Simulation, fake roots, fixture files and unit tests only. Nothing was
+applied to this PC; its Steam and Heroic files were read, never written.
+All cargo commands at `nice -n 19 … -j 4` (a game was running).
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` (Linux) | ok: 270 passed (app 4, core 43, gpu 11, platform 212), 1 capture test and 2 live tests ignored |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` (Linux) | ok |
+| `cargo fmt --all --check` | ok |
+| `cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings` | ok |
+| Windows test programs under Proton 11.0 wine | platform 192 passed, 1 failed (`windows::anticheat::tests::service_enumeration_is_readable`: wine has 29 services, the test expects a real Windows count; same as 1.0.1); core 41 passed; app 1 passed |
+| `gridlock --probe` on this PC | read-only: found Steam (snap) with 1 game and Heroic (Flatpak) with 2 games, and reported GameMode missing while Heroic has it switched on for 2 games |
+| Offscreen captures | Game FPS Boost, Game Profiles and System Tweaks on Linux (this PC, read-only) and on the Windows build under wine (simulation) |
+
+Not run: the apt install of GameMode or MangoHud, any write to a real
+launcher file, any KDE setting on the live desktop, anything on real Windows.

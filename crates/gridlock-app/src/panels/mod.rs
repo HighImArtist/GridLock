@@ -1,7 +1,8 @@
-//! The 18 panels (legacy layout) and the parts they share: tweak rows,
+//! The 19 panels (the legacy 18 and Game Profiles) and the parts they share: tweak rows,
 //! lever editors, action rows, tabs, findings, small formatting helpers.
 
 pub mod displays;
+pub mod games;
 pub mod hardware;
 pub mod latency;
 pub mod nvcpl;
@@ -39,6 +40,7 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         Panel::Registry => optimize::registry(app, ui, acts),
         Panel::Latency => optimize::latency(app, ui, acts),
         Panel::Fps => optimize::fps(app, ui, acts),
+        Panel::Games => games::page(app, ui, acts),
         Panel::Debloat => optimize::debloat(app, ui, acts),
         Panel::Troubleshoot => repair::troubleshoot(app, ui, acts),
         Panel::Theme => repair::theme(app, ui, acts),
@@ -51,6 +53,7 @@ pub fn tab_for(panel: &str, group: &str) -> Option<&'static str> {
         ("tweaks" | "registry", "safe") => "safe",
         ("tweaks" | "registry", "advanced") => "advanced",
         ("tweaks" | "registry", "caution") => "caution",
+        ("tweaks", "desktop") => "desktop",
         ("nvidia", "perf_gpu" | "perf_win") => "performance",
         ("nvidia", "quality") => "quality",
         ("amd", "cpu") => "cpu",
@@ -177,6 +180,7 @@ fn tab_icon(id: &str) -> Option<&'static str> {
         "safe" => SHIELD_CHECK,
         "advanced" => SLIDERS_HORIZONTAL,
         "caution" => TRIANGLE_ALERT,
+        "desktop" => MONITOR,
         "apps" | "install" => DOWNLOAD,
         "manage" => PACKAGE_MINUS,
         "diagnose" => STETHOSCOPE,
@@ -279,9 +283,21 @@ fn meta_line(tier: Tier, privilege: Privilege, persistence: Persistence, reboot:
 }
 
 pub fn tweak_row(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<Action>) {
+    tweak_row_ev(app, ui, t, acts, false);
+}
+
+/// A tweak row; with `evidence` it also carries what tests show about it
+/// (`gridlock_platform::evidence`): a tag after the name and the finding with
+/// its source under the description. Used on Game FPS Boost.
+pub fn tweak_row_ev(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<Action>, evidence: bool) {
+    use gridlock_platform::evidence::Level;
     let (tag_text, tag_color, on, reason) = state_of(t);
     let meta = meta_line(t.tier, t.privilege, t.persistence, t.needs_reboot, t.needs_relog);
+    let ev = if evidence { gridlock_platform::evidence::of(&t.id) } else { None };
     let mut desc = t.desc.clone();
+    if let Some(e) = ev {
+        desc.push_str(&format!("\nTested: {} ({})", e.finding, e.source));
+    }
     if let Some(r) = &reason {
         desc.push_str("\n→ ");
         desc.push_str(r);
@@ -292,6 +308,9 @@ pub fn tweak_row(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<A
     let needs_helper = t.privilege == Privilege::Admin && helper.is_err();
     let busy = app.busy.is_some();
     let mut tags = Vec::new();
+    if let Some(e) = ev {
+        tags.push((e.level.label().to_string(), if e.level == Level::Measured { GREEN } else { TEXT3 }));
+    }
     if needs_helper {
         tags.push(("needs admin".to_string(), ORANGE));
     }

@@ -55,6 +55,18 @@ impl LinuxIo {
         Ok(home.join(".nv/nvidia-application-profiles-rc"))
     }
 
+    /// One of the user's desktop settings files and its text ("" when it
+    /// does not exist yet). A link or folder in its place is refused.
+    fn user_ini(&self, file: &str) -> Result<(PathBuf, String), String> {
+        let path = super::kde::config_dir(&self.root, self.simulated)?.join(file);
+        match fs::symlink_metadata(&path) {
+            Ok(m) if !m.file_type().is_file() => Err(format!("{} isn't a regular file, so GridLock leaves it alone", path.display())),
+            Ok(m) if m.len() > 4 * 1024 * 1024 => Err(format!("{} is too large to be a settings file", path.display())),
+            Ok(_) => fs::read_to_string(&path).map(|t| (path, t)).map_err(|e| e.to_string()),
+            Err(_) => Ok((path, String::new())),
+        }
+    }
+
     fn nv_profiles(&self) -> Result<serde_json::Value, String> {
         let f = self.nv_profiles_path()?;
         match fs::symlink_metadata(&f) {
@@ -342,6 +354,10 @@ impl SystemIo for LinuxIo {
                 let doc = self.nv_profiles()?;
                 Ok(crate::nvcpl::rc_get(&doc, key).map(Value::Text))
             }
+            Target::UserIni { file, group, key } => {
+                allow::check(t).map_err(|e| e.to_string())?;
+                super::kde::ini_get(&self.user_ini(file)?.1, group, key).map(|v| v.map(Value::Text))
+            }
             Target::Registry { .. }
             | Target::WindowsPowerScheme
             | Target::WindowsPowerSetting { .. }
@@ -378,6 +394,25 @@ impl SystemIo for LinuxIo {
                     return fs::write(self.sim(&format!("wifi-powersave-{iface}")), s).map_err(|e| e.to_string());
                 }
                 self.run(IW, &["dev", iface, "set", "power_save", s], None).map(|_| ())
+            }
+            (Target::UserIni { file, group, key }, v) => {
+                let v = match v {
+                    None => None,
+                    // Restoring puts back whatever was there; a new value
+                    // must be one GridLock writes for this key.
+                    Some(Value::Text(s)) if !s.chars().any(char::is_control) => Some(s.as_str()),
+                    Some(other) => return Err(format!("{other:?} isn't a value for {key}")),
+                };
+                if is_root() {
+                    return Err("this is a setting of your own account; it is never changed as root".into());
+                }
+                let (path, text) = self.user_ini(file)?;
+                let new = super::kde::ini_set(&text, group, key, v)?;
+                let dir = path.parent().ok_or("no folder")?;
+                fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                let tmp = dir.join(format!(".{file}.gridlock-tmp"));
+                fs::write(&tmp, new).map_err(|e| e.to_string())?;
+                fs::rename(&tmp, &path).map_err(|e| e.to_string())
             }
             (Target::NvAppProfile { key }, v) => {
                 let v = match v {

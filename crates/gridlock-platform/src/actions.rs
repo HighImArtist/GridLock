@@ -584,6 +584,15 @@ pub const ACTIONS: &[ActionSpec] = &[
         false,
     ),
     arg(a(
+        "linux.gaming.install",
+        L,
+        "games",
+        "tools",
+        "Install a gaming tool",
+        "Installs GameMode or MangoHud from your distribution's own package source (apt).",
+        true,
+    )),
+    arg(a(
         "linux.app.flatpak-install",
         L,
         "tweaks",
@@ -640,6 +649,8 @@ pub const CURATED_ARGS: &[(&str, &str, &str)] = &[
     ("win.pack", "device", "Hardware and devices"),
     ("win.pack", "keyboard", "Keyboard"),
     // Linux Flathub installer (the winget list, Linux edition)
+    ("linux.gaming.install", "gamemode", "GameMode"),
+    ("linux.gaming.install", "mangohud", "MangoHud"),
     ("linux.app.flatpak-install", "com.brave.Browser", "Brave Browser"),
     ("linux.app.flatpak-install", "com.valvesoftware.Steam", "Steam"),
     ("linux.app.flatpak-install", "com.spotify.Client", "Spotify"),

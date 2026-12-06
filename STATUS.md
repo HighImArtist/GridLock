@@ -1,6 +1,6 @@
 # GridLock — status
 
-Updated 2026-12-04 (security review fixes: [SECURITY.md](SECURITY.md)).
+Updated 2026-12-06 (version 1.1; security review fixes of 2026-12-04: [SECURITY.md](SECURITY.md)).
 Architecture and safety model: [ARCHITECTURE.md](ARCHITECTURE.md). Live
 tests on the development PC: [TESTLOG.md](TESTLOG.md).
 
@@ -13,6 +13,25 @@ nothing has run on AMD hardware.** The Windows exe is built and linked by
 the release workflow on a Windows runner (v1.0.0: install, `--probe` and
 uninstall passed there) and locally with `cargo xwin`; its UI runs offscreen
 under wine in simulation. None of its system changes have run on Windows.
+
+## New in 1.1 (2026-12-06)
+
+Sources for every claim: [EVIDENCE.md](EVIDENCE.md).
+
+| Feature | Linux | Windows |
+|---|---|---|
+| Evidence labels on Game FPS Boost; "Boost everything" limited to switches with evidence | done, tested | done, tested under wine |
+| Game Profiles page | done: Steam (native, snap, Flatpak) and Heroic (native, Flatpak), four options per game; tested on fixture files and read-only on this PC | done: per-game fullscreen optimizations and graphics card; registry round trip tested under wine |
+| Gaming readiness checks, install GameMode or MangoHud | done; the install itself (apt) was not run | not applicable |
+| Desktop switches | 4 KDE Plasma switches, tested on fake settings files | 6 added registry switches, policy-checked |
+
+Deviation: "Boost everything" no longer turns on the switches without a
+measured gain (10 on Windows, swappiness on Linux). They remain as single
+switches in their own section.
+
+Not done in 1.1: no new overclocking levers (nothing further had evidence
+behind it), no frame cap, no gamescope options, and the Windows kill switch
+is still WireGuard's own.
 
 ## Feature parity with the legacy app (README modules + the extra pages)
 

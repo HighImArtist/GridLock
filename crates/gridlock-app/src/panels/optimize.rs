@@ -8,6 +8,7 @@ use gridlock_core::snapshot::SnapshotEntry;
 use gridlock_core::target::show;
 
 const TIERS: &[(&str, &str)] = &[
+    ("desktop", "How the desktop looks and behaves. Your own account's settings, nothing system-wide."),
     ("safe", "Nothing here can break anything."),
     ("advanced", "Changes how the system behaves in ways most people want."),
     ("caution", "Each of these gives something up. Read the description first."),
@@ -45,8 +46,11 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     );
     #[cfg(windows)]
     restore_point_card(app, ui, acts);
-    let items =
-        with_content(app, "tweaks", &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution"), ("apps", "App installer")]);
+    let items = with_content(
+        app,
+        "tweaks",
+        &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution"), ("desktop", "Desktop"), ("apps", "App installer")],
+    );
     let items = &items[..];
     let t = tabs(ui, app, Panel::Tweaks, items, acts);
     if let Some((_, note)) = TIERS.iter().find(|(id, _)| *id == t) {
@@ -279,7 +283,7 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header_actions(
         ui,
         "Game FPS Boost",
-        "The switches that measurably help games, in one place. Each one is reversible on its own.",
+        "Every switch says what tests actually show for it. Boost everything turns on only the ones with evidence; each is reversible on its own.",
         |ui| {
             if let Some(b) = bundle
                 && button(ui, Btn::Primary, Some(crate::icons::ZAP), "Boost everything", ready && !busy).clicked()
@@ -337,9 +341,59 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         bundle.map(|b| b.description).unwrap_or("Turns on every switch on this page."),
     );
     ui.add_space(10.0);
+    // Rows with evidence, by group; then the ones no test backs; then what
+    // GridLock leaves out on purpose.
+    let proven = |t: &&crate::app::TweakView| gridlock_platform::evidence::in_bundle(&t.id);
     for (g, title) in FPS_SECTIONS {
-        tweak_section(app, ui, title, "fps", g, acts);
+        let rows: Vec<_> = tweaks_at(app, "fps", g).into_iter().filter(proven).collect();
+        let levers = levers_at(app, "fps", g);
+        let n = rows.len() + levers.len();
+        if n == 0 {
+            continue;
+        }
+        section(
+            ui,
+            title,
+            |ui| meta(ui, &format!("{n} setting{}", if n == 1 { "" } else { "s" })),
+            |ui| {
+                for t in &rows {
+                    tweak_row_ev(app, ui, t, acts, true);
+                }
+                for l in &levers {
+                    lever_row(app, ui, l, acts);
+                }
+            },
+        );
+        ui.add_space(10.0);
     }
+    let unproven: Vec<_> = FPS_SECTIONS.iter().flat_map(|(g, _)| tweaks_at(app, "fps", g)).filter(|t| !proven(t)).collect();
+    if !unproven.is_empty() {
+        section_count(
+            ui,
+            Some(crate::icons::INFO),
+            "No measured FPS gain",
+            &format!("{} setting{}", unproven.len(), if unproven.len() == 1 { "" } else { "s" }),
+            |_| {},
+            |ui| {
+                card_sub(
+                    ui,
+                    "Widely recommended, and the old GridLock had them. Checked against vendor documentation and published tests, none of them shows more FPS. They are harmless and stay available as switches, but Boost everything leaves them alone.",
+                );
+                for t in &unproven {
+                    tweak_row_ev(app, ui, t, acts, true);
+                }
+            },
+        );
+        ui.add_space(10.0);
+    }
+    section_full_icon(ui, crate::icons::INFO, "Not offered on purpose", "", |ui| {
+        card_sub(ui, "Common advice that GridLock leaves out, with the reason.");
+        let win = cfg!(windows);
+        for n in gridlock_platform::evidence::NOT_SHIPPED.iter().filter(|n| n.windows.is_none_or(|w| w == win)) {
+            row(ui, n.name, n.why, |_| {});
+        }
+    });
+    ui.add_space(10.0);
     crate::panels::proofrun::section(app, ui, "fps-boost", "FPS Boost", acts);
 }
 

@@ -5,6 +5,7 @@ pub mod cpu;
 pub mod firewall;
 pub mod helper_client;
 pub mod io;
+pub mod kde;
 pub mod packages;
 pub mod security;
 pub mod tweaks;

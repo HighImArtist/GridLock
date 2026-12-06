@@ -2,7 +2,7 @@
 
 > System optimizer · Security hardener · VPN manager, for Linux and Windows
 
-![Version](https://img.shields.io/badge/version-1.0.1-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-informational)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -27,8 +27,9 @@ undone, and anything it can't verify as safe, it refuses.
 | **NVIDIA Optimizer** | Latency and image-quality levers, GPU selector, driver info, before/after FPS proof |
 | **AMD Optimizer** | Linux: amdgpu performance level, power profile and cap, X3D cache mode, EPP. Windows: detection, Ryzen core parking, ULPS |
 | **Overclock Suite** | Hardware-scanned, clamped GPU profiles and throttle status; out-of-range input is refused, never silently clamped |
-| **System Tweaks** | Windows: allowlisted registry catalog. Linux: runtime tweaks (power profile, swappiness, split-lock, I/O scheduler, sysctl hardening, ...) |
-| **FPS Boost** | One-click bundles ("Gaming", "Basic hardening", "FPS boost", "Privacy basics"), one restore point per tweak |
+| **System Tweaks** | Windows: allowlisted registry catalog. Linux: runtime tweaks (power profile, swappiness, split-lock, I/O scheduler, sysctl hardening, ...) and KDE Plasma desktop switches |
+| **FPS Boost** | Every switch labelled with what tests show for it ([EVIDENCE.md](EVIDENCE.md)); "Boost everything" turns on only the ones with evidence, one restore point per tweak |
+| **Game Profiles** | Settings bound to one game. Linux: Steam and Heroic games with per-game GameMode, MangoHud, NVIDIA Smooth Motion and threaded OpenGL, plus gaming readiness checks. Windows: per-game graphics card and fullscreen optimizations |
 | **MSI / IRQ Affinity** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
 | **DeBloater** | Windows: curated Appx removal and winget installer. Linux: curated Flatpak, Snap and APT |
 | **Restore Points** | Undo for every change, per bundle or everything at once |
@@ -133,7 +134,7 @@ gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new 
 
 ## Status
 
-- **Tested on Linux** (Kubuntu, NVIDIA): 234 automated tests, plus live tests on
+- **Tested on Linux** (Kubuntu, NVIDIA): 270 automated tests, plus live tests on
   real hardware. Each change was applied, verified, rolled back and confirmed
   back at its original value. See [TESTLOG.md](TESTLOG.md).
 - **Windows:** the code compiles for Windows, but has not been run there yet.

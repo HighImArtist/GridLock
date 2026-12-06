@@ -176,6 +176,11 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
                 Response::err(format!("Removed {}, failed: {}", ok.len(), failed.join("; ")))
             }
         }
+        // The argument is one of the two curated package names.
+        "linux.gaming.install" => match arg {
+            Some(pkg) => respond(label, tool("/usr/bin/apt-get", &["install", "-y", "--no-install-recommends", pkg], false)),
+            None => Response::err("no package"),
+        },
         "linux.app.flatpak-install" => match arg {
             Some(id) => {
                 let fp = "/usr/bin/flatpak";

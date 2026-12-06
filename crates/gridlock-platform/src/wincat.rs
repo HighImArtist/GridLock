@@ -141,6 +141,14 @@ pub struct RegW {
 #[path = "wincat_data.rs"]
 mod data;
 pub use data::REG_TWEAKS;
+#[path = "wincat_extra.rs"]
+mod extra;
+pub use extra::EXTRA_TWEAKS;
+
+/// Every registry switch: the ported legacy rows, then the 1.1 additions.
+pub fn reg_specs() -> impl Iterator<Item = &'static RegSpec> {
+    REG_TWEAKS.iter().chain(EXTRA_TWEAKS)
+}
 
 fn spec_tier(places: &[(&str, &str)]) -> Tier {
     match places.iter().map(|(_, g)| *g).find(|g| matches!(*g, "safe" | "advanced" | "caution")) {
@@ -190,7 +198,7 @@ pub fn catalog(available_schemes: Vec<String>) -> Vec<Box<dyn Tweak>> {
     use Category::*;
     use Tier::*;
     let t = |meta: TweakMeta, kind: Kind| -> Box<dyn Tweak> { Box::new(WinTweak { meta, kind }) };
-    let mut v: Vec<Box<dyn Tweak>> = REG_TWEAKS.iter().map(from_spec).collect();
+    let mut v: Vec<Box<dyn Tweak>> = reg_specs().map(from_spec).collect();
     v.extend([
         // FPS Boost's "High Performance power plan" row.
         t(
@@ -244,6 +252,8 @@ pub fn fps_bundle_ids(dual_ccd_x3d: bool) -> Vec<String> {
         .filter(|s| s.places.iter().any(|(p, _)| *p == "fps"))
         .filter(|s| !(dual_ccd_x3d && s.id == "gamemode"))
         .map(|s| format!("win.{}", s.id))
+        // Only rows with evidence behind them (see `evidence.rs`).
+        .filter(|id| crate::evidence::in_bundle(id))
         .collect();
     if !dual_ccd_x3d {
         ids.push("win.power.high-performance".into());
@@ -254,7 +264,7 @@ pub fn fps_bundle_ids(dual_ccd_x3d: bool) -> Vec<String> {
 pub const BUNDLES: &[crate::Bundle] = &[crate::Bundle {
     id: "win.bundle.fps",
     name: "Boost everything",
-    description: "Turns on every switch on this page and the High Performance power plan. Each change gets its own restore point; Revert all puts every one back. HAGS needs a restart.",
+    description: "Turns on the switches that have evidence behind them (Game Mode, background recording off, HAGS) and the High Performance power plan. Rows without a measured gain are left alone. Each change gets its own restore point; Revert all puts every one back. HAGS needs a restart.",
     tweaks: &[],
 }];
 
@@ -452,7 +462,10 @@ mod tests {
         }
         for x3d in [false, true] {
             let ids = fps_bundle_ids(x3d);
-            assert!(ids.len() >= 12, "{}", ids.len());
+            // Game Mode, both recording switches, HAGS and the power plan;
+            // on a dual-CCD X3D neither Game Mode nor the plan.
+            assert_eq!(ids.len(), if x3d { 3 } else { 5 }, "{ids:?}");
+            assert!(!ids.iter().any(|i| i == "win.fps-prisep"), "unproven rows stay out");
             for id in &ids {
                 assert!(cat.iter().any(|t| &t.meta().id == id), "unknown tweak {id}");
             }
@@ -470,6 +483,33 @@ mod tests {
         }
         let hags = REG_TWEAKS.iter().find(|s| s.id == "hags").unwrap();
         assert!(hags.places.iter().any(|(p, _)| *p == "fps") && hags.places.iter().any(|(p, _)| *p == "nvidia"));
+    }
+
+    #[test]
+    fn the_added_rows_are_unique_allowed_and_off_the_fps_page() {
+        let legacy: HashSet<&str> = REG_TWEAKS.iter().map(|s| s.id).collect();
+        let mut seen = HashSet::new();
+        for s in EXTRA_TWEAKS {
+            assert!(!legacy.contains(s.id) && seen.insert(s.id), "{}", s.id);
+            assert!(s.places.iter().all(|(p, _)| *p != "fps"), "{} claims no FPS gain", s.id);
+            assert!(!s.writes.is_empty() && !s.desc.is_empty());
+            for w in s.writes {
+                assert!(crate::winreg_policy::check(w.key, w.name).is_ok(), "{}\\{}", w.key, w.name);
+                assert!(!w.dword || w.value.parse::<u32>().is_ok(), "{}", s.id);
+                // No legacy row writes the same value.
+                assert!(
+                    !REG_TWEAKS
+                        .iter()
+                        .flat_map(|l| l.writes)
+                        .any(|l| l.key.eq_ignore_ascii_case(w.key) && l.name.eq_ignore_ascii_case(w.name)),
+                    "{} repeats a legacy write",
+                    s.id
+                );
+            }
+        }
+        assert_eq!(reg_specs().count(), 72 + EXTRA_TWEAKS.len());
+        let cat = catalog(Vec::new());
+        assert!(cat.iter().any(|t| t.meta().id == "win.x-utc-clock"));
     }
 
     #[test]

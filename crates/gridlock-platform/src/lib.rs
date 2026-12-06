@@ -21,6 +21,8 @@ pub mod actions;
 pub mod cpuinfo;
 pub mod debloat;
 pub mod display;
+pub mod evidence;
+pub mod games;
 pub mod irq;
 pub mod latency;
 #[cfg(target_os = "linux")]
@@ -36,6 +38,7 @@ pub mod windows;
 pub mod winenv;
 pub mod winhandoff;
 pub mod winpower;
+pub mod winprofile;
 pub mod winreg_policy;
 pub mod winscripts;
 pub mod winsim;
@@ -439,34 +442,7 @@ impl Platform {
     /// Gaming helpers present on the system.
     pub fn gaming_checks(&self) -> Vec<Check> {
         #[cfg(target_os = "linux")]
-        {
-            let has = |p: &str| self.root.join(p).exists();
-            let gm_running = !linux::tweaks::running(&self.root, &["gamemoded"]).is_empty();
-            vec![
-                match (has("usr/bin/gamemoded"), gm_running) {
-                    (true, true) => Check::new(
-                        "Feral GameMode",
-                        CheckState::Pass,
-                        "installed and running; add `gamemoderun %command%` to a game's Steam launch options",
-                    ),
-                    (true, false) => Check::new(
-                        "Feral GameMode",
-                        CheckState::Pass,
-                        "installed (starts on demand); add `gamemoderun %command%` to a game's Steam launch options",
-                    ),
-                    _ => Check::new(
-                        "Feral GameMode",
-                        CheckState::Warn,
-                        "not installed — it applies CPU/GPU/scheduler tweaks only while a game runs (package: gamemode)",
-                    ),
-                },
-                if has("usr/bin/mangohud") {
-                    Check::new("MangoHud", CheckState::Pass, "installed; `mangohud %command%` shows FPS and frame times")
-                } else {
-                    Check::new("MangoHud", CheckState::Warn, "not installed — the Linux FPS / frame-time overlay (package: mangohud)")
-                },
-            ]
-        }
+        return games::readiness(self);
         #[cfg(windows)]
         return wincat::gaming_checks(&|k: &str, n: &str| self.io.reg(k, n));
     }
@@ -707,14 +683,62 @@ mod tests {
         let p = Platform::simulated(t.path().to_path_buf());
         let r = p.run_admin(Request::ApplyBundle { id: "linux.bundle.gaming".into() }, None);
         assert!(r.ok, "{}", r.message);
-        assert!(r.message.starts_with("Applied 2"), "{}", r.message);
+        // Swappiness has no measured FPS gain, so the bundle leaves it alone.
+        assert!(r.message.starts_with("Applied 1"), "{}", r.message);
         assert!(r.message.contains("skipped 1"), "{}", r.message);
         assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/max_map_count")).unwrap(), "1048576");
-        assert!(p.admin_store().entries_for("linux.vm.swappiness").unwrap().len() == 1);
+        assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/swappiness")).unwrap(), "60\n");
+        assert!(p.admin_store().entries_for("linux.vm.max-map-count").unwrap().len() == 1);
         assert!(!p.run_admin(Request::ApplyBundle { id: "nope".into() }, None).ok);
         let r = p.run_admin(Request::RollbackAll, None);
         assert!(r.ok, "{}", r.message);
-        assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/swappiness")).unwrap(), "60");
+        assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/max_map_count")).unwrap(), "65530");
+    }
+
+    #[test]
+    fn kde_switches_change_one_line_and_restore_it() {
+        let t = tempfile::tempdir().unwrap();
+        let w = |p: &str, s: &str| {
+            let f = t.path().join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, s).unwrap();
+        };
+        let kwinrc = "[Compositing]\nAllowTearing=true\n\n[Plugins]\nblurEnabled=true\n\n[Xwayland]\nScale=1\n";
+        w("home/.config/kwinrc", kwinrc);
+        let p = Platform::simulated(t.path().to_path_buf());
+        // Without Plasma the switches are not offered at all.
+        assert!(!p.catalog(&[]).iter().any(|t| t.meta().id.starts_with("linux.kde.")));
+        w("usr/bin/plasmashell", "");
+        let cat = p.catalog(&[]);
+        let get = |id: &str| cat.iter().find(|t| t.meta().id == id).unwrap_or_else(|| panic!("{id}"));
+        let rd = |f: &str| std::fs::read_to_string(t.path().join("home/.config").join(f)).unwrap();
+
+        let blur = get("linux.kde.blur-off");
+        assert!(matches!(blur.detect(p.io()), gridlock_core::tweak::Detection::NotApplied { .. }));
+        blur.apply(p.io(), &p.user_store()).unwrap();
+        assert_eq!(rd("kwinrc"), kwinrc.replace("blurEnabled=true", "blurEnabled=false"));
+        assert!(matches!(blur.detect(p.io()), gridlock_core::tweak::Detection::Applied));
+
+        // A file that does not exist yet is created with just that setting.
+        let splash = get("linux.kde.splash-off");
+        splash.apply(p.io(), &p.user_store()).unwrap();
+        assert_eq!(rd("ksplashrc"), "[KSplash]\nEngine=none\nTheme=None\n");
+        get("linux.kde.baloo-off").apply(p.io(), &p.user_store()).unwrap();
+        assert_eq!(rd("baloofilerc"), "[Basic Settings]\nIndexing-Enabled=false\n");
+
+        blur.rollback(p.io(), &p.user_store()).unwrap();
+        splash.rollback(p.io(), &p.user_store()).unwrap();
+        assert_eq!(rd("kwinrc"), kwinrc);
+        assert_eq!(rd("ksplashrc"), "[KSplash]\n", "the keys are gone again");
+
+        // A key the administrator locked is left alone.
+        w("home/.config/kdeglobals", "[KDE]\nAnimationDurationFactor[$i]=1\n");
+        assert!(get("linux.kde.animations-instant").apply(p.io(), &p.user_store()).is_err());
+        assert_eq!(rd("kdeglobals"), "[KDE]\nAnimationDurationFactor[$i]=1\n");
+        // Other files in ~/.config are outside the allowlist.
+        let other = gridlock_core::Target::UserIni { file: "kwinrc".into(), group: "Plugins".into(), key: "evilEnabled".into() };
+        assert!(p.io().check(&other).is_err());
+        assert!(p.io().write(&other, Some(&gridlock_core::Value::text("true"))).is_err());
     }
 
     #[test]

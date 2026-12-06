@@ -56,6 +56,15 @@ pub fn query(p: &Platform, key: &str) -> Value {
         "mb.status" => gridlock_platform::windows::compat::block_on(gridlock_platform::windows::malwarebytes::mb_status()),
         #[cfg(windows)]
         "mb.detections" => gridlock_platform::windows::compat::block_on(gridlock_platform::windows::malwarebytes::mb_detections()),
+        #[cfg(target_os = "linux")]
+        "games" => {
+            let f = gridlock_platform::games::facts(p);
+            json!({
+                "ok": true,
+                "report": gridlock_platform::games::report(p),
+                "facts": { "host_gamemode": f.host_gamemode, "host_mangohud": f.host_mangohud },
+            })
+        }
         "cpu.throttle" => gridlock_platform::cpuinfo::throttle(p),
         #[cfg(target_os = "linux")]
         "amd.cpu" => gridlock_platform::cpuinfo::amd_cpu(p),

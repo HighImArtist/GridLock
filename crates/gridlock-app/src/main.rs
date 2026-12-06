@@ -110,6 +110,8 @@ mod ui_tests {
         w(r, &format!("{d}/hwmon/hwmon1/power1_cap_max"), "289000000\n");
         w(r, "usr/share/hwdata/pci.ids", "1002  AMD\n\t747e  Navi 32 [Radeon RX 7800 XT]\n");
         w(r, "sys/module/apparmor/parameters/enabled", "Y\n");
+        w(r, "usr/bin/plasmashell", "");
+        w(r, "home/.config/kwinrc", "[Plugins]\nblurEnabled=true\n");
         // Two imported tunnels, one up, with remembered locations.
         let k = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
         for (n, ep) in [("nl-ams", "nl-ams.example.net:51820"), ("se-sto", "203.0.113.9:51820")] {
@@ -204,11 +206,11 @@ mod ui_tests {
         assert!(ok, "{msg}");
         // The Windows build simulates Windows: its own FPS bundle (registry
         // values in the simulated hive) instead of the Linux files.
-        assert!(msg.starts_with(if cfg!(windows) { "Applied 15" } else { "Applied 4" }), "{msg}");
+        assert!(msg.starts_with(if cfg!(windows) { "Applied 5" } else { "Applied 3" }), "{msg}");
         let rd = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap();
         #[cfg(not(windows))]
         {
-            assert_eq!(rd("proc/sys/vm/swappiness"), "10");
+            assert_eq!(rd("proc/sys/vm/swappiness").trim(), "60", "no measured FPS gain: not in the bundle");
             assert_eq!(rd("proc/sys/vm/max_map_count"), "1048576");
             assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "0");
             assert_eq!(rd("sim/power-profile"), "performance");
@@ -233,13 +235,77 @@ mod ui_tests {
         assert!(ok, "{msg}");
         #[cfg(not(windows))]
         {
-            assert_eq!(rd("proc/sys/vm/swappiness"), "60");
+            assert_eq!(rd("proc/sys/vm/swappiness").trim(), "60");
             assert_eq!(rd("proc/sys/vm/max_map_count"), "65530");
             assert_eq!(rd("proc/sys/kernel/split_lock_mitigate"), "1");
             assert_eq!(rd("sim/power-profile"), "balanced");
         }
         #[cfg(windows)]
         let _ = rd;
+    }
+
+    /// A Steam snap with one game in the fake machine's home folder.
+    #[cfg(not(windows))]
+    fn fake_steam(r: &Path) -> std::path::PathBuf {
+        let steam = "home/snap/steam/common/.local/share/Steam";
+        w(
+            r,
+            &format!("{steam}/steamapps/appmanifest_730.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"Counter-Strike 2\"\n}\n",
+        );
+        w(
+            r,
+            &format!("{steam}/steamapps/appmanifest_1493710.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"1493710\"\n\t\"name\"\t\t\"Proton Experimental\"\n}\n",
+        );
+        let local = format!("{steam}/userdata/100/config/localconfig.vdf");
+        w(
+            r,
+            &local,
+            "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"730\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n",
+        );
+        w(r, "snap/steam/current/usr/bin/gamemoderun", "");
+        w(r, "snap/steam/current/usr/bin/mangohud", "");
+        r.join(local)
+    }
+
+    #[test]
+    #[cfg(not(windows))] // Steam and Heroic files
+    fn game_profiles_lists_games_and_switches_one_option() {
+        let t = fake_machine();
+        let local = fake_steam(t.path());
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 1500.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        h.get_by_role_and_label(egui::Role::Tab, "Game Profiles").click();
+        settle(&mut h, "games", |a| a.data.contains_key("games"));
+        // The tool is not listed as a game; the game and its launcher are.
+        assert!(h.query_by_label("Proton Experimental").is_none());
+        h.get_by_label("Counter-Strike 2");
+        assert_eq!(h.query_all_by_label("Steam (snap)").count(), 2, "the launcher row and the game's tag");
+        // GameMode and MangoHud are missing on the fake machine: both installs are offered.
+        assert_eq!(h.query_all_by_role_and_label(egui::Role::Button, "Install").count(), 2);
+        h.get_by_role_and_label(egui::Role::Button, "Options").click();
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "20-game-profiles");
+        // The fake machine has an AMD card: NVIDIA-only options can't be switched on.
+        assert!(h.query_all_by_label("not available").count() >= 2);
+        h.get_by_role_and_label(egui::Role::Switch, "GameMode").click();
+        h.step();
+        settle(&mut h, "switching GameMode on", |a| a.idle() && a.last_toast().is_some());
+        let (msg, ok) = h.state().last_toast().unwrap();
+        assert!(ok && msg == "GameMode on for Counter-Strike 2", "{msg}");
+        let text = std::fs::read_to_string(&local).unwrap();
+        assert!(text.contains("\"LaunchOptions\"\t\t\"gamemoderun %command% -novid\""), "{text}");
+        assert!(local.with_file_name("localconfig.vdf.gridlock-bak").exists());
+        // The page reads the file again and shows the new state.
+        settle(&mut h, "games again", |a| a.data.contains_key("games") && a.idle());
+        for _ in 0..4 {
+            h.step();
+        }
+        h.get_by_label("On: GameMode");
     }
 
     #[test]

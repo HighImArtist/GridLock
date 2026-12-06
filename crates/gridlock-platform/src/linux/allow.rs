@@ -179,6 +179,7 @@ pub fn check(t: &Target) -> Result<(), Refusal> {
         Target::IrqAffinity { irq } => *irq < 4096,
         Target::WifiPowerSave { iface } | Target::Qdisc { iface } => valid_iface(iface),
         Target::NvAppProfile { key } => crate::nvcpl::profile_key_is_bool(key).is_some(),
+        Target::UserIni { file, group, key } => super::kde::key_allowed(file, group, key),
         Target::Registry { .. }
         | Target::WindowsPowerScheme
         | Target::WindowsPowerSetting { .. }

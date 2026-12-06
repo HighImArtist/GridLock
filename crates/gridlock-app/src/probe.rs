@@ -29,6 +29,7 @@ pub fn report(p: &Platform) -> Value {
         "security": p.security_checks(),
         "gaming": p.gaming_checks(),
         "vpn": p.vpn_status(),
+        "games": crate::data::query(p, "games"),
         "stores": {
             "admin": { "path": p.admin_store().path(), "entries": p.admin_store().list().map(|v| v.len()) },
             "user": { "path": p.user_store().path(), "entries": p.user_store().list().map(|v| v.len()) },

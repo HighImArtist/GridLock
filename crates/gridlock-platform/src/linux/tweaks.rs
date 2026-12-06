@@ -45,6 +45,8 @@ enum Kind {
     IoSched(Vec<(String, &'static str)>),
     PowerProfile,
     Inbound,
+    /// KDE desktop settings: (file, group, key, value).
+    Kde(Vec<(&'static str, &'static str, &'static str, &'static str)>),
 }
 
 struct Lx {
@@ -78,6 +80,18 @@ impl Tweak for Lx {
                 for (k, val) in sets {
                     read_text(io, &sysctl(k))?; // must exist
                     v.push((sysctl(k), Some(Value::text(*val))));
+                }
+                Ok(v)
+            }
+            Kind::Kde(sets) => {
+                if !super::kde::present(&self.root) {
+                    return Err(Refusal::Unsupported("KDE Plasma is not installed on this PC".into()));
+                }
+                let mut v = Vec::new();
+                for (file, group, key, val) in sets {
+                    let t = Target::UserIni { file: (*file).into(), group: (*group).into(), key: (*key).into() };
+                    io.read(&t).map_err(Refusal::Unknown)?; // a locked key refuses the whole switch
+                    v.push((t, Some(Value::text(*val))));
                 }
                 Ok(v)
             }
@@ -221,8 +235,8 @@ pub const BUNDLES: &[crate::Bundle] = &[
     crate::Bundle {
         id: "linux.bundle.gaming",
         name: "Boost everything",
-        description: "Turns on every switch on this page: performance power profile, a higher memory-map limit for Proton games, no split-lock slowdown and less swapping. Each change gets its own restore point; anything that doesn't apply on this PC is skipped and says why.",
-        tweaks: &["linux.power.profile-performance", "linux.vm.max-map-count", "linux.kernel.split-lock-off", "linux.vm.swappiness"],
+        description: "Turns on the switches that have evidence behind them: the performance power profile, a higher memory-map limit for Proton games and no split-lock slowdown. Each change gets its own restore point; anything that doesn't apply on this PC is skipped and says why.",
+        tweaks: &["linux.power.profile-performance", "linux.vm.max-map-count", "linux.kernel.split-lock-off"],
     },
     crate::Bundle {
         id: "linux.bundle.hardening",
@@ -236,12 +250,22 @@ fn m(id: &str, name: &str, desc: &str, cat: Category, tier: Tier) -> TweakMeta {
     TweakMeta::new(id, name, desc).category(cat).tier(tier).privilege(Privilege::Admin).persistence(Persistence::UntilReboot)
 }
 
+/// A KDE desktop switch: the user's own setting, kept until switched back.
+fn kde(id: &str, name: &str, desc: &str) -> TweakMeta {
+    TweakMeta::new(id, name, desc)
+        .category(Category::Performance)
+        .tier(Tier::Safe)
+        .privilege(Privilege::User)
+        .persistence(Persistence::Persistent)
+        .place("tweaks", "desktop")
+}
+
 pub fn catalog(root: &Path) -> Vec<Box<dyn Tweak>> {
     let r = root.to_path_buf();
     let lx = |meta: TweakMeta, kind: Kind| -> Box<dyn Tweak> { Box::new(Lx { meta, root: r.clone(), kind }) };
     use Category::*;
     use Tier::*;
-    vec![
+    let mut all = vec![
         // ── Performance / gaming ──────────────────────────────
         lx(
             TweakMeta::new(
@@ -278,6 +302,23 @@ pub fn catalog(root: &Path) -> Vec<Box<dyn Tweak>> {
         lx(
             m("linux.net.bbr", "TCP BBR congestion control", "Uses Google's BBR algorithm with the fq queue for new TCP connections: steadier throughput and lower latency on lossy or busy links. Needs the tcp_bbr module already loaded. Resets on reboot.", Network, Advanced).place("latency", "tweaks").place("tweaks", "advanced"),
             Kind::Bbr,
+        ),
+        // ── KDE Plasma desktop ────────────────────────────────
+        lx(
+            kde("linux.kde.baloo-off", "Turn off file indexing (Baloo)", "Stops KDE's file indexer from reading through your files in the background, which is what makes the disk and a processor core busy after large downloads or game installs. File search then finds names only in the folder you are in, and no longer searches inside files. Takes effect at the next sign-in; turning it back on re-indexes."),
+            Kind::Kde(vec![("baloofilerc", "Basic Settings", "Indexing-Enabled", "false")]),
+        ),
+        lx(
+            kde("linux.kde.animations-instant", "Instant desktop animations", "Windows, menus and desktop switches appear at once instead of sliding or fading: the Animation speed slider at its fastest position. A matter of taste; it does not change game performance. Takes effect at the next sign-in."),
+            Kind::Kde(vec![("kdeglobals", "KDE", "AnimationDurationFactor", "0")]),
+        ),
+        lx(
+            kde("linux.kde.blur-off", "No blur behind panels and menus", "Turns off the blur effect of the desktop. Saves a little graphics work on old or integrated graphics; a game running fullscreen is not affected. Takes effect at the next sign-in."),
+            Kind::Kde(vec![("kwinrc", "Plugins", "blurEnabled", "false")]),
+        ),
+        lx(
+            kde("linux.kde.splash-off", "No splash screen at sign-in", "Skips the logo screen while the desktop loads, so you see the desktop as soon as it is there."),
+            Kind::Kde(vec![("ksplashrc", "KSplash", "Engine", "none"), ("ksplashrc", "KSplash", "Theme", "None")]),
         ),
         // ── Security hardening ────────────────────────────────
         lx(
@@ -321,7 +362,12 @@ pub fn catalog(root: &Path) -> Vec<Box<dyn Tweak>> {
             m("linux.fw.inbound-deny", "Block unsolicited incoming connections", "Loads a GridLock nftables table that drops new incoming connections; replies to your own traffic, loopback, ICMP errors and DHCP still pass. Also blocks hosting games, KDE Connect, Steam Remote Play and file sharing. Not offered when ufw or firewalld already runs. Resets on reboot.", Security, Caution).place("security", "hardening"),
             Kind::Inbound,
         ),
-    ]
+    ];
+    // The KDE desktop switches mean nothing without Plasma.
+    if !super::kde::present(root) {
+        all.retain(|t| !t.meta().id.starts_with("linux.kde."));
+    }
+    all
 }
 
 #[cfg(test)]
@@ -374,6 +420,8 @@ mod tests {
             w(r, &format!("/proc/sys/net/{k}/send_redirects"), "1\n");
         }
         w(r, "/sim/power-profile", "balanced");
+        w(r, "/usr/bin/plasmashell", "");
+        w(r, "/home/.config/kwinrc", "[Plugins]\nblurEnabled=true\n");
         t
     }
 
