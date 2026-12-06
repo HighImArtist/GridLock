@@ -52,7 +52,7 @@ Bugs the live runs found, all fixed in 1.2:
 - Windows: without a working graphics driver GridLock closed without a
   word. It now shows a message that says why.
 
-Version 1.2 has not been released; it is on the branch `live-all`.
+Released as 1.2.0 on 2026-12-06.
 
 ## New in 1.1 (2026-12-06)
 
