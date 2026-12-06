@@ -1,0 +1,66 @@
+# Runs GridLock's privileged GameMode steps on a real Ubuntu machine, as root,
+# the way the installed helper does them. Started by hand:
+# gh workflow run linux-live.yml
+name: Linux live check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install || rustup show active-toolchain
+
+      - name: Build the helper
+        run: cargo build --locked -p gridlock-helper
+
+      - name: GameMode install and group round trip
+        run: |
+          set -euo pipefail
+          H=target/debug/gridlock-helper
+          me=$(id -un)
+          # pkexec sets PKEXEC_UID for the helper; sudo stands in for it here.
+          run() { sudo env PKEXEC_UID="$(id -u)" "$H" "$@"; }
+          member() { getent group gamemode | grep -qE "[:,]$me(,|\$)"; }
+          sudo apt-get update -qq
+          echo "== before"
+          getent group gamemode || echo "no gamemode group"
+          echo "== install through the helper"
+          run run-action linux.gaming.install gamemode
+          dpkg-query -W gamemode gamemode-daemon
+          if ! grep -n isInGroup /usr/share/polkit-1/rules.d/gamemode.rules; then
+            echo "::warning::this GameMode package has no group rule; using the rule Ubuntu 26.04 ships"
+            printf 'polkit.addRule(function (action, subject) {\n    if (subject.isInGroup("gamemode")) { return polkit.Result.YES; }\n});\n' \
+              | sudo tee /usr/share/polkit-1/rules.d/gamemode.rules >/dev/null
+            run run-action linux.gaming.gamemode-group
+          fi
+          getent group gamemode
+          member
+          echo "== membership removed, then the group action"
+          sudo gpasswd -d "$me" gamemode
+          ! member
+          run run-action linux.gaming.gamemode-group
+          member
+          echo "== group deleted, then the group action"
+          sudo groupdel gamemode
+          run run-action linux.gaming.gamemode-group
+          getent group gamemode
+          member
+          echo "== already a member: nothing to do"
+          run run-action linux.gaming.gamemode-group | tee again.txt
+          grep -q "already in the group" again.txt
+          echo "== no caller: refused"
+          if sudo "$H" run-action linux.gaming.gamemode-group; then echo "should have been refused"; exit 1; fi
+          echo "== root as caller: refused"
+          if sudo env PKEXEC_UID=0 "$H" run-action linux.gaming.gamemode-group; then echo "should have been refused"; exit 1; fi
+          echo "LIVE gamemode group round trip passed"

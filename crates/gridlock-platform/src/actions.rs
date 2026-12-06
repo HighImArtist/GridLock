@@ -601,6 +601,15 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Installs GameMode or MangoHud from your distribution's own package source (apt).",
         true,
     )),
+    a(
+        "linux.gaming.gamemode-group",
+        L,
+        "games",
+        "tools",
+        "Add your account to GameMode's group",
+        "GameMode 1.8 and newer only lets members of its group change the processor's speed setting. This creates the group when it is missing and adds your account to it.",
+        true,
+    ),
     arg(a(
         "linux.app.flatpak-install",
         L,

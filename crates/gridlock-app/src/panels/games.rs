@@ -65,6 +65,21 @@ fn linux(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     },
                 );
             }
+            if let Some(group) = data["facts"]["gamemode_missing_group"].as_str() {
+                row(
+                    ui,
+                    "Let GameMode set the processor speed",
+                    &format!(
+                        "GameMode is installed, but only members of the group {group} may change the processor's speed setting, and your account is not one. This adds your account to that group. Undo it with: sudo gpasswd -d $USER {group}"
+                    ),
+                    |ui| {
+                        if button(ui, Btn::Ghost, Some(crate::icons::PLUS), "Add me", !busy && helper_ok).clicked() {
+                            acts.push(Action::AskAction("linux.gaming.gamemode-group".into(), None));
+                        }
+                        tag(ui, "admin", TEXT3);
+                    },
+                );
+            }
         },
     );
     ui.add_space(10.0);

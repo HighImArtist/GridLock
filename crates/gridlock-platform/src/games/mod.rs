@@ -176,6 +176,69 @@ mod linux {
         pub nvidia: bool,
         /// A GeForce RTX 40 series or newer card is present.
         pub rtx40: bool,
+        /// GameMode's group, when it has one and this account is not in it.
+        pub gamemode_missing_group: Option<String>,
+    }
+
+    /// The account name used in simulation.
+    pub const SIM_USER: &str = "player";
+
+    /// A user or group name that is safe to pass to a tool as one argument.
+    pub fn valid_name(s: &str) -> bool {
+        !s.is_empty()
+            && s.len() <= 32
+            && !s.starts_with('-')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    }
+
+    /// The group GameMode's polkit rule asks for. GameMode 1.8 and newer only
+    /// lets members of a group change the CPU governor; older versions have
+    /// no such rule and return `None`.
+    pub fn gamemode_group(root: &Path) -> Option<String> {
+        ["usr/share/polkit-1/rules.d/gamemode.rules", "etc/polkit-1/rules.d/gamemode.rules"].iter().find_map(|rel| {
+            let rules = read_small(&root.join(rel), 64 * 1024)?;
+            let rest = &rules[rules.find("isInGroup(\"")? + 11..];
+            let name = &rest[..rest.find('"')?];
+            valid_name(name).then(|| name.to_string())
+        })
+    }
+
+    /// The members listed for `group` in the group file; `None` when the
+    /// group does not exist.
+    pub fn group_members(root: &Path, group: &str) -> Option<Vec<String>> {
+        let text = read_small(&root.join("etc/group"), 1024 * 1024)?;
+        text.lines().find_map(|l| {
+            let mut f = l.split(':');
+            (f.next()? == group).then(|| f.nth(2).unwrap_or("").split(',').filter(|m| !m.is_empty()).map(str::to_string).collect())
+        })
+    }
+
+    /// The account name of `uid` in the passwd file.
+    pub fn user_name(root: &Path, uid: u32) -> Option<String> {
+        let text = read_small(&root.join("etc/passwd"), 1024 * 1024)?;
+        text.lines().find_map(|l| {
+            let mut f = l.split(':');
+            let name = f.next()?;
+            (f.nth(1)?.parse::<u32>().ok()? == uid && valid_name(name)).then(|| name.to_string())
+        })
+    }
+
+    /// The account GridLock runs for.
+    fn account(p: &Platform) -> Option<String> {
+        if p.is_simulated() {
+            return Some(SIM_USER.into());
+        }
+        use std::os::unix::fs::MetadataExt;
+        let uid = fs::metadata("/proc/self").ok()?.uid();
+        user_name(p.root(), uid).or_else(|| std::env::var("USER").ok().filter(|u| valid_name(u)))
+    }
+
+    /// GameMode's group when this account still has to join it.
+    fn missing_group(p: &Platform) -> Option<String> {
+        let group = gamemode_group(p.root())?;
+        let user = account(p)?;
+        let member = group_members(p.root(), &group).is_some_and(|m| m.contains(&user));
+        (!member).then_some(group)
     }
 
     /// The home folder: the real one, or `<root>/home` in simulation.
@@ -210,8 +273,10 @@ mod linux {
         let nvidia = gpus.iter().any(|g| g.vendor == gridlock_gpu::Vendor::Nvidia);
         let layer = "org.freedesktop.Platform.VulkanLayer.MangoHud";
         let user_layer = home(p).is_some_and(|h| h.join(".local/share/flatpak/runtime").join(layer).exists());
+        let host_gamemode = has("usr/bin/gamemoded") || has("usr/games/gamemoded");
         Facts {
-            host_gamemode: has("usr/bin/gamemoded") || has("usr/games/gamemoded"),
+            host_gamemode,
+            gamemode_missing_group: if host_gamemode { missing_group(p) } else { None },
             host_mangohud: has("usr/bin/mangohud"),
             flatpak_mangohud: user_layer || has(&format!("var/lib/flatpak/runtime/{layer}")),
             snap_gamemode: has("snap/steam/current/usr/bin/gamemoderun"),
@@ -318,7 +383,16 @@ mod linux {
         let wants: usize =
             heroic.iter().map(|r| heroic::apps(&r.path).iter().filter(|a| heroic::is_on(&a.settings, "gamemode")).count()).sum();
         out.push(match (f.host_gamemode, wants, snap && f.snap_gamemode) {
-            (true, ..) => Check::new("Feral GameMode", CheckState::Pass, "installed; switch it on per game on Game Profiles"),
+            (true, ..) => match &f.gamemode_missing_group {
+                Some(g) => Check::new(
+                    "Feral GameMode",
+                    CheckState::Warn,
+                    &format!(
+                        "installed, but your account is not in the group {g}: GameMode starts, but is not allowed to set the processor to full speed. Add your account on Game Profiles"
+                    ),
+                ),
+                None => Check::new("Feral GameMode", CheckState::Pass, "installed; switch it on per game on Game Profiles"),
+            },
             (false, n, _) if n > 0 => Check::new(
                 "Feral GameMode",
                 CheckState::Warn,
@@ -442,6 +516,80 @@ mod linux {
             assert_eq!(rtx_series("Radeon RX 7800 XT"), None);
         }
 
+        /// GameMode 1.8's rule, as Ubuntu 26.04 ships it.
+        const RULE: &str = r#"polkit.addRule(function (action, subject) {
+    if ((action.id == "com.feralinteractive.GameMode.governor-helper" ||
+         action.id == "com.feralinteractive.GameMode.procsys-helper") &&
+        subject.isInGroup("gamemode"))
+    {
+        return polkit.Result.YES;
+    }
+});
+"#;
+
+        #[test]
+        fn gamemode_group_and_membership_are_read_from_the_system_files() {
+            let t = tempfile::tempdir().unwrap();
+            let root = t.path();
+            let w = |rel: &str, text: &str| {
+                let f = root.join(rel);
+                fs::create_dir_all(f.parent().unwrap()).unwrap();
+                fs::write(f, text).unwrap();
+            };
+            // Older GameMode: no rule, no group to join.
+            assert!(gamemode_group(root).is_none());
+            w("usr/share/polkit-1/rules.d/gamemode.rules", RULE);
+            assert_eq!(gamemode_group(root).as_deref(), Some("gamemode"));
+            assert!(group_members(root, "gamemode").is_none(), "no group file yet");
+            w("etc/group", "root:x:0:\nsudo:x:27:player,other\ngamemode:x:973:\n");
+            assert_eq!(group_members(root, "gamemode"), Some(vec![]));
+            assert_eq!(group_members(root, "sudo"), Some(vec!["player".to_string(), "other".to_string()]));
+            assert!(group_members(root, "game").is_none(), "a name is matched whole");
+            w("etc/passwd", "root:x:0:0:root:/root:/bin/bash\nplayer:x:1000:1000:Player,,,:/home/player:/bin/bash\n-rf:x:1001:1001::/:/bin/sh\n");
+            assert_eq!(user_name(root, 1000).as_deref(), Some("player"));
+            assert!(user_name(root, 1001).is_none(), "a name that could be read as an option is refused");
+            assert!(user_name(root, 4242).is_none());
+            // A rule naming something that is not a plain group name is ignored.
+            w("usr/share/polkit-1/rules.d/gamemode.rules", "subject.isInGroup(\"a b; rm\")");
+            assert!(gamemode_group(root).is_none());
+            assert!(valid_name("quin") && valid_name("game.mode_1") && !valid_name("") && !valid_name("-x") && !valid_name("a/b"));
+        }
+
+        #[test]
+        fn gamemode_without_group_membership_is_a_warning_not_a_pass() {
+            use crate::CheckState;
+            let t = tempfile::tempdir().unwrap();
+            let root = t.path();
+            let w = |rel: &str, text: &str| {
+                let f = root.join(rel);
+                fs::create_dir_all(f.parent().unwrap()).unwrap();
+                fs::write(f, text).unwrap();
+            };
+            let p = Platform::simulated(root.to_path_buf());
+            let gamemode = |p: &Platform| readiness(p).into_iter().find(|c| c.name == "Feral GameMode").unwrap();
+            w("usr/bin/gamemoded", "");
+            // No rule: installed is enough.
+            assert!(facts(&p).gamemode_missing_group.is_none());
+            assert_eq!(gamemode(&p).state, CheckState::Pass);
+            // Rule, but the group was never created (what apt left on Ubuntu 26.04).
+            w("usr/share/polkit-1/rules.d/gamemode.rules", RULE);
+            assert_eq!(facts(&p).gamemode_missing_group.as_deref(), Some("gamemode"));
+            let c = gamemode(&p);
+            assert_eq!(c.state, CheckState::Warn);
+            assert!(c.detail.contains("not in the group gamemode"), "{}", c.detail);
+            // Group exists, account not in it.
+            w("etc/group", "gamemode:x:973:someone\n");
+            assert_eq!(gamemode(&p).state, CheckState::Warn);
+            // Member: pass.
+            w("etc/group", &format!("gamemode:x:973:someone,{SIM_USER}\n"));
+            assert!(facts(&p).gamemode_missing_group.is_none());
+            assert_eq!(gamemode(&p).state, CheckState::Pass);
+            // Not installed: the group is not looked at.
+            fs::remove_file(root.join("usr/bin/gamemoded")).unwrap();
+            fs::write(root.join("etc/group"), "").unwrap();
+            assert!(facts(&p).gamemode_missing_group.is_none());
+        }
+
         #[test]
         fn every_option_has_words_and_text() {
             for o in OPTIONS {
@@ -461,6 +609,7 @@ mod linux {
                 snap_mangohud: true,
                 nvidia: true,
                 rtx40: false,
+                gamemode_missing_group: None,
             };
             // The Steam snap brings its own tools; nothing else does.
             assert!(blocked("gamemode", Store::Steam, Packaging::Snap, true, &none).is_none());
@@ -479,6 +628,7 @@ mod linux {
                 snap_mangohud: false,
                 nvidia: false,
                 rtx40: true,
+                gamemode_missing_group: None,
             };
             assert!(blocked("gamemode", Store::Heroic, Packaging::Flatpak, true, &all).is_none());
             assert!(blocked("gamemode", Store::Steam, Packaging::Snap, true, &all).is_some());

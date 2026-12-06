@@ -331,6 +331,7 @@ mod tests {
             snap_mangohud: false,
             nvidia: true,
             rtx40: true,
+            gamemode_missing_group: None,
         }
     }
 

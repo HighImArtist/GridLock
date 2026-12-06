@@ -40,6 +40,37 @@ fn respond(label: &str, r: Result<String, String>) -> Response {
     }
 }
 
+/// Create GameMode's group when it is missing and add the account that
+/// started the helper to it. Both names are checked and passed as separate
+/// arguments.
+fn gamemode_group_setup() -> Result<String, String> {
+    use crate::games::{gamemode_group, group_members, user_name, valid_name};
+    let root = Path::new("/");
+    let Some(group) = gamemode_group(root) else {
+        return Ok("This GameMode version needs no group.".into());
+    };
+    let uid = super::caller_uid().filter(|u| *u != 0).ok_or("couldn't tell which account asked for this")?;
+    let user = user_name(root, uid)
+        .or_else(|| tool("/usr/bin/id", &["-nu", &uid.to_string()], false).ok().map(|o| o.trim().to_string()).filter(|n| valid_name(n)))
+        .ok_or("couldn't find the name of your account")?;
+    if group_members(root, &group).is_some_and(|m| m.contains(&user)) {
+        return Ok(format!("{user} is already in the group {group}."));
+    }
+    if group_members(root, &group).is_none() {
+        // The package ships the group's definition; some installs skip it.
+        let conf = "/usr/lib/sysusers.d/gamemode.conf";
+        let sysusers = "/usr/bin/systemd-sysusers";
+        if Path::new(conf).exists() && Path::new(sysusers).exists() {
+            let _ = tool(sysusers, &[conf], false);
+        }
+        if group_members(root, &group).is_none() {
+            tool("/usr/sbin/groupadd", &["--system", &group], false)?;
+        }
+    }
+    tool("/usr/sbin/usermod", &["-a", "-G", &group, &user], false)?;
+    Ok(format!("{user} added to the group {group}; GameMode can now set the processor to full speed."))
+}
+
 fn my_uid() -> Option<u32> {
     fs::metadata("/proc/self").ok().map(|m| m.uid())
 }
@@ -178,8 +209,21 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
         }
         // The argument is one of the two curated package names.
         "linux.gaming.install" => match arg {
-            Some(pkg) => respond(label, tool("/usr/bin/apt-get", &["install", "-y", "--no-install-recommends", pkg], false)),
+            Some(pkg) => match tool("/usr/bin/apt-get", &["install", "-y", "--no-install-recommends", pkg], false) {
+                // GameMode 1.8+ only works fully for members of its group.
+                Ok(out) if pkg == "gamemode" => match gamemode_group_setup() {
+                    Ok(note) => Response::ok(format!("{label}: done. {note}"), serde_json::json!({ "output": out })),
+                    Err(e) => Response::err(format!(
+                        "GameMode is installed, but your account could not be added to its group: {e}. Try \"Add me\" on Game Profiles."
+                    )),
+                },
+                r => respond(label, r),
+            },
             None => Response::err("no package"),
+        },
+        "linux.gaming.gamemode-group" => match gamemode_group_setup() {
+            Ok(note) => Response::ok(note, serde_json::Value::Null),
+            Err(e) => Response::err(format!("{label} failed: {e}")),
         },
         "linux.app.flatpak-install" => match arg {
             Some(id) => {

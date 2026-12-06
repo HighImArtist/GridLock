@@ -308,6 +308,35 @@ mod ui_tests {
         h.get_by_label("On: GameMode");
     }
 
+    /// GameMode installed the way apt leaves it on Ubuntu 26.04: its polkit
+    /// rule asks for a group the account is not in.
+    #[test]
+    #[cfg(not(windows))]
+    fn game_profiles_offers_the_gamemode_group_when_it_is_missing() {
+        let t = fake_machine();
+        fake_steam(t.path());
+        let w = |rel: &str, text: &str| {
+            let f = t.path().join(rel);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        };
+        w("usr/bin/gamemoded", "");
+        w("usr/share/polkit-1/rules.d/gamemode.rules", "if (subject.isInGroup(\"gamemode\")) return polkit.Result.YES;");
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 1500.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        h.get_by_role_and_label(egui::Role::Tab, "Game Profiles").click();
+        settle(&mut h, "games", |a| a.data.contains_key("games"));
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "21-game-profiles-gamemode-group");
+        // Only MangoHud is left to install; GameMode gets the group button instead.
+        assert_eq!(h.query_all_by_role_and_label(egui::Role::Button, "Install").count(), 1);
+        h.get_by_role_and_label(egui::Role::Button, "Add me");
+        assert!(h.query_all_by_label_contains("not in the group gamemode").count() >= 1);
+    }
+
     #[test]
     #[cfg(not(windows))] // Linux pages and files (sysctl, CAKE)
     fn panels_render_and_a_tweak_applies_and_restores() {

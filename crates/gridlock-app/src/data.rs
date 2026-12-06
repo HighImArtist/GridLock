@@ -64,7 +64,11 @@ pub fn query(p: &Platform, key: &str) -> Value {
             json!({
                 "ok": true,
                 "report": gridlock_platform::games::report(p),
-                "facts": { "host_gamemode": f.host_gamemode, "host_mangohud": f.host_mangohud },
+                "facts": {
+                    "host_gamemode": f.host_gamemode,
+                    "host_mangohud": f.host_mangohud,
+                    "gamemode_missing_group": f.gamemode_missing_group,
+                },
             })
         }
         "cpu.throttle" => gridlock_platform::cpuinfo::throttle(p),
