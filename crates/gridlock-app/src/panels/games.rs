@@ -51,12 +51,16 @@ fn linux(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 if data["facts"][have] == true {
                     continue;
                 }
-                row(
+                row_with(
                     ui,
-                    &format!("Install {label}"),
-                    &format!(
-                        "Installs the package {pkg} from your distribution's own source (apt). Remove it again with your package manager."
-                    ),
+                    RowSpec {
+                        name: &format!("Install {label}"),
+                        desc: &format!(
+                            "Installs the package {pkg} from your distribution's own source (apt). Remove it again with your package manager."
+                        ),
+                        more: more_for(&format!("linux.gaming.install.{pkg}")),
+                        ..Default::default()
+                    },
                     |ui| {
                         if button(ui, Btn::Ghost, Some(crate::icons::DOWNLOAD), "Install", !busy && helper_ok).clicked() {
                             acts.push(Action::AskAction("linux.gaming.install".into(), Some(pkg.to_string())));
@@ -66,12 +70,16 @@ fn linux(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 );
             }
             if let Some(group) = data["facts"]["gamemode_missing_group"].as_str() {
-                row(
+                row_with(
                     ui,
-                    "Let GameMode set the processor speed",
-                    &format!(
-                        "GameMode is installed, but only members of the group {group} may change the processor's speed setting, and your account is not one. This adds your account to that group. Undo it with: sudo gpasswd -d $USER {group}"
-                    ),
+                    RowSpec {
+                        name: "Let GameMode set the processor speed",
+                        desc: &format!(
+                            "GameMode is installed, but only members of the group {group} may change the processor's speed setting, and your account is not one. This adds your account to that group. Undo it with: sudo gpasswd -d $USER {group}"
+                        ),
+                        more: more_for("linux.gaming.gamemode-group"),
+                        ..Default::default()
+                    },
                     |ui| {
                         if button(ui, Btn::Ghost, Some(crate::icons::PLUS), "Add me", !busy && helper_ok).clicked() {
                             acts.push(Action::AskAction("linux.gaming.gamemode-group".into(), None));
@@ -165,6 +173,7 @@ fn linux(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         name: o.label,
                         desc: &format!("{}\nTested: {} ({})", o.desc, o.finding, o.source),
                         tags: vec![(o.tag.to_string(), level_tone(o.level))],
+                        more: more_for(&format!("game.{}", o.id)),
                         ..Default::default()
                     },
                     |_| {},
@@ -227,7 +236,7 @@ fn game(ui: &mut Ui, g: &Value, open: bool, busy: bool, acts: &mut Vec<Action>) 
         if blocked.is_some() {
             tags.push(("not available".to_string(), ORANGE));
         }
-        row_with(ui, RowSpec { name: info.label, desc: &desc, tags, ..Default::default() }, |ui| {
+        row_with(ui, RowSpec { name: info.label, desc: &desc, tags, more: more_for(&format!("game.{}", info.id)), ..Default::default() }, |ui| {
             // Switching off is always allowed; switching on needs the tool.
             let can = !busy && locked.is_none() && (is_on || blocked.is_none());
             if switch(ui, is_on, can, info.label).clicked() {
@@ -308,7 +317,7 @@ fn windows(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             for (id, label, level, finding, source) in winprofile::SETTINGS {
                 let desc = format!("Tested: {finding} ({source})");
                 let tags = vec![(level.label().to_string(), level_tone(*level))];
-                row_with(ui, RowSpec { name: label, desc: &desc, tags, ..Default::default() }, |ui| match *id {
+                row_with(ui, RowSpec { name: label, desc: &desc, tags, more: more_for(&format!("gameprofile.{id}")), ..Default::default() }, |ui| match *id {
                     "fso" => {
                         if switch(ui, fso_off, ok && !busy && state.is_some(), "Off for this game").clicked() {
                             let p2 = path.clone();

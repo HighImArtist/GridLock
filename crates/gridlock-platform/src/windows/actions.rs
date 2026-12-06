@@ -27,7 +27,8 @@ fn user_vars() -> (String, String) {
 /// System32 tools one after another, by absolute path, clean environment.
 fn run_tools(label: &str, tools: &[(&str, &[&str])]) -> Response {
     let drive = super::win_paths().system_drive();
-    let (mut out, mut ok) = (String::new(), false);
+    // Every tool has to succeed, not only the last one.
+    let (mut out, mut ok) = (String::new(), !tools.is_empty());
     for (exe, args) in tools {
         let args: Vec<String> = args.iter().map(|a| crate::winscripts::tool_arg(a, &drive)).collect();
         match super::sys_command(exe).args(&args).stdin(std::process::Stdio::null()).output() {
@@ -36,7 +37,7 @@ fn run_tools(label: &str, tools: &[(&str, &[&str])]) -> Response {
                 out.push('\n');
                 out.push_str(&crate::winscripts::decode_tool_output(&o.stderr));
                 out.push('\n');
-                ok = o.status.success();
+                ok &= o.status.success();
             }
             Err(e) => {
                 out.push_str(&format!("{exe}: {e}\n"));
@@ -45,6 +46,45 @@ fn run_tools(label: &str, tools: &[(&str, &[&str])]) -> Response {
         }
     }
     from_ps(label, (out, String::new(), ok))
+}
+
+/// Flush DNS, reset Winsock, reset TCP/IP. On many PCs `netsh int ip reset`
+/// ends with "Access is denied" for one protected setting and a failure code
+/// while everything else was reset; that is reported as what it is, not as a
+/// failed repair.
+fn net_reset(label: &str) -> Response {
+    let run = |exe: &str, args: &[&str]| match super::sys_command(exe).args(args).stdin(std::process::Stdio::null()).output() {
+        Ok(o) => (o.status.success(), crate::winscripts::decode_tool_output(&o.stdout) + "\n" + &crate::winscripts::decode_tool_output(&o.stderr)),
+        Err(e) => (false, format!("{exe}: {e}")),
+    };
+    let (dns, dns_out) = run("ipconfig.exe", &["/flushdns"]);
+    let (winsock, winsock_out) = run("netsh.exe", &["winsock", "reset"]);
+    let (ip, ip_out) = run("netsh.exe", &["int", "ip", "reset"]);
+    let out = tail(&format!("{dns_out}\n{winsock_out}\n{ip_out}"), 40);
+    if !winsock {
+        return Response::err(format!("{label} failed: {}", tail(&winsock_out, 10)));
+    }
+    let (steps, failed) = net_reset_counts(&ip_out);
+    let msg = if ip && dns {
+        format!("{label}: done. Restart the PC to finish.")
+    } else if steps > failed && failed > 0 {
+        format!(
+            "{label}: done, except {failed} of {steps} settings that Windows refused to reset. That happens on many PCs and is harmless. Restart the PC to finish."
+        )
+    } else {
+        format!("{label}: Winsock was reset, but Windows reported a problem with the TCP/IP reset (see the output). Restart the PC and try again if the connection is still wrong.")
+    };
+    Response::ok(msg, json!({ "output": out, "partial": !(ip && dns) }))
+}
+
+/// (steps, failed steps) of a `netsh int ip reset` report. Each step is one
+/// line that ends in the result; a failed one is followed by the reason.
+/// The count works in any display language: a step line ends with `!` or
+/// `.` after a comma-separated result, and the failed ones do not end in `!`.
+pub fn net_reset_counts(out: &str) -> (usize, usize) {
+    let steps: Vec<&str> = out.lines().map(str::trim).filter(|l| l.contains(", ") || l.contains(",\u{a0}")).collect();
+    let failed = steps.iter().filter(|l| !l.ends_with('!')).count();
+    (steps.len(), failed)
 }
 
 fn pack(id: &str) -> Option<(&'static str, &'static str)> {
@@ -267,7 +307,16 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
                 Response::err(format!("Removed {}, failed: {}", ok.len(), failed.join("; ")))
             }
         }
-        ("win.drivers.install", Some(id)) => from_legacy(super::drivers::drv_wu_install(vec![id.to_string()])),
+        ("win.drivers.install", Some(id)) => {
+            let v = super::drivers::drv_wu_install(vec![id.to_string()]);
+            // "ok" with nothing installed: the update is not on offer (any more).
+            let installed = v["results"].as_array().is_some_and(|r| !r.is_empty());
+            if v["ok"].as_bool().unwrap_or(false) && !installed {
+                return Response::err("Windows Update does not offer that driver update (any more). Search again and pick one from the new list.");
+            }
+            from_legacy(v)
+        }
+        ("win.repair.net-reset", _) => net_reset(label),
         ("win.pack", Some(id)) => {
             let Some((msdt_id, fallback)) = pack(id) else { return Response::err("Unknown troubleshooter") };
             let msdt = format!("{}\\msdt.exe", super::system_dir());
@@ -340,5 +389,16 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
         }
         ("win.amd.vcache-start", _) => from_legacy(super::compat::block_on(super::amd::amd_vcache_start_service())),
         (other, _) => Response::err(format!("{other} has no Windows implementation")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_tcp_ip_reset_with_one_refused_setting_is_counted_not_failed() {
+        // What `netsh int ip reset` printed on Windows Server 2025 (build 26100).
+        let out = "Resetting Compartment Forwarding, OK!\nResetting Compartment, OK!\nResetting Control Protocol, OK!\nResetting Echo Sequence Request, OK!\nResetting Global, OK!\nResetting Interface, OK!\nResetting Anycast Address, OK!\nResetting , failed.\nAccess is denied.\n\nResetting , OK!\nResetting , OK!\nRestart the computer to complete this action.\n";
+        assert_eq!(super::net_reset_counts(out), (10, 1));
+        assert_eq!(super::net_reset_counts(""), (0, 0));
     }
 }

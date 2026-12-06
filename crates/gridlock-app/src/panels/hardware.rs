@@ -617,7 +617,7 @@ fn msi_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, desc: &str, busy: bool
     let kcpu = format!("{}.cpus", l.id);
     let on = app.draft(&kmsi).map(|v| v == "1").unwrap_or(true);
     let glyph = if l.name.to_ascii_lowercase().contains("nvme") { crate::icons::HARD_DRIVE } else { crate::icons::MONITOR_PLAY };
-    let spec = RowSpec { icon: Some((glyph, TEXT3)), name: &l.name, desc, ..Default::default() };
+    let spec = RowSpec { icon: Some((glyph, TEXT3)), name: &l.name, desc, more: more_for_lever(l), ..Default::default() };
     match &l.domain {
         Err(_) => {
             row_with(ui, spec, |ui| {

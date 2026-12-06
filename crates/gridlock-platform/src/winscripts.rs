@@ -31,11 +31,30 @@ pub fn action(id: &str) -> Option<WinAction> {
             Ps("Stop-Service DiagTrack -Force -ErrorAction SilentlyContinue; Set-Service DiagTrack -StartupType Disabled")
         }
         "win.act.diagtrack-on" => Ps("Set-Service DiagTrack -StartupType Automatic; Start-Service DiagTrack"),
+        // Exactly the two jobs the description names. Windows 11 24H2 and
+        // Server 2025 protect the Compatibility Appraiser task: even an
+        // administrator gets "Access is denied", so each task is tried on its
+        // own and the answer says which ones Windows kept.
         "win.act.telemetry-tasks-off" => Ps(
-            "Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Application Experience\\','\\Microsoft\\Windows\\Customer Experience Improvement Program\\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null",
+            "$done = @(); $kept = @(); \
+             foreach ($n in @('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator')) { \
+               $t = Get-ScheduledTask -TaskPath ((Split-Path $n) + '\\') -TaskName (Split-Path $n -Leaf) -ErrorAction SilentlyContinue; \
+               if (-not $t) { continue }; \
+               try { $t | Disable-ScheduledTask -ErrorAction Stop | Out-Null; $done += $t.TaskName } catch { $kept += $t.TaskName } }; \
+             if ($done.Count) { 'Switched off: ' + ($done -join ', ') + '.' }; \
+             if ($kept.Count) { 'Windows protects this task on this version, so it stays on: ' + ($kept -join ', ') + '.' }; \
+             if (-not $done.Count -and -not $kept.Count) { 'Neither task exists on this Windows.' }; \
+             if (-not $done.Count -and $kept.Count) { exit 1 }",
         ),
         "win.act.telemetry-tasks-on" => Ps(
-            "Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Application Experience\\','\\Microsoft\\Windows\\Customer Experience Improvement Program\\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Out-Null",
+            "$done = @(); $kept = @(); \
+             foreach ($n in @('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator')) { \
+               $t = Get-ScheduledTask -TaskPath ((Split-Path $n) + '\\') -TaskName (Split-Path $n -Leaf) -ErrorAction SilentlyContinue; \
+               if (-not $t) { continue }; \
+               if ($t.State -ne 'Disabled') { $done += $t.TaskName; continue }; \
+               try { $t | Enable-ScheduledTask -ErrorAction Stop | Out-Null; $done += $t.TaskName } catch { $kept += $t.TaskName } }; \
+             if ($done.Count) { 'On: ' + ($done -join ', ') + '.' }; \
+             if ($kept.Count) { 'Windows refused to change: ' + ($kept -join ', ') + '.'; exit 1 }",
         ),
         "win.act.sysmain-off" => Ps("Stop-Service SysMain -Force -ErrorAction SilentlyContinue; Set-Service SysMain -StartupType Disabled"),
         "win.act.sysmain-on" => Ps("Set-Service SysMain -StartupType Automatic; Start-Service SysMain"),
@@ -50,9 +69,6 @@ pub fn action(id: &str) -> Option<WinAction> {
         "win.repair.dism-restore" => Tools(&[("dism.exe", &["/Online", "/Cleanup-Image", "/RestoreHealth"])]),
         "win.repair.dism-cleanup" => Tools(&[("dism.exe", &["/Online", "/Cleanup-Image", "/StartComponentCleanup"])]),
         "win.repair.chkdsk" => Tools(&[("chkdsk.exe", &["{sysdrive}", "/scan"])]),
-        "win.repair.net-reset" => {
-            Tools(&[("ipconfig.exe", &["/flushdns"]), ("netsh.exe", &["winsock", "reset"]), ("netsh.exe", &["int", "ip", "reset"])])
-        }
         "win.repair.wu-reset" => Ps("$net = Join-Path $sys32 'net.exe'; \
              & $net stop wuauserv; & $net stop bits; & $net stop cryptsvc; $ok = $true; \
              try { $sd = Join-Path $win 'SoftwareDistribution'; \

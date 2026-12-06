@@ -877,7 +877,12 @@ fn suggestion_row(app: &GridLockApp, ui: &mut Ui, s: &model::Suggestion, acts: &
         desc.push_str("\n→ ");
         desc.push_str(why);
     }
-    row(ui, &s.title, &desc, |ui| {
+    let more = match &s.control {
+        Some(Control::Tweak { id, .. } | Control::Lever { id, .. }) => more_for(id),
+        Some(Control::Action { on_id, .. }) => more_for(on_id),
+        None => Vec::new(),
+    };
+    row_with(ui, RowSpec { name: &s.title, desc: &desc, more, ..Default::default() }, |ui| {
         if let Some((on, enabled, click, why)) = control {
             let r = switch(ui, on, enabled, &s.title);
             let r = match &why {

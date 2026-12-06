@@ -282,6 +282,48 @@ fn meta_line(tier: Tier, privilege: Privilege, persistence: Persistence, reboot:
     meta.join(" · ")
 }
 
+/// The longer explanation for the thing with this id (a switch, lever,
+/// action or setting): what it is in everyday words, who it helps and what
+/// to keep in mind. Empty when nothing is written for it.
+pub fn more_for(id: &str) -> Vec<(&'static str, String)> {
+    let mut v = Vec::new();
+    if let Some(e) = gridlock_platform::explain::of(id) {
+        v.push(("In plain words", e.what.to_string()));
+        if !e.good.is_empty() {
+            v.push(("Good for", e.good.to_string()));
+        }
+        if !e.watch.is_empty() {
+            v.push(("Keep in mind", e.watch.to_string()));
+        }
+    }
+    v
+}
+
+/// How a change is undone, in one or two sentences.
+fn undo_text(lever: bool, persistence: Persistence) -> String {
+    let mut s = if lever {
+        "Press Restore. GridLock saved the value from before your first change and puts exactly that back.".to_string()
+    } else {
+        "Turn the switch off. GridLock saved what was there before and puts exactly that back.".to_string()
+    };
+    if persistence == Persistence::UntilReboot {
+        s.push_str(" It also goes back by itself when the PC restarts.");
+    }
+    s
+}
+
+fn more_for_tweak(t: &TweakView, evidence_inline: bool) -> Vec<(&'static str, String)> {
+    let mut v = more_for(&t.id);
+    if !evidence_inline && let Some(e) = gridlock_platform::evidence::of(&t.id) {
+        v.push(("What tests show", format!("{} Source: {}.", e.finding, e.source)));
+    }
+    if !t.changes.is_empty() {
+        v.push(("What changes on this PC", t.changes.join("\n")));
+    }
+    v.push(("To undo", undo_text(false, t.persistence)));
+    v
+}
+
 pub fn tweak_row(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<Action>) {
     tweak_row_ev(app, ui, t, acts, false);
 }
@@ -319,7 +361,7 @@ pub fn tweak_row_ev(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Ve
     } else if t.needs_relog {
         tags.push(("sign out".to_string(), TEXT3));
     }
-    row_with(ui, RowSpec { name: &t.name, desc: &desc, tags, ..Default::default() }, |ui| {
+    row_with(ui, RowSpec { name: &t.name, desc: &desc, tags, more: more_for_tweak(t, ev.is_some()), ..Default::default() }, |ui| {
         let can_toggle = !busy
             && !needs_helper
             && match &t.detection {
@@ -417,6 +459,14 @@ pub fn levers_at<'a>(app: &'a GridLockApp, panel: &str, group: &str) -> Vec<&'a 
 
 /// The common lever row: an editor for its domain, Preview & apply, and
 /// Restore when GridLock holds the original.
+pub fn more_for_lever(l: &LeverView) -> Vec<(&'static str, String)> {
+    let mut v = more_for(&l.id);
+    if !v.is_empty() {
+        v.push(("To undo", undo_text(true, l.persistence)));
+    }
+    v
+}
+
 pub fn lever_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<Action>) {
     lever_row_with(app, ui, l, None, acts);
 }
@@ -442,10 +492,10 @@ pub fn lever_row_with(app: &GridLockApp, ui: &mut Ui, l: &LeverView, icon: Optio
     if let Err(r) = &l.domain {
         let (t, c, _, _) = refusal_state(r);
         tags.push((t, c));
-        row_with(ui, RowSpec { icon, name: &l.name, desc: &desc, tags, tip: "" }, |_| {});
+        row_with(ui, RowSpec { icon, name: &l.name, desc: &desc, tags, tip: "", more: more_for_lever(l) }, |_| {});
         return;
     }
-    row_stacked(ui, RowSpec { icon, name: &l.name, desc: &desc, tags, tip: "" }, |ui| {
+    row_stacked(ui, RowSpec { icon, name: &l.name, desc: &desc, tags, tip: "", more: more_for_lever(l) }, |ui| {
         if let Ok(d) = &l.domain {
             let arg = lever_editor(app, ui, &l.id, d, acts);
             if let Some(a) = arg
@@ -572,7 +622,7 @@ pub fn action_rows(app: &GridLockApp, ui: &mut Ui, panel: &str, group: &str, act
                 ));
             }
         }
-        row(ui, a.label, &desc, |ui| {
+        row_with(ui, RowSpec { name: a.label, desc: &desc, more: more_for(a.id), ..Default::default() }, |ui| {
             let enabled = !busy && (!a.admin || helper_ok);
             if a.takes_arg {
                 let key = format!("arg:{}", a.id);

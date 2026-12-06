@@ -22,6 +22,7 @@ pub mod cpuinfo;
 pub mod debloat;
 pub mod display;
 pub mod evidence;
+pub mod explain;
 pub mod games;
 pub mod irq;
 pub mod latency;

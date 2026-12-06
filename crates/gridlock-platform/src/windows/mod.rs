@@ -58,6 +58,15 @@ pub fn harden_dll_search() {
     };
 }
 
+/// A plain message window. For the one case where GridLock has no window of
+/// its own to say something in: it could not open one.
+pub fn notice(title: &str, text: &str) {
+    use ::windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW};
+    let (t, c) = (wide(text), wide(title));
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe { MessageBoxW(None, PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
+}
+
 /// The elevated helper's own confirmation for a request that lowers
 /// protection or moves traffic (`Request::sensitive`). UAC only shows the
 /// program and its command line; this says what will happen. The window

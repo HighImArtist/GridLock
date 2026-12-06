@@ -197,7 +197,8 @@ fn drivers(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     }
                     for u in ups {
                         let id = s(&u["id"]);
-                        row(ui, &s(&u["title"]), &format!("{} · {}", s(&u["size"]), s(&u["date"])), |ui| {
+                        let (title, sub) = (s(&u["title"]), format!("{} · {}", s(&u["size"]), s(&u["date"])));
+                        row_with(ui, RowSpec { name: &title, desc: &sub, more: more_for("win.drivers.install"), ..Default::default() }, |ui| {
                             if ghost_button(ui, "Install", !busy && app.scan.as_ref().is_some_and(|s| s.helper.is_ok())).clicked() {
                                 acts.push(Action::AskAction("win.drivers.install".into(), Some(id.clone())));
                             }
@@ -262,10 +263,14 @@ fn drivers(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     }
                     for u in ups {
                         let id = s(&u["device_id"]);
-                        row(
+                        row_with(
                             ui,
-                            &format!("{} {}", s(&u["vendor"]), s(&u["name"])),
-                            &format!("{} → {} · {}", s(&u["current"]), s(&u["new"]), s(&u["summary"])),
+                            RowSpec {
+                                name: &format!("{} {}", s(&u["vendor"]), s(&u["name"])),
+                                desc: &format!("{} → {} · {}", s(&u["current"]), s(&u["new"]), s(&u["summary"])),
+                                more: more_for("linux.fw.update"),
+                                ..Default::default()
+                            },
                             |ui| {
                                 if ghost_button(ui, "Install", !busy).clicked() {
                                     acts.push(Action::AskAction("linux.fw.update".into(), Some(id.clone())));

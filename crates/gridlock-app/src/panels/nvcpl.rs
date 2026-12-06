@@ -107,7 +107,7 @@ fn cpl_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<Action>
         tags.push(("opengl only".into(), ORANGE));
         tip = "Only affects OpenGL apps — no effect on DirectX or Vulkan games";
     }
-    row_with(ui, RowSpec { name: s.name, tags, desc: &desc, tip, ..Default::default() }, |ui| {
+    row_with(ui, RowSpec { name: s.name, tags, desc: &desc, tip, more: more_for(&format!("nv.{}", s.slug)), ..Default::default() }, |ui| {
         let known = current.as_ref().is_none_or(|c| s.options.iter().any(|o| o.value == c));
         let shown = match &current {
             None => "Driver default".to_string(),

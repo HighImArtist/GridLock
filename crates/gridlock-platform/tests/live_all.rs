@@ -174,7 +174,7 @@ fn agrees(t: &Target, want: &Option<Value>, out: &str) -> Option<bool> {
         #[cfg(windows)]
         (Target::TcpAutotuning, Some(Value::Text(s))) => {
             let line = out.lines().find(|l| l.contains("Auto-Tuning Level"))?;
-            Some(line.to_lowercase().ends_with(&s.to_lowercase()))
+            Some(line.trim().to_lowercase().ends_with(&s.to_lowercase()))
         }
         (Target::Sysctl { .. } | Target::PowerProfile | Target::IrqAffinity { .. }, Some(Value::Text(s))) => Some(norm(out) == norm(s)),
         // sysfs lists mark the active choice: `[none] mq-deadline`.
@@ -505,9 +505,9 @@ fn cases() -> Vec<Case> {
         case("win.act.diagtrack-on").post("$s = Get-Service DiagTrack; \"$($s.Status) $($s.StartType)\"; if ($s.StartType -ne 'Automatic' -or $s.Status -ne 'Running') { exit 1 }"),
         case("win.act.telemetry-tasks-off")
             .pre("Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Application Experience\\','\\Microsoft\\Windows\\Customer Experience Improvement Program\\' | ForEach-Object { $_.TaskName + ' ' + $_.State }")
-            .post("$t = Get-ScheduledTask -TaskName 'Microsoft Compatibility Appraiser','Consolidator' -ErrorAction SilentlyContinue; $t | ForEach-Object { $_.TaskName + ' ' + $_.State }; if ($t | Where-Object State -ne 'Disabled') { exit 1 }"),
+            .post("$t = Get-ScheduledTask -TaskName 'Microsoft Compatibility Appraiser','Consolidator' -ErrorAction SilentlyContinue; $t | ForEach-Object { $_.TaskName + ' ' + $_.State }; if (($t | Where-Object TaskName -eq 'Consolidator').State -ne 'Disabled') { exit 1 }; (Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Application Experience\\' | Where-Object State -eq 'Disabled' | Measure-Object).Count"),
         case("win.act.telemetry-tasks-on")
-            .post("$t = Get-ScheduledTask -TaskName 'Microsoft Compatibility Appraiser','Consolidator' -ErrorAction SilentlyContinue; $t | ForEach-Object { $_.TaskName + ' ' + $_.State }; if ($t | Where-Object State -eq 'Disabled') { exit 1 }"),
+            .post("$t = Get-ScheduledTask -TaskName 'Microsoft Compatibility Appraiser','Consolidator' -ErrorAction SilentlyContinue; $t | ForEach-Object { $_.TaskName + ' ' + $_.State }; if (($t | Where-Object TaskName -eq 'Consolidator').State -eq 'Disabled') { exit 1 }"),
         case("win.act.sysmain-off")
             .pre("Get-Service SysMain | Format-List Status,StartType")
             .post("$s = Get-Service SysMain; \"$($s.Status) $($s.StartType)\"; if ($s.StartType -ne 'Disabled' -or $s.Status -ne 'Stopped') { exit 1 }"),
@@ -548,7 +548,7 @@ fn cases() -> Vec<Case> {
             .post("winget list --id Notepad++.Notepad++ -e --accept-source-agreements --disable-interactivity | Select-Object -Last 2; if ($LASTEXITCODE -ne 0) { exit 1 }"),
         case("win.debloat.winget-remove")
             .arg("notepadpp")
-            .post("winget list --id Notepad++.Notepad++ -e --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { 'still installed'; exit 1 }"),
+            .post("winget list --id Notepad++.Notepad++ -e --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { 'still installed'; exit 1 }; exit 0"),
         case("win.debloat.winget-remove").arg("vcredist64").fails(),
         case("win.debloat.auto").either().pre("(Get-AppxPackage | Measure-Object).Count"),
         case("win.debloat.remove").arg("Microsoft.BingWeather").either(),

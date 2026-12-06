@@ -541,6 +541,7 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         desc: &desc,
                         tags: if auto_tag { vec![("auto".into(), TEXT3)] } else { Vec::new() },
                         tip: if auto_tag { "Included in Auto-delete bloatware" } else { "" },
+                        more: more_for(action),
                         ..Default::default()
                     };
                     row_with(ui, spec, |ui| {
@@ -588,7 +589,8 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 |ui| {
                     for a in in_cat {
                         let src = s(&a["source"]);
-                        row(ui, &s(&a["name"]), &s(&a["desc"]), |ui| {
+                        let (name, desc) = (s(&a["name"]), s(&a["desc"]));
+                        row_with(ui, RowSpec { name: &name, desc: &desc, more: more_for(action), ..Default::default() }, |ui| {
                             let label = match src.as_str() {
                                 "steam" => "Open in Steam",
                                 "github" | "web" => "Download page",

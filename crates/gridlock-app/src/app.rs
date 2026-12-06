@@ -160,6 +160,9 @@ pub struct TweakView {
     pub places: Vec<(String, String)>,
     pub needs_reboot: bool,
     pub needs_relog: bool,
+    /// Every setting this switch writes, as "what: now → after", for the
+    /// explanation under the row. Empty when it can't be planned here.
+    pub changes: Vec<String>,
 }
 
 impl TweakView {
@@ -967,6 +970,18 @@ fn scan(p: &Platform) -> Scan {
                 places: m.places.clone(),
                 needs_reboot: m.needs_reboot,
                 needs_relog: m.needs_relog,
+                changes: t
+                    .preview(p.io())
+                    .map(|plan| {
+                        plan.changes
+                            .iter()
+                            .map(|c| {
+                                let (from, to) = (gridlock_core::target::show(c.from.as_ref()), gridlock_core::target::show(c.to.as_ref()));
+                                if from == to { format!("{}: already {to}", c.target) } else { format!("{}: {from} → {to}", c.target) }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             }
         })
         .collect();

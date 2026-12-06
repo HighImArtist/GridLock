@@ -58,7 +58,19 @@ fn main() -> eframe::Result {
             .with_min_inner_size([820.0, 520.0]),
         ..Default::default()
     };
-    eframe::run_native("GridLock", options, Box::new(|cc| Ok(Box::new(app::GridLockApp::new(cc, platform)))))
+    let result = eframe::run_native("GridLock", options, Box::new(|cc| Ok(Box::new(app::GridLockApp::new(cc, platform)))));
+    // A Windows program without a console has nowhere to print: say why no
+    // window came, instead of closing without a word.
+    #[cfg(windows)]
+    if let Err(e) = &result {
+        gridlock_platform::windows::notice(
+            "GridLock could not start",
+            &format!(
+                "GridLock could not open its window.\n\nIt needs a graphics driver with OpenGL 2.0 or newer. Install the driver for your graphics card (from NVIDIA, AMD or Intel) and start GridLock again. On a remote desktop or in a virtual machine without graphics support it cannot run.\n\nDetails: {e}"
+            ),
+        );
+    }
+    result
 }
 
 #[cfg(test)]
@@ -335,6 +347,40 @@ mod ui_tests {
         assert_eq!(h.query_all_by_role_and_label(egui::Role::Button, "Install").count(), 1);
         h.get_by_role_and_label(egui::Role::Button, "Add me");
         assert!(h.query_all_by_label_contains("not in the group gamemode").count() >= 1);
+    }
+
+    /// Clicking a row's text opens the longer, simpler explanation under it;
+    /// clicking again closes it.
+    #[test]
+    #[cfg(not(windows))]
+    fn clicking_a_rows_text_opens_and_closes_its_explanation() {
+        let t = fake_machine();
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 1400.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        h.get_by_role_and_label(egui::Role::Tab, "Game FPS Boost").click();
+        for _ in 0..4 {
+            h.step();
+        }
+        let name = "Keep programs in RAM longer (swappiness 10)";
+        assert!(h.query_by_label("In plain words").is_none(), "closed until asked for");
+        h.get_by_role_and_label(egui::Role::Label, name).click();
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "22-explanation-open");
+        h.get_by_label("In plain words");
+        h.get_by_label("Good for");
+        h.get_by_label("Keep in mind");
+        h.get_by_label("To undo");
+        // The exact change on this machine is part of it.
+        h.get_by_label("What changes on this PC");
+        assert_eq!(h.query_all_by_label_contains("sysctl vm.swappiness: 60 → 10").count(), 1);
+        h.get_by_role_and_label(egui::Role::Label, name).click();
+        for _ in 0..4 {
+            h.step();
+        }
+        assert!(h.query_by_label("In plain words").is_none(), "a second click closes it");
     }
 
     #[test]

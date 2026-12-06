@@ -395,6 +395,9 @@ pub struct RowSpec<'a> {
     pub desc: &'a str,
     /// Hover text on the name line (what a tag means).
     pub tip: &'a str,
+    /// The longer explanation as (heading, text) pairs. When there is one,
+    /// clicking the row's text opens it under the description.
+    pub more: Vec<(&'static str, String)>,
 }
 
 pub fn row<R>(ui: &mut Ui, name: &str, desc: &str, right: impl FnOnce(&mut Ui) -> R) -> R {
@@ -424,7 +427,7 @@ pub fn row_with<R>(ui: &mut Ui, spec: RowSpec<'_>, right: impl FnOnce(&mut Ui) -
             let text_w = (avail - right_w - 12.0).max(120.0);
             ui.vertical(|ui| {
                 ui.set_width(text_w);
-                text_block(ui, spec.name, &spec.tags, spec.desc, spec.tip);
+                text_block(ui, &spec);
             });
             let r = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -467,7 +470,7 @@ pub fn row_stacked<R>(ui: &mut Ui, spec: RowSpec<'_>, controls: impl FnOnce(&mut
                     0.0
                 };
                 ui.vertical(|ui| {
-                    text_block(ui, spec.name, &spec.tags, spec.desc, spec.tip);
+                    text_block(ui, &spec);
                 });
                 indent
             });
@@ -484,18 +487,42 @@ pub fn row_stacked<R>(ui: &mut Ui, spec: RowSpec<'_>, controls: impl FnOnce(&mut
     out
 }
 
-fn text_block(ui: &mut Ui, name: &str, tags: &[(String, Color32)], desc: &str, tip: &str) {
+fn text_block(ui: &mut Ui, spec: &RowSpec<'_>) {
+    let (name, tags, desc, tip) = (spec.name, &spec.tags, spec.desc, spec.tip);
     ui.spacing_mut().item_spacing.y = 1.0;
     // A wrapped name line is as tall as its text, not a button row.
     ui.spacing_mut().interact_size.y = 16.0;
-    let line = if tags.is_empty() {
-        ui.label(RichText::new(name).font(medium(13.0)).color(TEXT))
+    // A row with a longer explanation opens it when its text is clicked.
+    let can_open = !spec.more.is_empty();
+    let id = ui.make_persistent_id(("row-more", name));
+    let mut open = can_open && ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let mut clicked = false;
+    let text = |ui: &mut Ui, rich: RichText, clicked: &mut bool| {
+        if can_open {
+            let r = ui.add(egui::Label::new(rich).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+            *clicked |= r.clicked();
+            r
+        } else {
+            ui.label(rich)
+        }
+    };
+    let line = if tags.is_empty() && !can_open {
+        text(ui, RichText::new(name).font(medium(13.0)).color(TEXT), &mut clicked)
     } else {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 2.0);
-            ui.label(RichText::new(name).font(medium(13.0)).color(TEXT));
+            text(ui, RichText::new(name).font(medium(13.0)).color(TEXT), &mut clicked);
             for (t, c) in tags {
                 tag(ui, t, *c);
+            }
+            if can_open {
+                let glyph = if open { crate::icons::CHEVRON_UP } else { crate::icons::CHEVRON_DOWN };
+                let hint = if open { "Hide the explanation" } else { "Click the text for a longer, simpler explanation" };
+                let r = ui
+                    .add(egui::Label::new(RichText::new(glyph).font(crate::theme::icon_font(13.0)).color(TEXT3)).sense(Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(hint);
+                clicked |= r.clicked();
             }
         })
         .response
@@ -504,7 +531,26 @@ fn text_block(ui: &mut Ui, name: &str, tags: &[(String, Color32)], desc: &str, t
         line.on_hover_text(tip);
     }
     if !desc.is_empty() {
-        ui.label(RichText::new(desc).size(12.0).color(TEXT3));
+        text(ui, RichText::new(desc).size(12.0).color(TEXT3), &mut clicked);
+    }
+    if clicked {
+        open = !open;
+        ui.ctx().data_mut(|d| d.insert_temp(id, open));
+    }
+    if open {
+        ui.add_space(6.0);
+        Frame::new().fill(SURFACE2).corner_radius(6).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (i, (heading, body)) in spec.more.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(6.0);
+                }
+                ui.label(RichText::new(*heading).font(medium(11.0)).color(TEXT3));
+                ui.label(RichText::new(body).size(12.0).color(TEXT2));
+            }
+        });
+        ui.add_space(2.0);
     }
 }
 
