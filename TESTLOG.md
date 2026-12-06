@@ -158,3 +158,14 @@ launcher file, any KDE setting on the live desktop, anything on real Windows.
 
 Not run: the Windows interface on a real Windows PC.
 
+## Verification for 1.1.2 (2026-12-06)
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` (Linux) | ok: 276 passed (app 5, core 43, gpu 11, platform 217) |
+| `cargo clippy --workspace --all-targets -- -D warnings`, Linux and `x86_64-pc-windows-msvc` | ok |
+| Windows platform tests under Proton 11.0 wine | 196 passed |
+| **Live as root on Ubuntu 24.04** (GitHub runner, run 47600597067, GameMode 1.8.1) | ok: no `gamemode` group before; install through the helper created it and added the account; membership removed and added back by the group action; group deleted and created again; a second run reported "already in the group"; a call without a caller and one with root as caller were refused |
+| By hand on this PC (Ubuntu 26.04, GameMode 1.8.2) | apt left the group uncreated and `gamemoded -t` failed on the governor; after creating the group and adding the account it printed "All Tests Passed!" |
+
+Not run: the "Add me" button clicked in the installed program on this PC (the account was already added by hand).

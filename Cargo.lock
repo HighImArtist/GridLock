@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "gridlock-app"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -1492,7 +1492,7 @@ dependencies = [
 
 [[package]]
 name = "gridlock-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "libc",
  "serde",
@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "gridlock-gpu"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "gridlock-core",
  "nvml-wrapper",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "gridlock-helper"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "gridlock-core",
  "gridlock-platform",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "gridlock-platform"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "gridlock-core",
  "gridlock-gpu",
@@ -1542,7 +1542,7 @@ dependencies = [
 
 [[package]]
 name = "gridlock-svc"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "gridlock-core",
  "gridlock-platform",

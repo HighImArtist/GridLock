@@ -2,7 +2,7 @@
 
 > System optimizer · Security hardener · VPN manager, for Linux and Windows
 
-![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Version](https://img.shields.io/badge/version-1.1.2-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-informational)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -134,7 +134,7 @@ gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new 
 
 ## Status
 
-- **Tested on Linux** (Kubuntu, NVIDIA): 273 automated tests, plus live tests on
+- **Tested on Linux** (Kubuntu, NVIDIA): 276 automated tests, plus live tests on
   real hardware. Each change was applied, verified, rolled back and confirmed
   back at its original value. See [TESTLOG.md](TESTLOG.md).
 - **Windows:** the release is built, installed, probed and uninstalled on a Windows

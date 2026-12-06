@@ -25,8 +25,15 @@ Sources for every claim: [EVIDENCE.md](EVIDENCE.md).
 |---|---|---|
 | Evidence labels on Game FPS Boost; "Boost everything" limited to switches with evidence | done, tested | done, tested under wine |
 | Game Profiles page | done: Steam (native, snap, Flatpak) and Heroic (native, Flatpak), four options per game; tested on fixture files and read-only on this PC | done: per-game fullscreen optimizations and graphics card; registry round trip tested under wine |
-| Gaming readiness checks, install GameMode or MangoHud | done; the install itself (apt) was not run | not applicable |
+| Gaming readiness checks, install GameMode or MangoHud | done; GameMode install and its group step run as root on Ubuntu 24.04 (GitHub runner) and by hand on Ubuntu 26.04 | not applicable |
 | Desktop switches | 4 KDE Plasma switches, tested on fake settings files | 6 added registry switches, policy-checked |
+
+1.1.2 (2026-12-06): GameMode 1.8 and newer only lets members of the group
+`gamemode` change the processor's speed setting, and the apt install can
+leave that group uncreated. GridLock reported GameMode as installed anyway.
+The check is now a warning in that state, the Install button also creates the
+group and adds the account, and Game Profiles has an "Add me" button for PCs
+where GameMode is already installed.
 
 1.1.1 (2026-12-06): DeBloater on Windows removes an installed catalog
 program through `winget uninstall` (exact id; runtimes, Edge, WSL and
