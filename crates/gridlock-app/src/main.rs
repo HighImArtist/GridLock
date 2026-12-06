@@ -383,6 +383,60 @@ mod ui_tests {
         assert!(h.query_by_label("In plain words").is_none(), "a second click closes it");
     }
 
+    /// Windows: a PC with an NVIDIA card gets NVIDIA's newest driver on the
+    /// Drivers page after Check NVIDIA, and the install asks before it runs.
+    #[test]
+    #[cfg(windows)]
+    fn drivers_page_offers_the_nvidia_driver_install() {
+        let t = fake_machine();
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 1000.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        // The simulated Windows has no graphics card: give it one.
+        h.state_mut().scan.as_mut().expect("scanned").gpus.push(gridlock_gpu::GpuInfo {
+            vendor: gridlock_gpu::Vendor::Nvidia,
+            name: "NVIDIA GeForce RTX 4070".into(),
+            pci_slot: None,
+            driver: Some("nvidia".into()),
+            // The way Device Manager writes 620.73.
+            driver_version: Some("32.0.16.2073".into()),
+            vram_total_mb: Some(12 * 1024),
+            nvidia_uuid: None,
+            drm_card: None,
+            source: "test".into(),
+        });
+        // The menu gains "NVIDIA Optimizer": let it lay out before clicking.
+        for _ in 0..4 {
+            h.step();
+        }
+        h.get_by_role_and_label(egui::Role::Tab, "Troubleshooter").click();
+        for _ in 0..4 {
+            h.step();
+        }
+        h.get_by_role_and_label(egui::Role::Tab, "Drivers").click();
+        for _ in 0..6 {
+            h.step();
+        }
+        assert_eq!(h.query_all_by_label_contains("Driver 620.73 is in use.").count(), 1);
+        // NVIDIA is not asked until the button is pressed.
+        assert_eq!(h.query_all_by_label_contains("not checked yet").count(), 1);
+        assert!(h.query_by_role_and_label(egui::Role::Button, "Download and install").is_none());
+        h.get_by_role_and_label(egui::Role::Button, "Check NVIDIA").click();
+        settle(&mut h, "NVIDIA's answer", |a| a.data.contains_key("nvidia.driver"));
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "23-nvidia-driver");
+        assert_eq!(h.query_all_by_label_contains("NVIDIA's newest driver: 621.47").count(), 1);
+        assert_eq!(h.query_all_by_label_contains("GeForce Game Ready Driver").count(), 1);
+        h.get_by_role_and_label(egui::Role::Button, "Download and install").click();
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "24-nvidia-driver-confirm");
+        assert!(h.query_all_by_label_contains("checks that NVIDIA signed it").count() >= 1);
+    }
+
     /// A PC with an NVIDIA card gets the NVIDIA section on the Drivers page:
     /// what the distribution offers with an Update button, and NVIDIA's
     /// newest only after Check NVIDIA is pressed.
