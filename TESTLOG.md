@@ -196,9 +196,9 @@ action and checks its effect.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` (Linux) | ok: 298 passed (app 7, core 43, gpu 11, platform 237) |
+| `cargo test --workspace` (Linux) | ok: 300 passed (app 8, core 43, gpu 11, platform 238) |
 | `cargo clippy --workspace --all-targets -- -D warnings`, Linux and `x86_64-pc-windows-msvc`; `cargo fmt --check` | ok |
-| Windows platform tests under Proton 11.0 wine | 215 passed |
+| Windows platform tests under Proton 11.0 wine | 216 passed; interface tests 2 passed (the NVIDIA driver section among them) |
 | Unit tests on real Windows | core 41, platform 214 passed |
 | **Linux VM, switches** | 17 offered: 9 pass, 3 already on, 5 refused (no cpufreq, no power-profiles-daemon, no fitting disk, no X3D CPU). With a stand-in for Plasma: 4 KDE switches pass |
 | **Linux VM, levers** | CAKE shaper pass; CPU tuning refused (no turbo switch in a VM) |
@@ -206,6 +206,8 @@ action and checks its effect.
 | **Linux VM, NVIDIA update** | Ubuntu's older driver set 580.142 installed, GridLock's "Update" brought it to 580.196.07 (3 packages); packages that came in as dependencies kept that mark; a second run said "already the newest" |
 | **Linux VM, VPN and kill switch** (`tools/live/linux-vm-functional.sh`) | 35 of 35: import (private key not readable by the account, a config with `PostUp` refused), tunnel up with a WireGuard handshake to a second network namespace, traffic through the tunnel passes, kill switch cuts the web, the gateway and DNS outside the tunnel and keeps cutting when the tunnel interface goes down, disarm, down, forget |
 | **Linux VM, firewall from outside** | 5 of 5: with the switch on a new connection from the host is refused while the VM's own connections work; off again it gets in and the rules are gone |
+| **Linux VM, scanner and the rest** (`tests/live_jobs.rs`) | a text file scanned clean; the antivirus test file found by ClamAV (`Eicar-Test-Signature`, verdict malicious); a right and a wrong checksum told apart; quarantine: file away, listed, restored with the same content, deleted; the download watcher reported a new program in Downloads after 1 s; the latency test graded the connection (506 Mbit/s down, 40 up, grade A) |
+| **Linux VM, every page** | all 17 pages the VM offers drawn against the real system (software Vulkan), screenshots checked for the latency page |
 | **Linux VM, bundles** | hardening bundle on and undone, three changes then "undo everything": every value back, firewall table gone |
 | **Windows VM, switches** | 86: 77 pass, 8 already on, 1 refused (AMD ULPS); nothing left in the restore store |
 | **Windows VM, levers** | 3 of 3 pass |

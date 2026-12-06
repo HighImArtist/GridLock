@@ -20,7 +20,7 @@ used the Windows interface by hand on a real PC.**
 |---|---|---|
 | Click a row's text for a plain explanation ("In plain words", "Good for", "Keep in mind", and for switches what changes on this PC and how to undo it) | done: 208 explanations cover every switch, lever, action, NVIDIA setting and game option; a test fails when one is missing | done, same test on the Windows catalog |
 | NVIDIA driver update (Troubleshooter → Drivers) | done: shows the driver in use, what the distribution offers and NVIDIA's newest; "Update" upgrades the installed driver packages with apt and nothing else. Never NVIDIA's `.run` installer. A real upgrade ran in the VM | done: NVIDIA's newest for the card, downloaded from NVIDIA, opened only when Windows trusts the signature and the signer is NVIDIA Corporation. Download, check and installer start ran on real Windows |
-| Live test of everything (`tests/live_all.rs`, `tools/live/`) | 17 switches, 2 levers, 28 action checks in the VM; all pass or are refused for a stated reason (hardware a VM does not have) | 86 switches, 3 levers, 54 action checks. All pass except one switch that is refused (AMD-only) and the hour-long Defender full scan, which was not run |
+| Live test of everything (`tests/live_all.rs`, `tests/live_jobs.rs`, `tools/live/`) | 17 switches, 2 levers, 28 action checks in the VM; all pass or are refused for a stated reason (hardware a VM does not have) | 86 switches, 3 levers, 54 action checks. All pass except one switch that is refused (AMD-only) and the hour-long Defender full scan, which was not run |
 
 Bugs the live runs found, all fixed in 1.2:
 
@@ -36,6 +36,12 @@ Bugs the live runs found, all fixed in 1.2:
   not installed, and long firmware and service lists were incomplete.
 - Linux: "Restart networking" only knew NetworkManager; it now restarts
   systemd-networkd where that runs instead.
+- Both: two marks in the latency chart's legend showed as empty boxes on a
+  system without a symbol font. They are plain characters now, and a test
+  checks every character in GridLock's own text against the fonts it brings
+  along.
+- Linux: the latency page showed "Link -1 Mbps" for an adapter that reports
+  no speed.
 - Windows: the telemetry-tasks action switched off every task in two folders
   although it names two, and failed on one Windows protects. It now touches
   the two named tasks and says which one Windows keeps on.

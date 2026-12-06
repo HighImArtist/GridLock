@@ -136,7 +136,7 @@ gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new 
 
 ## Status
 
-- **Tested on Linux:** 298 automated tests, and every switch, lever and action
+- **Tested on Linux:** 300 automated tests, and every switch, lever and action
   run for real in a throwaway Ubuntu 26.04 virtual machine through the installed
   helper and polkit: applied, checked with the system's own tools, undone,
   checked again. That includes a WireGuard tunnel with the kill switch, the

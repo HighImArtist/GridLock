@@ -127,6 +127,7 @@ jobs:
               Get-Content "gl-$tag.err.txt", "gl-$tag.out.txt" -Tail 40 -ErrorAction SilentlyContinue | Write-Host
             }
             (New-Object -ComObject Shell.Application).MinimizeAll()
+            Start-Sleep -Seconds 3
             foreach ($w in $wins) { [GL.Win]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [GL.Win]::SetForegroundWindow($w.MainWindowHandle) | Out-Null }
             Start-Sleep -Seconds 3
             return $p
