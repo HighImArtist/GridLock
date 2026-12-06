@@ -383,6 +383,56 @@ mod ui_tests {
         assert!(h.query_by_label("In plain words").is_none(), "a second click closes it");
     }
 
+    /// Every character GridLock's own text uses can be drawn by the fonts it
+    /// brings along. One that can't shows as an empty box on a system without
+    /// a symbol font (found in the VM: two marks in the latency chart's
+    /// legend, which only appear with real measurements).
+    #[test]
+    fn every_character_in_gridlocks_text_has_a_glyph() {
+        fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    sources(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), &mut files);
+        if cfg!(windows) && files.is_empty() {
+            return; // built elsewhere (cross-compiled): the sources are not here
+        }
+        assert!(files.len() > 50, "found only {} source files", files.len());
+        let mut used: std::collections::BTreeMap<char, String> = std::collections::BTreeMap::new();
+        for f in &files {
+            for (n, line) in std::fs::read_to_string(f).unwrap_or_default().lines().enumerate() {
+                if line.trim_start().starts_with("//") {
+                    continue;
+                }
+                let code = line.split(" // ").next().unwrap_or(line);
+                // Icons live in the private-use area and have their own font.
+                for c in code.chars().filter(|c| !c.is_ascii() && !('\u{e000}'..='\u{f8ff}').contains(c)) {
+                    used.entry(c).or_insert_with(|| format!("{}:{}", f.display(), n + 1));
+                }
+            }
+        }
+        let t = fake_machine();
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([400.0, 300.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        h.step();
+        // The OS symbol font ("symbols") is a bonus that a bare system does
+        // not have: the fonts GridLock brings along have to be enough.
+        let bundled = h.ctx.fonts_mut(|f| f.characters(&egui::FontFamily::Proportional).clone());
+        let missing: Vec<String> = used
+            .iter()
+            .filter(|(c, _)| !bundled.get(c).is_some_and(|fonts| fonts.iter().any(|name| name != "symbols")))
+            .map(|(c, at)| format!("{c:?} (U+{:04X}) at {at}", *c as u32))
+            .collect();
+        assert!(missing.is_empty(), "the fonts can't draw: {missing:#?}");
+    }
+
     /// Windows: a PC with an NVIDIA card gets NVIDIA's newest driver on the
     /// Drivers page after Check NVIDIA, and the install asks before it runs.
     #[test]

@@ -638,14 +638,14 @@ fn timeline(ui: &mut Ui, r: &Value) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("— answered (line breaks at every gap)").size(11.0).color(accent()));
         if !m.overflow.is_empty() {
-            ui.label(RichText::new("ˈ above the scale").size(11.0).color(ORANGE));
+            ui.label(RichText::new("' above the scale").size(11.0).color(ORANGE));
         }
         ui.label(RichText::new("| no answer within 1 s (real delay unknown, at least 1 s)").size(11.0).color(RED));
         if !m.errors.is_empty() {
-            ui.label(RichText::new("ˌ failed immediately (no observation)").size(11.0).color(TEXT3));
+            ui.label(RichText::new(", failed immediately (no observation)").size(11.0).color(TEXT3));
         }
         if !m.skipped.is_empty() {
-            ui.label(RichText::new("ˌ skipped slot (no observation)").size(11.0).color(TEXT4));
+            ui.label(RichText::new(", skipped slot (no observation)").size(11.0).color(TEXT4));
         }
         if m.partial_record {
             ui.label(RichText::new("older result: failed and skipped probes weren't recorded").size(11.0).color(TEXT3));

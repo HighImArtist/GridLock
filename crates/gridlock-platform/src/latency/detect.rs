@@ -296,7 +296,7 @@ fn linux_detect() -> Value {
         "ok": true,
         "route": info,
         "other_wifi_connected": other_wifi,
-        "adapter": dev.as_ref().map(|d| json!({ "name": d, "link": std::fs::read_to_string(format!("/sys/class/net/{d}/speed")).ok().map(|s| format!("{} Mbps", s.trim())) })),
+        "adapter": dev.as_ref().map(|d| json!({ "name": d, "link": link_speed(&std::fs::read_to_string(format!("/sys/class/net/{d}/speed")).unwrap_or_default()) })),
         "gateway": route.and_then(|(_, hop)| hop).map(|g| g.to_string()),
         "rx_bps": rx_bps,
         "tx_bps": tx_bps,
@@ -634,9 +634,23 @@ pub fn qos_on(up_mbps: u32) -> gridlock_core::protocol::Response {
     }
 }
 
+/// `/sys/class/net/<dev>/speed` as text. The kernel writes -1 (or nothing)
+/// when the card does not report a speed: virtual and Wi-Fi adapters.
+pub fn link_speed(sysfs: &str) -> Option<String> {
+    sysfs.trim().parse::<i64>().ok().filter(|mbps| *mbps > 0).map(|mbps| format!("{mbps} Mbps"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_speed_the_card_does_not_report_is_left_out() {
+        assert_eq!(link_speed("1000\n").as_deref(), Some("1000 Mbps"));
+        assert_eq!(link_speed("-1\n"), None);
+        assert_eq!(link_speed("0"), None);
+        assert_eq!(link_speed(""), None);
+    }
 
     #[test]
     fn caps_and_names() {

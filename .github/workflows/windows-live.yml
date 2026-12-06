@@ -67,6 +67,15 @@ jobs:
           winget install --id WireGuard.WireGuard -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity --custom "DO_NOT_LAUNCH=1"
           cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture vpn_tunnel_round_trip
 
+      # What is not a switch, lever or action: the file scanner, quarantine,
+      # the download watcher and the latency test.
+      - name: Scanner, quarantine, download watcher, latency test
+        if: always()
+        env:
+          GRIDLOCK_LIVE: '1'
+          GRIDLOCK_THROWAWAY: 'yes'
+        run: cargo test --locked -p gridlock-platform --test live_jobs -- --ignored --nocapture --test-threads=1
+
       # NVIDIA driver update: NVIDIA's look-up, the 1 GB download, Windows'
       # signature check (and a changed copy refused), the installer starting.
       - name: NVIDIA driver, download to installer
@@ -108,17 +117,21 @@ jobs:
             $bmp.Save("$PWD\shots\$name.png")
           }
           Add-Type -Namespace GL -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);'
-          function Start-GridLock($wait) {
-            $p = Start-Process -FilePath target\debug\gridlock.exe -PassThru
+          function Start-GridLock($wait, $tag) {
+            $p = Start-Process -FilePath target\debug\gridlock.exe -PassThru -RedirectStandardError "gl-$tag.err.txt" -RedirectStandardOutput "gl-$tag.out.txt"
             Start-Sleep -Seconds $wait
             $wins = Get-Process | Where-Object { $_.MainWindowTitle -like 'GridLock*' }
-            Write-Host "gridlock.exe running: $(-not $p.HasExited), windows: '$(($wins | ForEach-Object MainWindowTitle) -join "', '")'"
+            Write-Host "gridlock.exe ($tag) running: $(-not $p.HasExited), windows: '$(($wins | ForEach-Object MainWindowTitle) -join "', '")'"
+            if ($p.HasExited) {
+              Write-Host "exit code: $($p.ExitCode)"
+              Get-Content "gl-$tag.err.txt", "gl-$tag.out.txt" -Tail 40 -ErrorAction SilentlyContinue | Write-Host
+            }
             (New-Object -ComObject Shell.Application).MinimizeAll()
             foreach ($w in $wins) { [GL.Win]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [GL.Win]::SetForegroundWindow($w.MainWindowHandle) | Out-Null }
             Start-Sleep -Seconds 3
             return $p
           }
-          $p = Start-GridLock 20
+          $p = Start-GridLock 20 'bare'
           Shot '00-no-graphics-driver'
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           try {
@@ -128,7 +141,8 @@ jobs:
             Invoke-WebRequest $asset.browser_download_url -OutFile mesa.7z
             7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll -y | Select-String 'Everything is Ok'
             Copy-Item mesa\x64\*.dll target\debug\
-            $p = Start-GridLock 40
+            $env:GALLIUM_DRIVER = 'llvmpipe'
+            $p = Start-GridLock 40 'mesa'
             Shot '00-real-window'
             if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
             Remove-Item target\debug\opengl32.dll, target\debug\libgallium_wgl.dll -ErrorAction SilentlyContinue
