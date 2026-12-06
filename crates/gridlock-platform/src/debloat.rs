@@ -3,8 +3,9 @@
 //! curated installer catalog.
 //!
 //! * **Windows** — Appx removal per user by family name (the legacy list,
-//!   verbatim), and the legacy installer catalog (winget / Microsoft Store /
-//!   Steam / official download page).
+//!   verbatim), the legacy installer catalog (winget / Microsoft Store /
+//!   Steam / official download page), and (1.1.1) removal of an installed
+//!   catalog program through `winget uninstall` by its exact package id.
 //! * **Linux** — suggestions for Flatpak, Snap and apt. Nothing is ever
 //!   removed automatically unless it is in the curated `auto` subset, core
 //!   packages are never offered, and an apt removal is first simulated: if it
@@ -276,6 +277,84 @@ pub fn catalog() -> (Vec<&'static str>, Vec<Installable>) {
     }
 }
 
+// ── Windows: remove a catalog program through winget ────────
+
+/// Catalog programs GridLock never uninstalls: runtimes that games and other
+/// programs need, parts of Windows, and WireGuard (the VPN Manager uses it).
+const WINGET_KEEP: &[&str] = &[
+    "Microsoft.VCRedist.",
+    "Microsoft.DotNet.",
+    "Microsoft.Edge",
+    "Microsoft.WSL",
+    "Microsoft.WindowsSDK.",
+    "Microsoft.WindowsTerminal",
+    "Microsoft.PowerShell",
+    "WireGuard.WireGuard",
+];
+
+/// The winget package behind a catalog key, when GridLock may remove it:
+/// (package id, name). Store, Steam and download-page entries have none.
+pub fn winget_package(key: &str) -> Option<(&'static str, &'static str)> {
+    let (_, pkg, name, ..) = WIN_CATALOG.iter().find(|(k, ..)| *k == key)?;
+    let removable = matches!(parse_source(pkg), Some(Source::Winget(_))) && !WINGET_KEEP.iter().any(|keep| pkg.starts_with(keep));
+    removable.then_some((*pkg, *name))
+}
+
+/// Package ids in the file `winget export` writes, lower-cased.
+pub fn winget_ids_from_export(json: &str) -> Result<Vec<String>, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| format!("winget's list could not be read: {e}"))?;
+    let sources = v["Sources"].as_array().ok_or("winget's list has no sources")?;
+    Ok(sources
+        .iter()
+        .flat_map(|s| s["Packages"].as_array().into_iter().flatten())
+        .filter_map(|p| p["PackageIdentifier"].as_str())
+        .map(str::to_ascii_lowercase)
+        .collect())
+}
+
+/// One installed catalog program the DeBloater can remove.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Program {
+    /// The catalog key (the action's argument).
+    pub id: String,
+    pub package: String,
+    pub name: String,
+    pub category: String,
+}
+
+/// Catalog programs among `installed` (lower-cased winget ids).
+pub fn installed_programs(installed: &[String]) -> Vec<Program> {
+    WIN_CATALOG
+        .iter()
+        .filter_map(|(key, _, _, cat, _)| {
+            let (pkg, name) = winget_package(key)?;
+            installed.contains(&pkg.to_ascii_lowercase()).then(|| Program {
+                id: key.to_string(),
+                package: pkg.to_string(),
+                name: name.to_string(),
+                category: cat.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The DeBloater's "Installed programs" list: `{ ok, programs }`.
+pub fn programs(p: &Platform) -> serde_json::Value {
+    if p.is_simulated() {
+        return serde_json::json!({ "ok": true, "programs": [] });
+    }
+    #[cfg(windows)]
+    {
+        match crate::windows::apps::winget_installed() {
+            Ok(ids) => serde_json::json!({ "ok": true, "programs": installed_programs(&ids) }),
+            Err(e) => serde_json::json!({ "ok": false, "error": e }),
+        }
+    }
+    #[cfg(not(windows))]
+    serde_json::json!({ "ok": false, "error": "winget is a Windows tool" })
+}
+
 /// The curated removable list with a live installed flag.
 pub fn removable(p: &Platform) -> Result<Vec<Removable>, String> {
     if p.is_simulated() {
@@ -367,6 +446,44 @@ mod tests {
         {
             assert!(!names.contains(keep), "{keep}");
         }
+    }
+
+    #[test]
+    fn winget_removal_is_limited_to_catalog_programs() {
+        assert_eq!(winget_package("brave"), Some(("Brave.Brave", "Brave")));
+        // Not a key, not winget, or kept on purpose.
+        assert_eq!(winget_package("Brave.Brave"), None);
+        assert_eq!(winget_package("nope"), None);
+        let kept: Vec<&str> = WIN_CATALOG.iter().filter(|(k, ..)| winget_package(k).is_none()).map(|t| t.1).collect();
+        for must in
+            ["Microsoft.VCRedist.2015+.x64", "Microsoft.DotNet.DesktopRuntime.8", "Microsoft.Edge", "Microsoft.WSL", "WireGuard.WireGuard"]
+        {
+            assert!(kept.contains(&must), "{must} must never be removable");
+        }
+        for (key, pkg, ..) in WIN_CATALOG {
+            if let Some((p, _)) = winget_package(key) {
+                assert_eq!(p, *pkg);
+                assert!(is_winget_id(p) && gridlock_core::protocol::valid_arg(key), "{key}");
+            } else {
+                // Everything that is not removable is either not winget or on the keep list.
+                assert!(!matches!(parse_source(pkg), Some(Source::Winget(_))) || WINGET_KEEP.iter().any(|k| pkg.starts_with(k)), "{pkg}");
+            }
+        }
+        assert!(WIN_CATALOG.iter().filter(|(k, ..)| winget_package(k).is_some()).count() > 150);
+    }
+
+    #[test]
+    fn reads_winget_export_and_matches_the_catalog() {
+        let export = "\u{feff}{\"$schema\":\"https://aka.ms/winget-packages.schema.2.0.json\",\"CreationDate\":\"2026-12-06T10:00:00.000-00:00\",\"Sources\":[{\"Packages\":[{\"PackageIdentifier\":\"Brave.Brave\"},{\"PackageIdentifier\":\"Microsoft.VCRedist.2015+.x64\"},{\"PackageIdentifier\":\"Valve.Steam\",\"Version\":\"2.10\"},{\"PackageIdentifier\":\"Some.OtherApp\"}],\"SourceDetails\":{\"Argument\":\"https://cdn.winget.microsoft.com/cache\",\"Identifier\":\"Microsoft.Winget.Source_8wekyb3d8bbwe\",\"Name\":\"winget\",\"Type\":\"Microsoft.PreIndexed.Package\"}}],\"WinGetVersion\":\"1.12.0\"}";
+        let ids = winget_ids_from_export(export).unwrap();
+        assert_eq!(ids, ["brave.brave", "microsoft.vcredist.2015+.x64", "valve.steam", "some.otherapp"]);
+        let progs = installed_programs(&ids);
+        let names: Vec<&str> = progs.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Brave", "Steam"], "the runtime and the unknown app are not offered");
+        assert_eq!(progs[0].id, "brave");
+        assert!(winget_ids_from_export("not json").is_err());
+        assert!(winget_ids_from_export("{}").is_err());
+        assert_eq!(winget_ids_from_export("{\"Sources\":[]}").unwrap(), Vec::<String>::new());
     }
 
     #[test]

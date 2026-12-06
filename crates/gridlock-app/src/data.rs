@@ -21,6 +21,8 @@ pub fn query(p: &Platform, key: &str) -> Value {
         "cpu" => json!({ "name": p.cpu_name() }),
         "irq" => json!({ "ok": true, "devices": gridlock_platform::irq::devices(p), "cpus": gridlock_platform::irq::cpu_count(p) }),
         "debloat.removable" => to_value(gridlock_platform::debloat::removable(p)),
+        #[cfg(windows)]
+        "debloat.programs" => gridlock_platform::debloat::programs(p),
         "debloat.catalog" => {
             let (cats, apps) = gridlock_platform::debloat::catalog();
             json!({ "categories": cats, "apps": apps })

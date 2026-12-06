@@ -1,0 +1,30 @@
+# Runs GridLock's live Windows checks on a real Windows machine. Started by
+# hand: gh workflow run windows-live.yml
+name: Windows live check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  live:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install || rustup show active-toolchain
+
+      - name: Unit tests on Windows
+        run: cargo test --locked -p gridlock-platform -p gridlock-core --lib
+
+      - name: DeBloater remove-package round trip (winget)
+        env:
+          GRIDLOCK_LIVE: '1'
+        run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture

@@ -357,6 +357,15 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Removes one curated Microsoft Store app for your account (Remove-AppxPackage).",
         false,
     )),
+    arg(a(
+        "win.debloat.winget-remove",
+        W,
+        "debloat",
+        "remove",
+        "Remove package",
+        "Uninstalls one program from the DeBloater catalog through winget, by its exact package id, with the program's own uninstaller. Runtimes that games need, Edge, WSL and WireGuard can't be named.",
+        false,
+    )),
     a("win.defender.quick-scan", W, "security", "defender", "Defender quick scan", "Runs a Microsoft Defender quick scan.", true),
     a(
         "win.defender.full-scan",
@@ -682,6 +691,7 @@ fn arg_allowed(p: &Platform, id: &str, a: &str) -> Result<(), String> {
         // Measured upload speed in whole Mbit/s.
         "win.latency.qos-on" if a.parse::<u32>().is_ok_and(|m| (1..=10_000).contains(&m)) => Ok(()),
         "win.debloat.install" if crate::debloat::WIN_CATALOG.iter().any(|(k, ..)| *k == a) => Ok(()),
+        "win.debloat.winget-remove" if crate::debloat::winget_package(a).is_some() => Ok(()),
         "linux.app.flatpak-install" if crate::debloat::LINUX_CATALOG.iter().any(|(k, ..)| *k == a) => Ok(()),
         _ => Err(format!("{a:?} is not on the list for this action")),
     }
@@ -747,6 +757,29 @@ mod tests {
             assert!(s.takes_arg, "{id}");
             assert!(v.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-_".contains(&b)), "{v}");
         }
+    }
+
+    #[test]
+    fn winget_removal_only_takes_a_catalog_key() {
+        let t = tempfile::tempdir().unwrap();
+        let p = Platform::simulated(t.path().to_path_buf());
+        let id = "win.debloat.winget-remove";
+        assert!(spec(id).is_some_and(|s| s.takes_arg && !s.admin));
+        assert!(arg_allowed(&p, id, "brave").is_ok());
+        // A raw package id, a kept runtime, a Store entry, free text.
+        for bad in ["Brave.Brave", "vcredist64", "nope", "brave --force", ""] {
+            assert!(arg_allowed(&p, id, bad).is_err(), "{bad:?}");
+        }
+        for (key, pkg, ..) in crate::debloat::WIN_CATALOG {
+            assert_eq!(arg_allowed(&p, id, key).is_ok(), crate::debloat::winget_package(key).is_some(), "{key} ({pkg})");
+        }
+        let r = run(&p, id, Some("brave"), false);
+        assert_eq!(r.ok, cfg!(windows), "{}", r.message);
+        if cfg!(windows) {
+            assert!(r.message.contains("simulated"), "{}", r.message);
+        }
+        assert!(!run(&p, id, None, false).ok);
+        assert!(!run(&p, id, Some("Microsoft.Edge"), false).ok);
     }
 
     #[test]

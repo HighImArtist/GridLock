@@ -399,12 +399,71 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
 
 // ── DeBloater ───────────────────────────────────────────────
 
+/// Windows: catalog programs winget finds on this PC, each with Remove
+/// (`winget uninstall` by exact package id).
+#[cfg(windows)]
+fn installed_programs(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    ui.add_space(10.0);
+    let busy = app.busy.is_some();
+    let data = app.want("debloat.programs", acts).cloned();
+    let rows = data.as_ref().map(|v| list(&v["programs"])).unwrap_or_default();
+    let mut refresh = false;
+    section_count(
+        ui,
+        Some(crate::icons::PACKAGE_MINUS),
+        "Installed programs",
+        &if data.is_some() { format!("{} found", rows.len()) } else { String::new() },
+        |ui| {
+            if button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Refresh", !busy && data.is_some()).clicked() {
+                refresh = true;
+            }
+        },
+        |ui| {
+            card_sub(
+                ui,
+                "Programs from GridLock's app catalog that winget finds on this PC. Remove runs the program's own uninstaller through winget, by its exact package id. Runtimes that games need (Visual C++, .NET), Edge, WSL and WireGuard are never listed.",
+            );
+            let Some(v) = &data else {
+                pad(ui, |ui| loading(ui, "Asking winget what is installed"));
+                return;
+            };
+            if v["ok"] == Value::Bool(false) {
+                pad(ui, |ui| note(ui, &s(&v["error"])));
+                return;
+            }
+            if rows.is_empty() {
+                empty(ui, "winget finds none of the catalog's programs on this PC.");
+            }
+            for r in &rows {
+                let name = s(&r["name"]);
+                let pkg = s(&r["package"]);
+                row(ui, &name, &format!("{} · winget · {pkg}", s(&r["category"])), |ui| {
+                    if button(ui, Btn::Quiet, Some(crate::icons::TRASH_2), "Remove", !busy).clicked() {
+                        acts.push(Action::AskActionWith {
+                            id: "win.debloat.winget-remove".into(),
+                            arg: Some(s(&r["id"])),
+                            title: format!("Remove {name}?"),
+                            body: format!(
+                                "Runs {name}'s own uninstaller through winget (package {pkg}). Its settings and saved files may stay on the PC. You can install it again from the App installer tab."
+                            ),
+                        });
+                    }
+                    tag(ui, "installed", GREEN);
+                });
+            }
+        },
+    );
+    if refresh {
+        acts.push(Action::Refresh("debloat.programs".into()));
+    }
+}
+
 pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
         "DeBloater",
         if cfg!(windows) {
-            "Remove preinstalled Store apps you don't use, or install trusted ones. Removal is per app and can be undone by reinstalling from the Store."
+            "Remove preinstalled Store apps you don't use, uninstall programs through winget, or install trusted ones. Removal is per app and can be undone by reinstalling."
         } else {
             "Remove optional preinstalled apps, or install trusted ones from Flathub. Core packages are never touched; an apt removal that would take anything else with it is refused."
         },
@@ -496,6 +555,8 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             },
         );
         acts.extend(hdr);
+        #[cfg(windows)]
+        installed_programs(app, ui, acts);
     } else {
         let Some(v) = app.want("debloat.catalog", acts).cloned() else { return };
         let filter = app.draft("debloat.filter").unwrap_or("").to_lowercase();
