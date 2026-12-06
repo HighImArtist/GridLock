@@ -90,7 +90,8 @@ impl Log {
             let name = format!("{path}.{what}.json");
             std::fs::write(&name, serde_json::to_string_pretty(&self.rows).unwrap()).expect("write the result file");
         }
-        let fails: Vec<String> = self.rows.iter().filter(|r| r["result"] == "fail").map(|r| format!("{}: {}", r["id"], r["detail"])).collect();
+        let fails: Vec<String> =
+            self.rows.iter().filter(|r| r["result"] == "fail").map(|r| format!("{}: {}", r["id"], r["detail"])).collect();
         assert!(fails.is_empty(), "{} failed:\n{}", fails.len(), fails.join("\n"));
     }
 }
@@ -119,7 +120,9 @@ fn outside(t: &Target) -> Option<String> {
             Some(if sh(&format!("sudo -n nft list table {family} {name}")).0 { "present" } else { "absent" }.to_string())
         }
         #[cfg(not(windows))]
-        Target::IrqAffinity { irq } => std::fs::read_to_string(format!("/proc/irq/{irq}/smp_affinity_list")).ok().map(|s| s.trim().to_string()),
+        Target::IrqAffinity { irq } => {
+            std::fs::read_to_string(format!("/proc/irq/{irq}/smp_affinity_list")).ok().map(|s| s.trim().to_string())
+        }
         #[cfg(not(windows))]
         Target::Qdisc { iface } => Some(sh(&format!("tc qdisc show dev {iface} root")).1),
         #[cfg(windows)]
@@ -130,7 +133,9 @@ fn outside(t: &Target) -> Option<String> {
         #[cfg(windows)]
         Target::WindowsPowerScheme => Some(sh("powercfg /getactivescheme").1),
         #[cfg(windows)]
-        Target::WindowsPowerSetting { subgroup, setting, .. } => Some(sh(&format!("powercfg /query SCHEME_CURRENT {subgroup} {setting}")).1),
+        Target::WindowsPowerSetting { subgroup, setting, .. } => {
+            Some(sh(&format!("powercfg /query SCHEME_CURRENT {subgroup} {setting}")).1)
+        }
         #[cfg(windows)]
         Target::TcpAutotuning => Some(sh("netsh interface tcp show global").1),
         _ => None,
@@ -287,7 +292,11 @@ fn every_switch() {
         };
         round_trip(&p, "switch", t.as_ref(), apply, &mut log);
     }
-    println!("LIVE store entries left: user {:?}, admin {:?}", p.user_store().list().map(|v| v.len()), p.admin_store().list().map(|v| v.len()));
+    println!(
+        "LIVE store entries left: user {:?}, admin {:?}",
+        p.user_store().list().map(|v| v.len()),
+        p.admin_store().list().map(|v| v.len())
+    );
     log.finish("switches");
 }
 
@@ -448,6 +457,15 @@ fn cases() -> Vec<Case> {
         case("linux.repair.cups-restart")
             .pre("systemctl show cups -p ActiveEnterTimestampMonotonic --value > /tmp/gl-cups-before; cat /tmp/gl-cups-before")
             .post("systemctl is-active cups && test \"$(systemctl show cups -p ActiveEnterTimestampMonotonic --value)\" != \"$(cat /tmp/gl-cups-before)\""),
+        // A real upgrade of a real NVIDIA package set: the release's 580.142
+        // is put in place, GridLock brings it to what Ubuntu offers now. The
+        // packages that came in as dependencies stay marked that way.
+        case("linux.nvidia.driver-update")
+            .pre("sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends --allow-downgrades nvidia-utils-580=580.142-0ubuntu3 libnvidia-compute-580=580.142-0ubuntu3 nvidia-kernel-common-580=580.142-0ubuntu3 >/dev/null 2>&1; sudo -n apt-mark auto libnvidia-compute-580 nvidia-kernel-common-580 >/dev/null; dpkg-query -W -f='${Package} ${Version}\n' nvidia-utils-580 libnvidia-compute-580 nvidia-kernel-common-580; dpkg-query -W -f='${Version}' nvidia-utils-580 | grep -q '^580.142-'")
+            .post("dpkg-query -W -f='${Package} ${Version}\n' nvidia-utils-580 libnvidia-compute-580 nvidia-kernel-common-580; want=$(apt-cache policy nvidia-utils-580 | awk '/Candidate:/ {print $2}'); test \"$want\" != 580.142-0ubuntu3 && for p in nvidia-utils-580 libnvidia-compute-580 nvidia-kernel-common-580; do test \"$(dpkg-query -W -f='${Version}' $p)\" = \"$want\" || exit 1; done; apt-mark showauto libnvidia-compute-580 nvidia-kernel-common-580 | sort | tr '\n' ' '; test \"$(apt-mark showauto libnvidia-compute-580 nvidia-kernel-common-580 nvidia-utils-580 | wc -l)\" = 2")
+            .says("NVIDIA driver updated from 580.142 to"),
+        // Nothing newer left: it says so and changes nothing.
+        case("linux.nvidia.driver-update").says("already the newest your distribution offers"),
         // No such firmware device: refused before anything runs.
         case("linux.fw.update").arg("0000000000000000000000000000000000000000").fails(),
         case("linux.debloat.apt-remove")
@@ -555,6 +573,9 @@ fn cases() -> Vec<Case> {
         case("win.debloat.remove").arg("Microsoft.WindowsStore").fails(),
         // Not an update Windows Update offers.
         case("win.drivers.install").arg("00000000-0000-0000-0000-000000000000").fails(),
+        // This machine has no NVIDIA card: it says so and downloads nothing.
+        // The download, the signature check and the installer are in live_nvidia.rs.
+        case("win.nvidia.driver-install").fails().says("No NVIDIA graphics card"),
         case("win.defender.booster-on").arg("pua").either().post("'PUAProtection ' + (Get-MpPreference).PUAProtection"),
         case("win.defender.booster-off").arg("pua").either().post("'PUAProtection ' + (Get-MpPreference).PUAProtection"),
         case("win.defender.boosters-recommended")
@@ -578,8 +599,7 @@ fn cases() -> Vec<Case> {
 #[cfg(target_os = "linux")]
 const UNTESTED: &[(&str, &str)] = &[];
 #[cfg(windows)]
-const UNTESTED: &[(&str, &str)] =
-    &[("win.defender.full-scan", "takes about an hour; the quick scan goes through the same Defender call")];
+const UNTESTED: &[(&str, &str)] = &[("win.defender.full-scan", "takes about an hour; the quick scan goes through the same Defender call")];
 
 #[test]
 #[ignore]
@@ -643,7 +663,13 @@ fn every_action() {
                 problems.push(format!("the effect check failed: {}", short(&out, 300)));
             }
         }
-        let said = format!("ok={} in {:.1}s: {} {}{effect}", r.ok, started.elapsed().as_secs_f32(), short(&r.message, 260), short(&r.detail.to_string(), 500));
+        let said = format!(
+            "ok={} in {:.1}s: {} {}{effect}",
+            r.ok,
+            started.elapsed().as_secs_f32(),
+            short(&r.message, 260),
+            short(&r.detail.to_string(), 500)
+        );
         if problems.is_empty() {
             log.add("action", &name, "pass", said);
         } else {

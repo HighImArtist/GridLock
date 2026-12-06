@@ -29,6 +29,7 @@ pub mod latency;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod nvcpl;
+pub mod nvdriver;
 pub mod proofrun;
 pub mod scan;
 pub mod troubleshoot;

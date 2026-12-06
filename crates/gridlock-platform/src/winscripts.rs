@@ -35,8 +35,7 @@ pub fn action(id: &str) -> Option<WinAction> {
         // Server 2025 protect the Compatibility Appraiser task: even an
         // administrator gets "Access is denied", so each task is tried on its
         // own and the answer says which ones Windows kept.
-        "win.act.telemetry-tasks-off" => Ps(
-            "$done = @(); $kept = @(); \
+        "win.act.telemetry-tasks-off" => Ps("$done = @(); $kept = @(); \
              foreach ($n in @('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator')) { \
                $t = Get-ScheduledTask -TaskPath ((Split-Path $n) + '\\') -TaskName (Split-Path $n -Leaf) -ErrorAction SilentlyContinue; \
                if (-not $t) { continue }; \
@@ -44,18 +43,15 @@ pub fn action(id: &str) -> Option<WinAction> {
              if ($done.Count) { 'Switched off: ' + ($done -join ', ') + '.' }; \
              if ($kept.Count) { 'Windows protects this task on this version, so it stays on: ' + ($kept -join ', ') + '.' }; \
              if (-not $done.Count -and -not $kept.Count) { 'Neither task exists on this Windows.' }; \
-             if (-not $done.Count -and $kept.Count) { exit 1 }",
-        ),
-        "win.act.telemetry-tasks-on" => Ps(
-            "$done = @(); $kept = @(); \
+             if (-not $done.Count -and $kept.Count) { exit 1 }"),
+        "win.act.telemetry-tasks-on" => Ps("$done = @(); $kept = @(); \
              foreach ($n in @('\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser','\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator')) { \
                $t = Get-ScheduledTask -TaskPath ((Split-Path $n) + '\\') -TaskName (Split-Path $n -Leaf) -ErrorAction SilentlyContinue; \
                if (-not $t) { continue }; \
                if ($t.State -ne 'Disabled') { $done += $t.TaskName; continue }; \
                try { $t | Enable-ScheduledTask -ErrorAction Stop | Out-Null; $done += $t.TaskName } catch { $kept += $t.TaskName } }; \
              if ($done.Count) { 'On: ' + ($done -join ', ') + '.' }; \
-             if ($kept.Count) { 'Windows refused to change: ' + ($kept -join ', ') + '.'; exit 1 }",
-        ),
+             if ($kept.Count) { 'Windows refused to change: ' + ($kept -join ', ') + '.'; exit 1 }"),
         "win.act.sysmain-off" => Ps("Stop-Service SysMain -Force -ErrorAction SilentlyContinue; Set-Service SysMain -StartupType Disabled"),
         "win.act.sysmain-on" => Ps("Set-Service SysMain -StartupType Automatic; Start-Service SysMain"),
         "win.act.hibernate-off" => Tools(&[("powercfg.exe", &["/hibernate", "off"])]),

@@ -54,7 +54,10 @@ fn run_tools(label: &str, tools: &[(&str, &[&str])]) -> Response {
 /// failed repair.
 fn net_reset(label: &str) -> Response {
     let run = |exe: &str, args: &[&str]| match super::sys_command(exe).args(args).stdin(std::process::Stdio::null()).output() {
-        Ok(o) => (o.status.success(), crate::winscripts::decode_tool_output(&o.stdout) + "\n" + &crate::winscripts::decode_tool_output(&o.stderr)),
+        Ok(o) => (
+            o.status.success(),
+            crate::winscripts::decode_tool_output(&o.stdout) + "\n" + &crate::winscripts::decode_tool_output(&o.stderr),
+        ),
         Err(e) => (false, format!("{exe}: {e}")),
     };
     let (dns, dns_out) = run("ipconfig.exe", &["/flushdns"]);
@@ -72,7 +75,9 @@ fn net_reset(label: &str) -> Response {
             "{label}: done, except {failed} of {steps} settings that Windows refused to reset. That happens on many PCs and is harmless. Restart the PC to finish."
         )
     } else {
-        format!("{label}: Winsock was reset, but Windows reported a problem with the TCP/IP reset (see the output). Restart the PC and try again if the connection is still wrong.")
+        format!(
+            "{label}: Winsock was reset, but Windows reported a problem with the TCP/IP reset (see the output). Restart the PC and try again if the connection is still wrong."
+        )
     };
     Response::ok(msg, json!({ "output": out, "partial": !(ip && dns) }))
 }
@@ -312,11 +317,14 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
             // "ok" with nothing installed: the update is not on offer (any more).
             let installed = v["results"].as_array().is_some_and(|r| !r.is_empty());
             if v["ok"].as_bool().unwrap_or(false) && !installed {
-                return Response::err("Windows Update does not offer that driver update (any more). Search again and pick one from the new list.");
+                return Response::err(
+                    "Windows Update does not offer that driver update (any more). Search again and pick one from the new list.",
+                );
             }
             from_legacy(v)
         }
         ("win.repair.net-reset", _) => net_reset(label),
+        ("win.nvidia.driver-install", _) => crate::nvdriver::install_windows(p),
         ("win.pack", Some(id)) => {
             let Some((msdt_id, fallback)) = pack(id) else { return Response::err("Unknown troubleshooter") };
             let msdt = format!("{}\\msdt.exe", super::system_dir());

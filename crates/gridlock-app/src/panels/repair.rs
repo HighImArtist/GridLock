@@ -140,8 +140,201 @@ fn anticheat(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     );
 }
 
+/// "6 hours ago" for the age of the package lists.
+#[cfg(target_os = "linux")]
+fn hours_ago(h: u64) -> String {
+    match h {
+        0 => "less than an hour ago".into(),
+        1 => "an hour ago".into(),
+        2..=47 => format!("{h} hours ago"),
+        _ => format!("{} days ago", h / 24),
+    }
+}
+
+/// NVIDIA's driver: the version in use, the newest one, and the update.
+fn nvidia_driver(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    use gridlock_platform::nvdriver;
+    let Some(card) = app.scan.as_ref().and_then(|s| s.gpus.iter().find(|g| g.vendor == gridlock_gpu::Vendor::Nvidia)).cloned() else {
+        return;
+    };
+    let busy = app.busy.is_some();
+    let online = app.data.get("nvidia.driver").cloned();
+    let asking = app.loading("nvidia.driver");
+    #[cfg(target_os = "linux")]
+    let local = app.want("nvidia.local", acts).cloned();
+    #[cfg(target_os = "linux")]
+    let helper_ok = app.scan.as_ref().is_some_and(|s| s.helper.is_ok());
+    let mut hdr: Vec<Action> = Vec::new();
+    section(
+        ui,
+        "NVIDIA graphics driver",
+        |ui| {
+            if ghost_button(ui, if online.is_some() { "Check again" } else { "Check NVIDIA" }, !busy && !asking).clicked() {
+                hdr.push(Action::Refresh("nvidia.driver".into()));
+            }
+        },
+        |ui| {
+            let in_use = card.driver_version.as_deref().map(nvdriver::nvidia_version).filter(|v| !v.is_empty());
+            row(
+                ui,
+                &card.name,
+                &match &in_use {
+                    Some(v) => format!("Driver {v} is in use."),
+                    None => "No NVIDIA driver is in use for this card right now.".into(),
+                },
+                |_| {},
+            );
+            #[cfg(target_os = "linux")]
+            match &local {
+                None => loading(ui, "Reading the installed driver packages"),
+                Some(v) => {
+                    let l = &v["linux"];
+                    if l["managed"].as_bool() == Some(true) {
+                        let ups = list(&l["upgrades"]);
+                        let (series, version) = (s(&l["series"]), s(&l["version"]));
+                        let age = l["lists_age_hours"]
+                            .as_u64()
+                            .map(|h| format!(" The package lists were refreshed {}.", hours_ago(h)))
+                            .unwrap_or_default();
+                        let (desc, tags) = if ups.is_empty() {
+                            (
+                                format!("Version {version} is the newest your distribution offers.{age}"),
+                                vec![("Up to date".to_string(), GREEN)],
+                            )
+                        } else {
+                            (
+                                format!(
+                                    "Version {} is ready. {} would be installed or updated.{age}",
+                                    l["candidate"].as_str().unwrap_or("(newer)"),
+                                    if ups.len() == 1 { "1 package".to_string() } else { format!("{} packages", ups.len()) }
+                                ),
+                                vec![("Update available".to_string(), accent())],
+                            )
+                        };
+                        let mut more = more_for("linux.nvidia.driver-update");
+                        if !ups.is_empty() {
+                            let lines: Vec<String> = ups
+                                .iter()
+                                .take(40)
+                                .map(|u| match s(&u["from"]).as_str() {
+                                    "" => format!("{}: new, {}", s(&u["name"]), s(&u["to"])),
+                                    from => format!("{}: {from} → {}", s(&u["name"]), s(&u["to"])),
+                                })
+                                .collect();
+                            more.push(("What would change on this PC", lines.join("\n")));
+                        }
+                        let name = if series.is_empty() {
+                            "From your distribution".to_string()
+                        } else {
+                            format!("From your distribution: {series}")
+                        };
+                        row_with(ui, RowSpec { name: &name, desc: &desc, tags, more, ..Default::default() }, |ui| {
+                            if ghost_button(ui, "Update", !busy && helper_ok).clicked() {
+                                acts.push(Action::AskAction("linux.nvidia.driver-update".into(), None));
+                            }
+                        });
+                        let rec = s(&l["recommended"]);
+                        if !rec.is_empty() && !series.is_empty() && rec != series {
+                            row_icon(
+                                ui,
+                                crate::icons::INFO,
+                                TEXT3,
+                                &format!("Ubuntu recommends {rec} for this card"),
+                                &format!(
+                                    "You use {series}. Changing to another series is done in Ubuntu's \"Additional Drivers\". GridLock only updates the series you have."
+                                ),
+                                |_| {},
+                            );
+                        }
+                    } else if s(&l["reason"]) == "no-apt" {
+                        row(
+                            ui,
+                            "Updates come from your distribution",
+                            "This system does not use apt, so GridLock can't update the driver here. Use your distribution's own updater: it installs the driver together with the kernel parts that fit.",
+                            |_| {},
+                        );
+                    } else {
+                        row(
+                            ui,
+                            "No NVIDIA driver package is installed",
+                            "The card runs on the open nouveau driver, or on a driver that was installed by hand. On Ubuntu, NVIDIA's driver is installed with \"Additional Drivers\".",
+                            |_| {},
+                        );
+                    }
+                }
+            }
+            match &online {
+                None if asking => loading(ui, "Asking NVIDIA for its newest driver"),
+                None => row(
+                    ui,
+                    "NVIDIA's newest driver: not checked yet",
+                    "NVIDIA is asked only when you press Check NVIDIA. GridLock sends the model of your card and which system you run, nothing else.",
+                    |_| {},
+                ),
+                Some(v) => {
+                    if failed(ui, v) {
+                        return;
+                    }
+                    if let Some(e) = v["latest_error"].as_str() {
+                        row_icon(ui, crate::icons::INFO, TEXT3, "NVIDIA's newest driver could not be read", e, |_| {});
+                        return;
+                    }
+                    let l = &v["latest"];
+                    let name = format!("NVIDIA's newest driver: {}", s(&l["version"]));
+                    let facts: Vec<String> = [s(&l["name"]), s(&l["date"]), s(&l["size"])].into_iter().filter(|t| !t.is_empty()).collect();
+                    #[cfg(windows)]
+                    {
+                        let update = v["update"].as_bool();
+                        let tags = match update {
+                            Some(true) => vec![("Update available".to_string(), accent())],
+                            Some(false) => vec![("Up to date".to_string(), GREEN)],
+                            None => Vec::new(),
+                        };
+                        row_with(
+                            ui,
+                            RowSpec {
+                                name: &name,
+                                desc: &facts.join(" · "),
+                                tags,
+                                more: more_for("win.nvidia.driver-install"),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                if update != Some(false) && ghost_button(ui, "Download and install", !busy).clicked() {
+                                    acts.push(Action::AskAction("win.nvidia.driver-install".into(), None));
+                                }
+                            },
+                        );
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        let mine = v["linux"]["version"].as_str().map(str::to_string).or(in_use.clone()).unwrap_or_default();
+                        let tags = match nvdriver::is_newer(&s(&l["version"]), &mine) {
+                            Some(true) => vec![("Not in your distribution yet".to_string(), TEXT2)],
+                            Some(false) => vec![("You have it".to_string(), GREEN)],
+                            None => Vec::new(),
+                        };
+                        let desc = format!(
+                            "{}. A distribution packages a new driver some days or weeks after NVIDIA publishes it. GridLock installs your distribution's package and not NVIDIA's own installer file: that one does not work with Secure Boot and breaks at the next kernel update.",
+                            facts.join(" · ")
+                        );
+                        row_with(ui, RowSpec { name: &name, desc: &desc, tags, ..Default::default() }, |_| {});
+                    }
+                }
+            }
+            if let Some((done, total)) = nvdriver::progress() {
+                row(ui, "Downloading from NVIDIA", &format!("{} of {}", nvdriver::human(done), nvdriver::human(total)), |_| {});
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
+            }
+        },
+    );
+    acts.extend(hdr);
+    ui.add_space(10.0);
+}
+
 fn drivers(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let busy = app.busy.is_some();
+    nvidia_driver(app, ui, acts);
     #[cfg(windows)]
     {
         action_section(app, ui, "Device health", "troubleshoot", "drivers", acts);
@@ -198,11 +391,15 @@ fn drivers(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     for u in ups {
                         let id = s(&u["id"]);
                         let (title, sub) = (s(&u["title"]), format!("{} · {}", s(&u["size"]), s(&u["date"])));
-                        row_with(ui, RowSpec { name: &title, desc: &sub, more: more_for("win.drivers.install"), ..Default::default() }, |ui| {
-                            if ghost_button(ui, "Install", !busy && app.scan.as_ref().is_some_and(|s| s.helper.is_ok())).clicked() {
-                                acts.push(Action::AskAction("win.drivers.install".into(), Some(id.clone())));
-                            }
-                        });
+                        row_with(
+                            ui,
+                            RowSpec { name: &title, desc: &sub, more: more_for("win.drivers.install"), ..Default::default() },
+                            |ui| {
+                                if ghost_button(ui, "Install", !busy && app.scan.as_ref().is_some_and(|s| s.helper.is_ok())).clicked() {
+                                    acts.push(Action::AskAction("win.drivers.install".into(), Some(id.clone())));
+                                }
+                            },
+                        );
                     }
                 }
             },
@@ -234,7 +431,7 @@ fn drivers(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     row(
                         ui,
                         "Updating graphics drivers",
-                        "Comes from your distribution: Discover / software updates for Mesa (AMD, Intel), or the nvidia-driver package (NVIDIA). GridLock doesn't install kernel drivers.",
+                        "AMD and Intel drivers (Mesa) come with your distribution's normal updates: Discover or your software updater. NVIDIA's driver has its own section on this page when the PC has an NVIDIA card.",
                         |_| {},
                     );
                 },

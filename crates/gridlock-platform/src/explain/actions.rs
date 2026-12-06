@@ -65,6 +65,12 @@ pub const ACTIONS: &[Explain] = &[
         "A document that was printing may have to be sent again.",
     ),
     x(
+        "linux.nvidia.driver-update",
+        "The driver is the software that lets Linux and your games use the graphics card. On Linux it comes as packages from your distribution, with parts that have to fit your kernel exactly. This refreshes the list of packages and then updates the NVIDIA driver packages that are already installed, and nothing else on the system.",
+        "Getting a newer driver without doing a full system update. New drivers fix crashes and help new games run.",
+        "Restart the PC straight after: until then the new and old parts don't fit together and games can refuse to start. If the new driver needs a newer kernel, that comes along. GridLock never uses NVIDIA's own installer file, because the next kernel update breaks it and it does not work with Secure Boot. So you get the version your distribution has checked, which can be a little behind NVIDIA's newest.",
+    ),
+    x(
         "linux.fw.update",
         "Firmware is the software inside a device itself: the motherboard, an SSD, a dock or a mouse receiver. Makers publish updates through a service that Linux can read. This installs one of the updates on the list.",
         "Fixes for faults and security holes in the device itself.",
@@ -132,7 +138,12 @@ pub const ACTIONS: &[Explain] = &[
         "More privacy and a little less background activity.",
         "Some functions that rely on it, such as parts of the Feedback Hub, stop working. The restore button next to it puts it back.",
     ),
-    x("win.act.diagtrack-on", "Puts the DiagTrack service back the way Windows ships it: it starts with Windows and is started now.", "Undoing the disable button.", ""),
+    x(
+        "win.act.diagtrack-on",
+        "Puts the DiagTrack service back the way Windows ships it: it starts with Windows and is started now.",
+        "Undoing the disable button.",
+        "",
+    ),
     x(
         "win.act.telemetry-tasks-off",
         "Windows runs two jobs on a timer that examine your programs and collect usage data for Microsoft. They are known for making the processor busy at moments you don't expect. This switches both jobs off.",
@@ -153,7 +164,12 @@ pub const ACTIONS: &[Explain] = &[
         "Getting back many gigabytes on a small SSD.",
         "Hibernate disappears from the power menu, and so does Fast Startup, so starting the PC can take a few seconds longer.",
     ),
-    x("win.act.hibernate-on", "Turns hibernate back on. Windows makes the hidden file again, and Fast Startup is available again.", "Undoing the disable button.", "It takes disk space about as large as your memory."),
+    x(
+        "win.act.hibernate-on",
+        "Turns hibernate back on. Windows makes the hidden file again, and Fast Startup is available again.",
+        "Undoing the disable button.",
+        "It takes disk space about as large as your memory.",
+    ),
     x(
         "win.act.restore-point",
         "A restore point is a snapshot of Windows' own files and settings. If something goes wrong later, System Restore can put Windows back to that moment.",
@@ -282,6 +298,12 @@ pub const ACTIONS: &[Explain] = &[
         "On the newest Windows versions these have been replaced by a settings page or the Get Help app; GridLock then opens that.",
     ),
     x(
+        "win.nvidia.driver-install",
+        "The driver is the software that lets Windows and your games use the graphics card. NVIDIA brings out a new one about every month. This asks NVIDIA which driver is the newest for your card, downloads it from NVIDIA's own servers (about 1 GB), checks that the file really carries NVIDIA's signature, and then opens NVIDIA's installer. You click through that installer yourself.",
+        "New games often need the newest driver to run well, and new drivers fix crashes and security holes.",
+        "Close your game first: the screen can go black for a few seconds while the driver is swapped. A brand-new driver can also bring a new fault. If a game runs worse afterwards, the older driver is still on NVIDIA's site. GridLock tells NVIDIA only the model of your card and whether you run Windows 10 or 11.",
+    ),
+    x(
         "win.drivers.install",
         "A driver is the software that lets Windows talk to a piece of hardware. This downloads and installs one driver update that Windows Update offers for your PC.",
         "Fixes from the maker of the hardware, checked by Microsoft.",
@@ -331,14 +353,24 @@ pub const ACTIONS: &[Explain] = &[
         "More protection without installing another program.",
         "Stricter protection sometimes blocks a program that is fine. You then see a notification from Windows Security and can turn the protection off here.",
     ),
-    x("win.defender.booster-off", "Puts one extra Defender protection back to how Windows ships it.", "Undoing a protection that blocks something you need.", ""),
+    x(
+        "win.defender.booster-off",
+        "Puts one extra Defender protection back to how Windows ships it.",
+        "Undoing a protection that blocks something you need.",
+        "",
+    ),
     x(
         "win.defender.boosters-recommended",
         "Turns on, in one go, the set of extra Defender protections that GridLock recommends, and then reads back what Defender really kept.",
         "A stronger Defender in one click.",
         "Stricter protection sometimes blocks a program that is fine. Each protection can be turned off separately below.",
     ),
-    x("win.open-page", "Opens a page of Windows Security or Windows Settings.", "Getting to the right place without looking for it.", "It changes nothing."),
+    x(
+        "win.open-page",
+        "Opens a page of Windows Security or Windows Settings.",
+        "Getting to the right place without looking for it.",
+        "It changes nothing.",
+    ),
     x(
         "win.policy-guard.audit",
         "Policy Guard uses a Windows feature that only lets trusted programs run: programs signed by their maker or known to Microsoft as trustworthy. In audit mode it blocks nothing; it only writes down what it would have blocked.",
@@ -351,8 +383,18 @@ pub const ACTIONS: &[Explain] = &[
         "Strong protection against unknown malware, which is almost never signed.",
         "Small tools, mods and older programs are often unsigned and stop working. Run audit mode first. Undo is one click and needs no restart.",
     ),
-    x("win.policy-guard.disarm", "Removes GridLock's Policy Guard rules. Every program can start again at once.", "Undoing audit or enforce mode.", ""),
-    x("win.mb.open", "Opens the Malwarebytes program, if you have it installed. Its free version has no way for other programs to start a scan, so you start it there.", "A second opinion next to Microsoft Defender.", ""),
+    x(
+        "win.policy-guard.disarm",
+        "Removes GridLock's Policy Guard rules. Every program can start again at once.",
+        "Undoing audit or enforce mode.",
+        "",
+    ),
+    x(
+        "win.mb.open",
+        "Opens the Malwarebytes program, if you have it installed. Its free version has no way for other programs to start a scan, so you start it there.",
+        "A second opinion next to Microsoft Defender.",
+        "",
+    ),
     // ── Windows: Network & Latency ──────────────────────────
     x(
         "win.latency.qos-on",

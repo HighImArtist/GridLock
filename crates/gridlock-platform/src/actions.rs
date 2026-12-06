@@ -339,6 +339,15 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Removes every installed app marked auto on the list (games, trials, promos) for your account. Each removal is checked against the list again.",
         false,
     ),
+    a(
+        "win.nvidia.driver-install",
+        W,
+        "troubleshoot",
+        "nvidia",
+        "Download and install the NVIDIA driver",
+        "Asks NVIDIA for the newest driver for your card, downloads it from NVIDIA (about 1 GB), checks that NVIDIA signed it and opens NVIDIA's installer. Close your game first: the screen can go black for a few seconds.",
+        false,
+    ),
     arg(a(
         "win.drivers.install",
         W,
@@ -544,6 +553,15 @@ pub const ACTIONS: &[ActionSpec] = &[
         "apps",
         "Restart printing (CUPS)",
         "Restarts the CUPS print service — clears a stuck print queue's state.",
+        true,
+    ),
+    a(
+        "linux.nvidia.driver-update",
+        L,
+        "troubleshoot",
+        "nvidia",
+        "Update the NVIDIA driver",
+        "Refreshes the package lists and updates the installed NVIDIA driver packages to the newest version your distribution offers. Nothing else is updated. Restart the PC straight after.",
         true,
     ),
     arg(a(

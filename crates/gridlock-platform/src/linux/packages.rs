@@ -46,12 +46,14 @@ pub fn parse_apt_sim(text: &str) -> Vec<String> {
 }
 
 pub fn installed() -> Installed {
-    let apt =
-        tool_out("/usr/bin/dpkg-query", &["-W", "-f", "${Package} ${db:Status-Abbrev}\n"], false).map(|s| parse_dpkg(&s)).unwrap_or_default();
+    let apt = tool_out("/usr/bin/dpkg-query", &["-W", "-f", "${Package} ${db:Status-Abbrev}\n"], false)
+        .map(|s| parse_dpkg(&s))
+        .unwrap_or_default();
     let snap = tool_out("/usr/bin/snap", &["list"], false).map(|s| parse_snap(&s)).unwrap_or_default();
     use crate::linux::actions::{flatpak_as_caller, flatpak_ids};
-    let mut flatpak: HashSet<String> =
-        tool_out("/usr/bin/flatpak", &["list", "--app", "--columns=application"], true).map(|s| flatpak_ids(&s).into_iter().collect()).unwrap_or_default();
+    let mut flatpak: HashSet<String> = tool_out("/usr/bin/flatpak", &["list", "--app", "--columns=application"], true)
+        .map(|s| flatpak_ids(&s).into_iter().collect())
+        .unwrap_or_default();
     // As root (the helper) that list has only system-wide apps: add the ones
     // installed for the account that asked.
     if crate::linux::io::is_root()

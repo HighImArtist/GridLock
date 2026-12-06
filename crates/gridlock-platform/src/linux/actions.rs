@@ -82,7 +82,8 @@ pub fn flatpak_ids(out: &str) -> Vec<String> {
 /// Uninstall one Flatpak app wherever it is installed: system-wide (as root)
 /// or for the account that asked.
 fn flatpak_uninstall(id: &str) -> Result<String, String> {
-    let system = tool_out(FLATPAK, &["list", "--system", "--app", "--columns=application"], false).map(|o| flatpak_ids(&o)).unwrap_or_default();
+    let system =
+        tool_out(FLATPAK, &["list", "--system", "--app", "--columns=application"], false).map(|o| flatpak_ids(&o)).unwrap_or_default();
     if system.iter().any(|a| a == id) {
         return tool(FLATPAK, &["uninstall", "--system", "--noninteractive", "-y", id], false);
     }
@@ -210,6 +211,10 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
         "linux.repair.dns-flush" => respond(label, tool("/usr/bin/resolvectl", &["flush-caches"], false)),
         "linux.repair.net-restart" => respond(label, tool(SYSTEMCTL, &["restart", "NetworkManager.service"], false)),
         "linux.repair.cups-restart" => respond(label, tool(SYSTEMCTL, &["restart", "cups.service"], false)),
+        "linux.nvidia.driver-update" => match crate::nvdriver::linux::update() {
+            Ok(note) => Response::ok(note, serde_json::Value::Null),
+            Err(e) => Response::err(format!("{label} failed: {e}")),
+        },
         "linux.fw.update" => match arg {
             Some(dev) => respond(label, tool("/usr/bin/fwupdmgr", &["update", dev, "--assume-yes", "--no-reboot-check"], false)),
             None => Response::err("no device"),

@@ -236,24 +236,28 @@ fn game(ui: &mut Ui, g: &Value, open: bool, busy: bool, acts: &mut Vec<Action>) 
         if blocked.is_some() {
             tags.push(("not available".to_string(), ORANGE));
         }
-        row_with(ui, RowSpec { name: info.label, desc: &desc, tags, more: more_for(&format!("game.{}", info.id)), ..Default::default() }, |ui| {
-            // Switching off is always allowed; switching on needs the tool.
-            let can = !busy && locked.is_none() && (is_on || blocked.is_none());
-            if switch(ui, is_on, can, info.label).clicked() {
-                let (key, id, title) = (key.clone(), info.id, title.clone());
-                acts.push(Action::Job(format!("changing {title}"), None, Box::new(move |p| games::set_option(p, &key, id, !is_on))));
-            }
-            // Steam is open: hand over the text to paste into Steam instead.
-            if locked.is_some()
-                && (is_on || blocked.is_none())
-                && let Some(text) = preview
-                && button(ui, Btn::Quiet, Some(crate::icons::COPY), "Copy launch options", true)
-                    .on_hover_text(if text.is_empty() { "(empty: clears the launch options)" } else { text })
-                    .clicked()
-            {
-                ui.ctx().copy_text(text.to_string());
-            }
-        });
+        row_with(
+            ui,
+            RowSpec { name: info.label, desc: &desc, tags, more: more_for(&format!("game.{}", info.id)), ..Default::default() },
+            |ui| {
+                // Switching off is always allowed; switching on needs the tool.
+                let can = !busy && locked.is_none() && (is_on || blocked.is_none());
+                if switch(ui, is_on, can, info.label).clicked() {
+                    let (key, id, title) = (key.clone(), info.id, title.clone());
+                    acts.push(Action::Job(format!("changing {title}"), None, Box::new(move |p| games::set_option(p, &key, id, !is_on))));
+                }
+                // Steam is open: hand over the text to paste into Steam instead.
+                if locked.is_some()
+                    && (is_on || blocked.is_none())
+                    && let Some(text) = preview
+                    && button(ui, Btn::Quiet, Some(crate::icons::COPY), "Copy launch options", true)
+                        .on_hover_text(if text.is_empty() { "(empty: clears the launch options)" } else { text })
+                        .clicked()
+                {
+                    ui.ctx().copy_text(text.to_string());
+                }
+            },
+        );
     }
 }
 
@@ -317,32 +321,36 @@ fn windows(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             for (id, label, level, finding, source) in winprofile::SETTINGS {
                 let desc = format!("Tested: {finding} ({source})");
                 let tags = vec![(level.label().to_string(), level_tone(*level))];
-                row_with(ui, RowSpec { name: label, desc: &desc, tags, more: more_for(&format!("gameprofile.{id}")), ..Default::default() }, |ui| match *id {
-                    "fso" => {
-                        if switch(ui, fso_off, ok && !busy && state.is_some(), "Off for this game").clicked() {
-                            let p2 = path.clone();
-                            acts.push(Action::Job(
-                                "changing fullscreen optimizations".into(),
-                                None,
-                                Box::new(move |p| winprofile::set_fso(p, &p2, !fso_off)),
-                            ));
-                        }
-                        tag(ui, if fso_off { "off for this game" } else { "windows default" }, if fso_off { accent() } else { TEXT3 });
-                    }
-                    _ => {
-                        for (text, pref) in [("Windows decides", "0"), ("Power saving", "1"), ("High performance", "2")] {
-                            let active = gpu == pref || (pref == "0" && gpu.is_empty());
-                            if chip(ui, text, active, ok && !busy && state.is_some()).clicked() && !active {
+                row_with(
+                    ui,
+                    RowSpec { name: label, desc: &desc, tags, more: more_for(&format!("gameprofile.{id}")), ..Default::default() },
+                    |ui| match *id {
+                        "fso" => {
+                            if switch(ui, fso_off, ok && !busy && state.is_some(), "Off for this game").clicked() {
                                 let p2 = path.clone();
                                 acts.push(Action::Job(
-                                    "setting the graphics card for this game".into(),
+                                    "changing fullscreen optimizations".into(),
                                     None,
-                                    Box::new(move |p| nvcpl::set_gpu_pref(p, &p2, pref)),
+                                    Box::new(move |p| winprofile::set_fso(p, &p2, !fso_off)),
                                 ));
                             }
+                            tag(ui, if fso_off { "off for this game" } else { "windows default" }, if fso_off { accent() } else { TEXT3 });
                         }
-                    }
-                });
+                        _ => {
+                            for (text, pref) in [("Windows decides", "0"), ("Power saving", "1"), ("High performance", "2")] {
+                                let active = gpu == pref || (pref == "0" && gpu.is_empty());
+                                if chip(ui, text, active, ok && !busy && state.is_some()).clicked() && !active {
+                                    let p2 = path.clone();
+                                    acts.push(Action::Job(
+                                        "setting the graphics card for this game".into(),
+                                        None,
+                                        Box::new(move |p| nvcpl::set_gpu_pref(p, &p2, pref)),
+                                    ));
+                                }
+                            }
+                        }
+                    },
+                );
             }
             if !ok {
                 card_sub(ui, "Choose a game above to see and change its settings.");

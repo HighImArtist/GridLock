@@ -229,7 +229,12 @@ pub const WINDOWS: &[Explain] = &[
         "Mail, Calendar and similar apps no longer warn you about new things until you open them. Windows 11 arranges this per app, so there it does little.",
     ),
     // ── Appearance and Explorer ─────────────────────────────
-    x("win.rg-darkapps", "Shows app windows such as File Explorer and Settings with a dark background and light text.", "Less glare in a dark room.", "Some older programs ignore it and stay light."),
+    x(
+        "win.rg-darkapps",
+        "Shows app windows such as File Explorer and Settings with a dark background and light text.",
+        "Less glare in a dark room.",
+        "Some older programs ignore it and stay light.",
+    ),
     x(
         "win.rg-darksys",
         "Shows the taskbar, the Start menu and the notification panel dark.",

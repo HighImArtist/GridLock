@@ -5,6 +5,11 @@
 //!   can list names, files 0600 root so private keys stay private). Every
 //!   config is validated on import and again before use: no
 //!   PostUp/PreUp/PostDown/PreDown (wg-quick would run them as root).
+//! * `wg-quick` only gets a config while its tunnel is connected, as a copy
+//!   in its own folder `/etc/wireguard`: distributions with AppArmor (Ubuntu)
+//!   let `wg-quick` read configs nowhere else. The copy carries a marker
+//!   line; a file there without the marker is someone's own and is never
+//!   overwritten or deleted.
 //! * Status is read without privileges from `/sys/class/net` (interfaces
 //!   whose uevent says `DEVTYPE=wireguard`) and the kill-switch copy in
 //!   `/run/gridlock/nft`.
@@ -26,6 +31,9 @@ use std::process::Command;
 pub const VPN_DIR: &str = "/etc/gridlock/vpn";
 pub const PINNED_DIR: &str = "/run/gridlock/vpn";
 pub const WG_QUICK: &str = "/usr/bin/wg-quick";
+/// Where `wg-quick` looks for `<name>.conf`, and the only place AppArmor lets it read one.
+pub const WG_DIR: &str = "/etc/wireguard";
+const STAGED_MARK: &str = "# GridLock: copy of a tunnel imported in GridLock. Made when it connects, removed when it disconnects.";
 
 fn read_u64(p: PathBuf) -> u64 {
     fs::read_to_string(p).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
@@ -148,9 +156,46 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
     f.write_all(text.as_bytes()).map_err(|e| e.to_string())
 }
 
+/// Is `<dir>/<name>.conf` free for GridLock's copy: not there, or a copy
+/// GridLock made earlier?
+fn stage_free(dir: &Path, name: &str) -> Result<(), String> {
+    let path = dir.join(format!("{name}.conf"));
+    match fs::symlink_metadata(&path) {
+        Err(_) => Ok(()),
+        Ok(m) if m.is_file() && fs::read_to_string(&path).is_ok_and(|t| t.starts_with(STAGED_MARK)) => Ok(()),
+        Ok(_) => Err(format!(
+            "{} already exists and was not made by GridLock. Import this tunnel under another name; GridLock leaves that file alone.",
+            path.display()
+        )),
+    }
+}
+
+/// Put a tunnel's config where `wg-quick` reads it.
+#[cfg(unix)]
+fn stage(dir: &Path, name: &str, text: &str) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    stage_free(dir, name)?;
+    if !dir.exists() {
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let path = dir.join(format!("{name}.conf"));
+    let _ = fs::remove_file(&path);
+    let mut f =
+        fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    f.write_all(format!("{STAGED_MARK}\n{text}").as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Take GridLock's copy away again; anyone else's file stays.
+fn unstage(dir: &Path, name: &str) {
+    if stage_free(dir, name).is_ok() {
+        let _ = fs::remove_file(dir.join(format!("{name}.conf")));
+    }
+}
+
 pub fn import(io: &LinuxIo, name: &str, text: &str) -> Result<String, String> {
     let name = clean(name)?;
     name_free_for_tunnel(io.root(), &name)?;
+    stage_free(&io.resolve(WG_DIR), &name)?;
     validate_config(text)?;
     let path = conf_path(io, &name);
     if path.exists() {
@@ -174,14 +219,18 @@ fn wg_quick(io: &LinuxIo, verb: &str, name: &str, conf: &Path) -> Result<(), Str
     if !Path::new(WG_QUICK).exists() {
         return Err("wireguard-tools is not installed (wg-quick missing)".into());
     }
-    let out = Command::new(WG_QUICK)
-        .arg(verb)
-        .arg(conf)
-        .env_clear()
-        .envs(super::HELPER_ENV.iter().copied())
-        .output()
-        .map_err(|e| format!("wg-quick: {e}"))?;
-    if out.status.success() { Ok(()) } else { Err(format!("wg-quick {verb} failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+    // wg-quick is called by name, with the config staged in its own folder.
+    let dir = Path::new(WG_DIR);
+    let text = fs::read_to_string(conf).map_err(|e| format!("{}: {e}", conf.display()))?;
+    stage(dir, name, &text)?;
+    let out = Command::new(WG_QUICK).arg(verb).arg(name).env_clear().envs(super::HELPER_ENV.iter().copied()).output();
+    let ok = out.as_ref().is_ok_and(|o| o.status.success());
+    // The copy stays only while the tunnel is up: "down" reads it again.
+    if verb != "up" || !ok {
+        unstage(dir, name);
+    }
+    let out = out.map_err(|e| format!("wg-quick: {e}"))?;
+    if ok { Ok(()) } else { Err(format!("wg-quick {verb} failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
 }
 
 pub fn up(io: &LinuxIo, name: &str) -> Result<String, String> {
@@ -253,6 +302,7 @@ pub fn forget(io: &LinuxIo, name: &str) -> Result<String, String> {
     }
     fs::remove_file(conf_path(io, &name)).map_err(|e| format!("{name}: {e}"))?;
     let _ = fs::remove_file(io.resolve(&format!("{PINNED_DIR}/{name}.conf")));
+    unstage(&io.resolve(WG_DIR), &name);
     Ok(format!("Forgot {name}"))
 }
 
@@ -317,6 +367,37 @@ mod tests {
         format!(
             "[Interface]\nPrivateKey = {KEY}\nAddress = 10.0.0.2/32\n{extra}\n[Peer]\nPublicKey = {KEY}\nAllowedIPs = 0.0.0.0/0\nEndpoint = {ep}\n"
         )
+    }
+
+    /// wg-quick gets its copy in /etc/wireguard; a config someone else put
+    /// there is neither overwritten nor deleted.
+    #[test]
+    fn the_copy_for_wg_quick_never_touches_someone_elses_config() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("wireguard");
+        stage(&dir, "home", "[Interface]\n").unwrap();
+        let copy = dir.join("home.conf");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), format!("{STAGED_MARK}\n[Interface]\n"));
+        assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600, "the private key stays private");
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        // A copy left behind by a crash is replaced.
+        stage(&dir, "home", "[Interface]\n# new\n").unwrap();
+        assert!(fs::read_to_string(&copy).unwrap().ends_with("# new\n"));
+        unstage(&dir, "home");
+        assert!(!copy.exists());
+        unstage(&dir, "home");
+
+        let own = dir.join("work.conf");
+        fs::write(&own, "[Interface]\nPrivateKey = mine\n").unwrap();
+        let e = stage(&dir, "work", "[Interface]\n").unwrap_err();
+        assert!(e.contains("was not made by GridLock"), "{e}");
+        unstage(&dir, "work");
+        assert_eq!(fs::read_to_string(&own).unwrap(), "[Interface]\nPrivateKey = mine\n");
+        // A link is not followed either.
+        std::os::unix::fs::symlink(&own, dir.join("link.conf")).unwrap();
+        assert!(stage(&dir, "link", "x").is_err());
+        assert!(own.exists());
     }
 
     #[test]

@@ -54,7 +54,27 @@ jobs:
         if: always()
         env:
           GRIDLOCK_LIVE: '1'
-        run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture
+        run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture winget_remove_round_trip
+
+      # VPN Manager with the real WireGuard for Windows: import, connect,
+      # disconnect, forget.
+      - name: VPN tunnel round trip (WireGuard for Windows)
+        if: always()
+        env:
+          GRIDLOCK_LIVE: '1'
+        shell: pwsh
+        run: |
+          winget install --id WireGuard.WireGuard -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity --custom "DO_NOT_LAUNCH=1"
+          cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture vpn_tunnel_round_trip
+
+      # NVIDIA driver update: NVIDIA's look-up, the 1 GB download, Windows'
+      # signature check (and a changed copy refused), the installer starting.
+      - name: NVIDIA driver, download to installer
+        if: always()
+        env:
+          GRIDLOCK_LIVE: '1'
+          GRIDLOCK_THROWAWAY: 'yes'
+        run: cargo test --locked -p gridlock-platform --test live_nvidia -- --ignored --nocapture --test-threads=1
 
       # Every page drawn against this real Windows (read-only), saved as PNG.
       - name: Every page against this Windows

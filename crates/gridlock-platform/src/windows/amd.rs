@@ -513,7 +513,7 @@ fn default_index(scheme: &str, setting: &str) -> Option<u32> {
     None
 }
 
-fn os_build() -> (u32, u32) {
+pub(crate) fn os_build() -> (u32, u32) {
     const CV: &str = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     let build = string(CV, "CurrentBuildNumber").and_then(|s| s.trim().parse().ok()).unwrap_or(0);
     let ubr = dword(CV, "UBR").unwrap_or(0);

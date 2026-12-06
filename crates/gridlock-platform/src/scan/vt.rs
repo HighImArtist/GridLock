@@ -97,8 +97,17 @@ fn take_token() -> bool {
 }
 
 fn agent() -> ureq::Agent {
-    let cfg =
-        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).user_agent("GridLock");
+    https_agent(Duration::from_secs(20))
+}
+
+/// GridLock's HTTPS client: https only, and `total` for a whole request.
+pub(crate) fn https_agent(total: Duration) -> ureq::Agent {
+    let cfg = ureq::Agent::config_builder()
+        .timeout_global(Some(total))
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .https_only(true)
+        .http_status_as_error(false)
+        .user_agent("GridLock");
     // Windows: the system's own TLS (SChannel) and root store; Linux: rustls
     // with Mozilla's roots.
     #[cfg(windows)]

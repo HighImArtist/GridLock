@@ -383,6 +383,55 @@ mod ui_tests {
         assert!(h.query_by_label("In plain words").is_none(), "a second click closes it");
     }
 
+    /// A PC with an NVIDIA card gets the NVIDIA section on the Drivers page:
+    /// what the distribution offers with an Update button, and NVIDIA's
+    /// newest only after Check NVIDIA is pressed.
+    #[test]
+    #[cfg(not(windows))]
+    fn drivers_page_offers_the_nvidia_driver_update() {
+        let t = fake_machine();
+        std::fs::write(t.path().join("sys/class/drm/card0/device/vendor"), "0x10de\n").unwrap();
+        let platform = Platform::simulated(t.path().to_path_buf());
+        let mut h = Harness::builder().with_size([1180.0, 1300.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
+        settle(&mut h, "first scan", GridLockApp::scanned);
+        h.get_by_role_and_label(egui::Role::Tab, "Troubleshooter").click();
+        for _ in 0..4 {
+            h.step();
+        }
+        h.get_by_role_and_label(egui::Role::Tab, "Drivers & firmware").click();
+        settle(&mut h, "the installed driver packages", |a| a.data.contains_key("nvidia.local"));
+        for _ in 0..4 {
+            h.step();
+        }
+        let series = "From your distribution: nvidia-driver-620-open";
+        h.get_by_role_and_label(egui::Role::Label, series);
+        assert_eq!(h.query_all_by_label_contains("Version 620.85.02 is ready").count(), 1);
+        // NVIDIA is not asked until the button is pressed.
+        assert_eq!(h.query_all_by_label_contains("not checked yet").count(), 1);
+        h.get_by_role_and_label(egui::Role::Button, "Check NVIDIA").click();
+        settle(&mut h, "NVIDIA's answer", |a| a.data.contains_key("nvidia.driver"));
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "23-nvidia-driver");
+        assert_eq!(h.query_all_by_label_contains("NVIDIA's newest driver: 620.85.02").count(), 1);
+        assert_eq!(h.query_all_by_label_contains("not NVIDIA's own installer file").count(), 1);
+        // The explanation lists the exact packages that would change.
+        h.get_by_role_and_label(egui::Role::Label, series).click();
+        for _ in 0..4 {
+            h.step();
+        }
+        h.get_by_label("What would change on this PC");
+        assert_eq!(h.query_all_by_label_contains("nvidia-driver-620-open: 620.73.04 → 620.85.02").count(), 1);
+        // Update asks before it does anything.
+        h.get_by_role_and_label(egui::Role::Button, "Update").click();
+        for _ in 0..4 {
+            h.step();
+        }
+        shot(&mut h, "24-nvidia-driver-confirm");
+        assert!(h.query_all_by_label_contains("Restart the PC straight after").count() >= 1);
+    }
+
     #[test]
     #[cfg(not(windows))] // Linux pages and files (sysctl, CAKE)
     fn panels_render_and_a_tweak_applies_and_restores() {

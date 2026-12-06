@@ -545,7 +545,10 @@ mod linux {
             assert_eq!(group_members(root, "gamemode"), Some(vec![]));
             assert_eq!(group_members(root, "sudo"), Some(vec!["player".to_string(), "other".to_string()]));
             assert!(group_members(root, "game").is_none(), "a name is matched whole");
-            w("etc/passwd", "root:x:0:0:root:/root:/bin/bash\nplayer:x:1000:1000:Player,,,:/home/player:/bin/bash\n-rf:x:1001:1001::/:/bin/sh\n");
+            w(
+                "etc/passwd",
+                "root:x:0:0:root:/root:/bin/bash\nplayer:x:1000:1000:Player,,,:/home/player:/bin/bash\n-rf:x:1001:1001::/:/bin/sh\n",
+            );
             assert_eq!(user_name(root, 1000).as_deref(), Some("player"));
             assert!(user_name(root, 1001).is_none(), "a name that could be read as an option is refused");
             assert!(user_name(root, 4242).is_none());

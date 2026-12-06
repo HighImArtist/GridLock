@@ -71,6 +71,8 @@ pub fn query(p: &Platform, key: &str) -> Value {
                 },
             })
         }
+        "nvidia.driver" => gridlock_platform::nvdriver::status(p, true),
+        "nvidia.local" => gridlock_platform::nvdriver::status(p, false),
         "cpu.throttle" => gridlock_platform::cpuinfo::throttle(p),
         #[cfg(target_os = "linux")]
         "amd.cpu" => gridlock_platform::cpuinfo::amd_cpu(p),
