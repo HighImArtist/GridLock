@@ -20,7 +20,7 @@ used the Windows interface by hand on a real PC.**
 |---|---|---|
 | Click a row's text for a plain explanation ("In plain words", "Good for", "Keep in mind", and for switches what changes on this PC and how to undo it) | done: 208 explanations cover every switch, lever, action, NVIDIA setting and game option; a test fails when one is missing | done, same test on the Windows catalog |
 | NVIDIA driver update (Troubleshooter → Drivers) | done: shows the driver in use, what the distribution offers and NVIDIA's newest; "Update" upgrades the installed driver packages with apt and nothing else. Never NVIDIA's `.run` installer. A real upgrade ran in the VM | done: NVIDIA's newest for the card, downloaded from NVIDIA, opened only when Windows trusts the signature and the signer is NVIDIA Corporation. Download, check and installer start ran on real Windows |
-| Live test of everything (`tests/live_all.rs`, `tests/live_jobs.rs`, `tools/live/`) | 17 switches, 2 levers, 28 action checks in the VM; all pass or are refused for a stated reason (hardware a VM does not have) | 86 switches, 3 levers, 54 action checks. All pass except one switch that is refused (AMD-only) and the hour-long Defender full scan, which was not run |
+| Live test of everything (`tests/live_all.rs`, `tests/live_jobs.rs`, `tools/live/`) | 17 switches, 2 levers, 28 action checks in the VM; all pass or are refused for a stated reason (hardware a VM does not have) | 86 switches, 3 to 5 levers, 54 action checks. All pass except one switch that is refused (AMD-only) and the hour-long Defender full scan, which was not run |
 
 Bugs the live runs found, all fixed in 1.2:
 
@@ -170,11 +170,12 @@ to do: [SECURITY.md](SECURITY.md).
   moved real packages, but no kernel module was in use).
 - Windows: "Block untunneled traffic" with a tunnel up (it would cut the
   test machine off), the `gridlock-svc` boot watchdog across a real
-  restart, NVAPI levers, MSI mode, display changes, the UAC helper's own
+  restart, NVAPI levers, display changes, the latency test (the test
+  machine's address was rate-limited), the UAC helper's own
   confirmation window (the live run talks to the helper code in-process as
   administrator), the Defender full scan.
-- The Windows window on a graphics card (on the test machine it ran on
-  Mesa's software renderer).
+- The Windows window on a graphics card, used by hand (on the test machine
+  it opened on Mesa's software renderer).
 - Linux: power profile, CPU governor, I/O scheduler, IRQ and GPU levers are
   refused in the VM (no such hardware there); they were tested on this PC in
   1.0 (TESTLOG.md). KDE switches were checked with KDE's own config reader,

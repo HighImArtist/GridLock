@@ -175,7 +175,7 @@ Not run: the "Add me" button clicked in the installed program on this PC (the ac
 
 ## Verification for 1.2.0 (2026-12-06)
 
-Run by Claude Fable 5.2. Nothing here ran on the development PC except the
+Run by Claude Fable 5.2, finished by Claude Opus 5.5. Nothing here ran on the development PC except the
 automated tests, the builds and one read-only look at its NVIDIA packages.
 
 Two throwaway machines:
@@ -186,8 +186,9 @@ Two throwaway machines:
   build under test. Every admin request went through `pkexec`, polkit and
   the installed helper, as in the app.
 - **Windows VM:** a GitHub-hosted Windows Server 2025 machine (build 26100),
-  workflow "Windows live check", runs 47604543933 and 47606357560. Admin
-  requests ran in-process as administrator.
+  workflow "Windows live check", runs 47604543933 (with the long repairs),
+  47606357560, 47607679670, 47609041179 and 47646210828. Each run is a fresh
+  machine. Admin requests ran in-process as administrator.
 
 `tests/live_all.rs` turns every switch and lever on, checks the result with
 the system's own tool (`sysctl`, `nft`, `tc`, `kreadconfig6`, `reg`,
@@ -210,11 +211,12 @@ action and checks its effect.
 | **Linux VM, every page** | all 17 pages the VM offers drawn against the real system (software Vulkan), screenshots checked for the latency page |
 | **Linux VM, bundles** | hardening bundle on and undone, three changes then "undo everything": every value back, firewall table gone |
 | **Windows VM, switches** | 86: 77 pass, 8 already on, 1 refused (AMD ULPS); nothing left in the restore store |
-| **Windows VM, levers** | 3 of 3 pass |
+| **Windows VM, levers** | 3 to 5, depending on the machine GitHub hands out: CPU tuning, the Delivery Optimization cap and interrupt (MSI) settings of two devices pass; the interrupt lever of the boot disk controller is refused, as designed |
 | **Windows VM, actions** | 53 of 54 checks pass: 45 in the main step, 6 long repairs (sfc 239 s, DISM scan/restore/cleanup, CHKDSK 248 s, Defender quick scan), 2 network repairs. Not run: the Defender full scan (about an hour) |
 | **Windows VM, NVIDIA** | look-up for 5 cards; 988 MB downloaded from NVIDIA in 12 s; signature valid and signed by NVIDIA Corporation; a changed copy refused (`Tampered`); notepad.exe refused (signed by Microsoft); the installer started and was running after 20 s; the action on a PC without a card says so |
 | **Windows VM, VPN** | WireGuard for Windows 1.1.1 installed with winget; import, connect (tunnel service RUNNING, listed as up), disconnect, forget; a config with `PostUp` and one that changed after approval refused |
-| **Windows VM, interface** | all 18 pages drawn against the real system; `--probe` 20 KB; without a graphics driver the window "GridLock could not start" appears |
+| **Windows VM, scanner and the rest** (`tests/live_jobs.rs`) | a text file scanned clean; the antivirus test file found by Microsoft Defender (`Virus:DOS/EICAR_Test_File`, verdict malicious); checksums told apart; quarantine round trip; the download watcher reported a new program after 2 s. The latency test was turned away by the speed-test server (HTTP 429 for the data centre's shared address); GridLock stopped and said so |
+| **Windows VM, interface** | all 18 pages drawn against the real system; `--probe` 20 KB; interface tests pass. The machine has no graphics card: on the bare machine the window "GridLock could not start" appears with the reason; with Mesa's software OpenGL beside the program the real window "GridLock" opened and stayed open |
 | **This PC, read-only** | NVIDIA section data: RTX 5060 Ti, driver 620.73.04 in use, 44 driver packages, Ubuntu offers nothing newer, NVIDIA's newest for Linux is 620.85.02 |
 
 Please confirm (could not be verified here):
@@ -222,9 +224,12 @@ Please confirm (could not be verified here):
 1. NVIDIA's installer finishing an update on a Windows PC with an NVIDIA card.
 2. The Linux "Update" on this PC when Ubuntu publishes a driver newer than
    620.73.04, followed by a restart.
-3. The Windows window on a real graphics card, used by hand.
+3. The Windows window on a real graphics card, used by hand (in the VM it
+   opened on a software renderer).
 4. "Block untunneled traffic" on Windows with a working VPN server.
-5. VPN connect from the installed GridLock on this PC (the fix was tested in
+5. The latency test on Windows (the test machine's address was rate-limited;
+   it ran on Linux).
+6. VPN connect from the installed GridLock on this PC (the fix was tested in
    the VM, on the same Ubuntu release and AppArmor profile).
 
-Run by Claude Fable 5.2.
+Run by Claude Fable 5.2, finished by Claude Opus 5.5.

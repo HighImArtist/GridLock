@@ -143,10 +143,10 @@ gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new 
   firewall tried from outside, and a real NVIDIA driver package upgrade.
   See [TESTLOG.md](TESTLOG.md).
 - **Tested on Windows:** the same on a real Windows Server 2025 machine: 86
-  switches, 3 levers and 53 action checks (sfc, DISM and CHKDSK included), a WireGuard
-  tunnel, and the NVIDIA update from download to the installer starting. The
-  machine has no graphics card, so the window itself ran there only on a
-  software renderer.
+  switches, up to 5 levers and 53 action checks (sfc, DISM and CHKDSK included), a
+  WireGuard tunnel, the file scanner and quarantine with Microsoft Defender, and
+  the NVIDIA update from download to the installer starting. The machine has no
+  graphics card, so the window itself ran there only on a software renderer.
 - **Security review:** 14 findings fixed or narrowed, see [SECURITY.md](SECURITY.md).
 - **Not yet tested:** AMD hardware, NVIDIA's installer finishing on a PC with an
   NVIDIA card, display changes, and the Windows interface used by hand on a
