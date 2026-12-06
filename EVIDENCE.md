@@ -100,8 +100,9 @@ multiplane overlay.
 
 These could not be verified here:
 
-1. No page of GridLock has been run on a real Windows PC. The Windows build
-   was tested under Wine with a simulated system.
+1. No page of GridLock has been used on a real Windows PC. The Windows build
+   was tested under Wine with a simulated system; its unit tests and the
+   DeBloater's winget removal ran on a Windows Server 2025 machine (1.1.1).
 2. The per-game options were tested on copies of launcher files, not by
    starting a game. Whether GameMode inside the Steam snap engages for a game
    was not measured on this PC.

@@ -145,3 +145,16 @@ All cargo commands at `nice -n 19 … -j 4` (a game was running).
 
 Not run: the apt install of GameMode or MangoHud, any write to a real
 launcher file, any KDE setting on the live desktop, anything on real Windows.
+
+## Verification for 1.1.1 (2026-12-06)
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` (Linux) | ok: 273 passed (app 4, core 43, gpu 11, platform 215) |
+| `cargo clippy --workspace --all-targets -- -D warnings`, Linux and `x86_64-pc-windows-msvc` | ok |
+| Windows test programs under Proton 11.0 wine | platform 196 passed, core 41, app 1 (the service-count test now passes there too) |
+| **Unit tests on real Windows** (GitHub `windows-2025` runner, run 47597983507) | ok: core 41, platform 196. The first run (47597573059) failed 2: anti-cheat service names were matched case-sensitively (fixed), and the watcher test also counted Defender's scan time (now times the hand-off: 1.06 s; verdict 2.11 s) |
+| **Live on real Windows: DeBloater winget removal** (same run) | ok: winget listed 50 installed programs; GridLock installed Notepad++, listed it under Installed programs, removed it, confirmed it gone; removing it again reported "not installed"; a runtime, a raw package id and an unknown name were refused |
+
+Not run: the Windows interface on a real Windows PC.
+

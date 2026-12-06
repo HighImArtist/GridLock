@@ -8,11 +8,14 @@ tests on the development PC: [TESTLOG.md](TESTLOG.md).
 deviation = done, but it works differently from the legacy app (reason given);
 dropped = no meaning on that OS (reason given).
 "Tested" means automated tests on Linux: fake system roots, a simulated
-Windows (`winsim`) and offscreen UI tests. **Nothing has run on Windows, and
-nothing has run on AMD hardware.** The Windows exe is built and linked by
-the release workflow on a Windows runner (v1.0.0: install, `--probe` and
-uninstall passed there) and locally with `cargo xwin`; its UI runs offscreen
-under wine in simulation. None of its system changes have run on Windows.
+Windows (`winsim`) and offscreen UI tests. **Nothing has run on AMD
+hardware, and the Windows interface has not run on a real Windows PC.** The
+Windows exe is built by the release workflow on a Windows Server 2025 runner,
+which also installs it, runs `--probe` and uninstalls it. Since 1.1.1 the
+unit tests (core 41, platform 196) and one live check (the DeBloater's winget
+removal, from install to gone) run on that real Windows machine too, through
+the "Windows live check" workflow. Its UI runs offscreen under wine in
+simulation. The other Windows system changes have not run on Windows.
 
 ## New in 1.1 (2026-12-06)
 
@@ -24,6 +27,13 @@ Sources for every claim: [EVIDENCE.md](EVIDENCE.md).
 | Game Profiles page | done: Steam (native, snap, Flatpak) and Heroic (native, Flatpak), four options per game; tested on fixture files and read-only on this PC | done: per-game fullscreen optimizations and graphics card; registry round trip tested under wine |
 | Gaming readiness checks, install GameMode or MangoHud | done; the install itself (apt) was not run | not applicable |
 | Desktop switches | 4 KDE Plasma switches, tested on fake settings files | 6 added registry switches, policy-checked |
+
+1.1.1 (2026-12-06): DeBloater on Windows removes an installed catalog
+program through `winget uninstall` (exact id; runtimes, Edge, WSL and
+WireGuard excluded). Tested on a real Windows Server 2025 machine: install
+Notepad++ through GridLock, listed, removed, gone. That first run of the unit
+tests on real Windows also found and fixed a case-sensitive match in the
+anti-cheat service detection.
 
 Deviation: "Boost everything" no longer turns on the switches without a
 measured gain (10 on Windows, swappiness on Linux). They remain as single
@@ -110,7 +120,8 @@ to do: [SECURITY.md](SECURITY.md).
 
 ## Untested
 
-- Anything at runtime on Windows: registry IO, NVAPI, power plans, UAC
+- At runtime on Windows, everything except the unit tests and the winget
+  removal check named above: registry IO, NVAPI, power plans, UAC
   helper, ProgramData DACLs, WireGuard for Windows (incl. the
   block-untunneled edit), DXGI, ETW, PresentMon, Defender cmdlets, the
   `gridlock-svc` service (install, boot evaluation, rollback), and the

@@ -2,7 +2,7 @@
 
 > System optimizer · Security hardener · VPN manager, for Linux and Windows
 
-![Version](https://img.shields.io/badge/version-1.1.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.1-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-informational)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -134,10 +134,12 @@ gridlock --sim "$(mktemp -d)"      # every read and write stays inside that new 
 
 ## Status
 
-- **Tested on Linux** (Kubuntu, NVIDIA): 270 automated tests, plus live tests on
+- **Tested on Linux** (Kubuntu, NVIDIA): 273 automated tests, plus live tests on
   real hardware. Each change was applied, verified, rolled back and confirmed
   back at its original value. See [TESTLOG.md](TESTLOG.md).
-- **Windows:** the code compiles for Windows, but has not been run there yet.
+- **Windows:** the release is built, installed, probed and uninstalled on a Windows
+  Server 2025 machine, and the unit tests (237) plus a live check of the DeBloater's
+  winget removal run there. The interface itself has not been used on a real Windows PC yet.
 - **Security review:** 14 findings fixed or narrowed, see [SECURITY.md](SECURITY.md).
 - **Not yet tested:** AMD on real hardware, and the VPN, firewall and display
   features on a live system.
