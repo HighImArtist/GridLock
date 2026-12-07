@@ -14,6 +14,20 @@ machine and a Windows Server 2025 machine (see "New in 1.2" and
 [TESTLOG.md](TESTLOG.md)). **Nothing has run on AMD hardware, and nobody has
 used the Windows interface by hand on a real PC.**
 
+## Fixed in 1.2.1 (2026-12-07)
+
+- **Windows: GridLock did not start on a normal PC.** 1.2.0's programs needed
+  `VCRUNTIME140.dll` (Visual C++ Redistributable), which Windows does not ship; the
+  test runners had it, so the release tests passed. The C runtime is now linked into
+  every .exe (checked: no runtime DLL in the import table).
+- **Windows: no window without OpenGL** (virtual machines, remote desktop, the basic
+  display driver). The window now draws through Direct3D 12 (wgpu), which falls back
+  to Windows' own software renderer.
+- **New: `GridLock-Setup-x86_64.exe`**, a normal Windows installer (NSIS): Program
+  Files, Start menu and desktop shortcuts, Settings > Apps entry, silent `/S`.
+  Tested on a clean Windows Server 2025 runner without a graphics card: install,
+  window, report, removal.
+
 ## New in 1.2 (2026-12-06)
 
 | Feature | Linux | Windows |

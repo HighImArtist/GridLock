@@ -77,7 +77,13 @@ Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md).
 curl -fsSL https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.sh | sh
 ```
 
-**Windows** (x64, in PowerShell; asks for admin rights once):
+**Windows** (x64, Windows 10 or 11): download
+[GridLock-Setup-x86_64.exe](https://github.com/HighImArtist/GridLock/releases/latest/download/GridLock-Setup-x86_64.exe)
+and run it. It asks for admin rights once, installs into `Program Files\GridLock`, adds
+Start menu and desktop shortcuts, and can be removed from Settings > Apps. Windows
+SmartScreen may warn because the file is not code-signed: click **More info → Run anyway**.
+
+Or in PowerShell (asks for admin rights once):
 
 ```powershell
 irm https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.ps1 | iex
@@ -90,7 +96,7 @@ the download against the release's `SHA256SUMS` before installing anything.
 
 | | Linux | Windows |
 |---|---|---|
-| App | `/usr/bin/gridlock` | `Program Files\GridLock\gridlock.exe`, Start menu shortcut |
+| App | `/usr/bin/gridlock` | `Program Files\GridLock\gridlock.exe`, Start menu shortcut (Setup.exe: also a desktop shortcut) |
 | Admin helper | `/usr/libexec/gridlock/gridlock-helper`, run through polkit | `gridlock-helper.exe` next to the app, run through UAC |
 | Boot watchdog | not needed | `gridlock-svc.exe`, registered only when a change needs it |
 
