@@ -96,10 +96,19 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d/install.ps1" -Uninstall
           if ($LASTEXITCODE -ne 0) { throw 'uninstall failed' }
           if (Test-Path $exe) { throw 'still installed after uninstall' }
+          # The one-file Setup.exe: built from the same folder, tested the same way.
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          ./packaging/windows/build-setup.ps1 -Stage $d -Version $v -Out GridLock-Setup-x86_64.exe
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/test-setup.ps1 -Setup GridLock-Setup-x86_64.exe -Shots shots
+          if ($LASTEXITCODE -ne 0) { throw 'setup test failed' }
 
       - name: Upload to the draft release
         shell: bash
-        run: gh release upload "$TAG" "${{ matrix.asset }}" --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          gh release upload "$TAG" "${{ matrix.asset }}" --repo "$GITHUB_REPOSITORY" --clobber
+          if [ -f GridLock-Setup-x86_64.exe ]; then
+            gh release upload "$TAG" GridLock-Setup-x86_64.exe --repo "$GITHUB_REPOSITORY" --clobber
+          fi
 
   publish:
     needs: build
@@ -107,8 +116,8 @@ jobs:
     steps:
       - name: Checksums and publish
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gridlock-*'
-          sha256sum gridlock-* > SHA256SUMS
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gridlock-*' --pattern 'GridLock-Setup-*'
+          sha256sum gridlock-* GridLock-Setup-* > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

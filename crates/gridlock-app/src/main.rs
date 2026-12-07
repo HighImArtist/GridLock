@@ -56,6 +56,11 @@ fn main() -> eframe::Result {
             .with_app_id("gridlock")
             .with_inner_size([1180.0, 760.0])
             .with_min_inner_size([820.0, 520.0]),
+        // Direct3D 12 on Windows: OpenGL is missing in virtual machines, over
+        // remote desktop and with Windows' basic display driver, and 1.2.0
+        // could not open its window there.
+        #[cfg(windows)]
+        renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
     let result = eframe::run_native("GridLock", options, Box::new(|cc| Ok(Box::new(app::GridLockApp::new(cc, platform)))));
@@ -66,7 +71,7 @@ fn main() -> eframe::Result {
         gridlock_platform::windows::notice(
             "GridLock could not start",
             &format!(
-                "GridLock could not open its window.\n\nIt needs a graphics driver with OpenGL 2.0 or newer. Install the driver for your graphics card (from NVIDIA, AMD or Intel) and start GridLock again. On a remote desktop or in a virtual machine without graphics support it cannot run.\n\nDetails: {e}"
+                "GridLock could not open its window.\n\nIt draws with DirectX 12, which every Windows 10 and 11 has. Install the latest driver for your graphics card (from NVIDIA, AMD or Intel), restart the PC and start GridLock again.\n\nDetails: {e}"
             ),
         );
     }

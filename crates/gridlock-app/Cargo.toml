@@ -21,6 +21,12 @@ eframe.workspace = true
 sysinfo.workspace = true
 rfd.workspace = true
 
+# Windows draws through Direct3D 12 (wgpu): it works with every graphics driver
+# and, without one (virtual machines, remote desktop), on Windows' own software
+# renderer. OpenGL (glow) stays the renderer on Linux.
+[target.'cfg(windows)'.dependencies]
+eframe = { workspace = true, features = ["wgpu"] }
+
 [dev-dependencies]
 egui_kittest.workspace = true
 tempfile.workspace = true
