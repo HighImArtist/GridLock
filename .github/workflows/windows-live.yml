@@ -1,6 +1,6 @@
 # Runs GridLock's live Windows checks on a real Windows machine: a throwaway
 # virtual machine GitHub starts for this run and deletes afterwards.
-# Started by hand: gh workflow run windows-live.yml [-f slow=true]
+# Started by hand: gh workflow run windows-live.yml [-f slow=true] [-f setup=true]
 name: Windows live check
 
 on:
@@ -8,6 +8,10 @@ on:
     inputs:
       slow:
         description: Also the long repairs (sfc, DISM, CHKDSK, Defender scan)
+        type: boolean
+        default: false
+      setup:
+        description: Only build and test GridLock-Setup-x86_64.exe (install, window, removal)
         type: boolean
         default: false
 
@@ -19,6 +23,7 @@ env:
 
 jobs:
   live:
+    if: ${{ !inputs.setup }}
     runs-on: windows-2025
     timeout-minutes: 150
     steps:
@@ -179,3 +184,42 @@ jobs:
           GRIDLOCK_RISKY: '1'
           GRIDLOCK_ONLY: win.repair.dns-renew,win.repair.net-reset
         run: cargo test --locked -p gridlock-platform --test live_all -- --ignored --nocapture --test-threads=1 every_action
+
+  # GridLock-Setup-x86_64.exe from this branch on a clean machine without a graphics card.
+  setup:
+    if: ${{ inputs.setup }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install || rustup show active-toolchain
+
+      - name: Build
+        run: cargo build --release --locked -p gridlock-app -p gridlock-helper -p gridlock-svc
+
+      - name: Build the setup
+        shell: pwsh
+        run: |
+          $d = 'gridlock-windows-x86_64'
+          New-Item -ItemType Directory $d | Out-Null
+          Copy-Item target/release/gridlock.exe, target/release/gridlock-helper.exe, target/release/gridlock-svc.exe, LICENSE, THIRD-PARTY-NOTICES.txt $d
+          Invoke-WebRequest 'https://github.com/GameTechDev/PresentMon/releases/download/v1.10.0/PresentMon-1.10.0-x64.exe' -OutFile "$d/PresentMon-x64.exe"
+          if ((Get-FileHash "$d/PresentMon-x64.exe" -Algorithm SHA256).Hash -ne 'e57a2f8ee1de1ef1a5516d875f1b115e881943cd729fe9c5a2f88b1dc79a8a3b') { throw 'PresentMon hash mismatch' }
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          ./packaging/windows/build-setup.ps1 -Stage $d -Version $v -Out GridLock-Setup-x86_64.exe
+
+      - name: Test the setup
+        shell: powershell
+        run: ./packaging/windows/test-setup.ps1 -Setup GridLock-Setup-x86_64.exe -Shots shots
+
+      - name: Keep the setup and the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: |
+            GridLock-Setup-x86_64.exe
+            shots/
