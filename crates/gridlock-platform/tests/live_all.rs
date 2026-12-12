@@ -491,6 +491,9 @@ fn cases() -> Vec<Case> {
             .arg("org.kde.kmines")
             .pre("flatpak install --user --noninteractive -y flathub org.kde.kmines 2>&1 | tail -1; flatpak list --user --app --columns=application | grep kmines")
             .post("! flatpak list --user --app --columns=application | grep -q org.kde.kmines"),
+        // Not newer than this build: refused before anything is downloaded.
+        // The real update is in live_update.rs.
+        case("linux.update.install").arg("1.0.0").fails(),
         case("linux.clamav.scan-downloads")
             .pre("mkdir -p ~/Downloads && printf 'X5O!P%%@AP[4\\\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > ~/Downloads/gl-eicar-test.com && echo hello > ~/Downloads/gl-clean.txt && ls -la ~/Downloads")
             // A find is reported as a problem (ok=false) with the file named; nothing is deleted.
@@ -567,10 +570,11 @@ fn cases() -> Vec<Case> {
         case("win.debloat.install")
             .arg("notepadpp")
             .post("winget list --id Notepad++.Notepad++ -e --accept-source-agreements --disable-interactivity | Select-Object -Last 2; if ($LASTEXITCODE -ne 0) { exit 1 }"),
-        case("win.debloat.winget-remove")
-            .arg("notepadpp")
-            .post("winget list --id Notepad++.Notepad++ -e --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { 'still installed'; exit 1 }; exit 0"),
-        case("win.debloat.winget-remove").arg("vcredist64").fails(),
+        // The full Remove round trip is in live_windows.rs (program_remove_round_trip).
+        case("win.debloat.uninstall").arg("m64-00000000000000000000").fails(),
+        case("win.debloat.uninstall").arg("vcredist64").fails(),
+        // Not newer than this build: refused before anything is downloaded.
+        case("win.update.install").arg("1.0.0").fails(),
         case("win.debloat.auto").either().pre("(Get-AppxPackage | Measure-Object).Count"),
         case("win.debloat.remove").arg("Microsoft.BingWeather").either(),
         case("win.debloat.remove").arg("Microsoft.WindowsStore").fails(),

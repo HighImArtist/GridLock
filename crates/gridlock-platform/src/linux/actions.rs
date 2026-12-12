@@ -165,6 +165,10 @@ fn home() -> Option<PathBuf> {
 pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
     let label = s.label;
     match s.id {
+        "linux.update.install" => match arg {
+            Some(version) => crate::update::install_linux(version),
+            None => Response::err("this action needs a version"),
+        },
         "linux.clamav.scan-downloads" => {
             let Some(dl) = crate::scan::interceptor::watch_dirs(p).into_iter().next() else {
                 return Response::err("No Downloads folder found");

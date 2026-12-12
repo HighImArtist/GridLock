@@ -1,10 +1,17 @@
 # Runs GridLock's privileged GameMode steps on a real Ubuntu machine, as root,
 # the way the installed helper does them. Started by hand:
 # gh workflow run linux-live.yml
+# After a release: gh workflow run linux-live.yml -f update_to=1.3.0 (the whole
+# update from GitHub, on a build that calls itself 1.0.0)
 name: Linux live check
 
 on:
   workflow_dispatch:
+    inputs:
+      update_to:
+        description: Only the update from GitHub to this released version (e.g. 1.3.0)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -14,6 +21,7 @@ env:
 
 jobs:
   live:
+    if: ${{ inputs.update_to == '' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -64,3 +72,62 @@ jobs:
           echo "== root as caller: refused"
           if sudo env PKEXEC_UID=0 "$H" run-action linux.gaming.gamemode-group; then echo "should have been refused"; exit 1; fi
           echo "LIVE gamemode group round trip passed"
+
+  # The updater: GitHub over HTTPS (rustls), the helper's install from a
+  # release archive built here, the version check in the helper; after a
+  # release, the whole update from GitHub.
+  updater:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install || rustup show active-toolchain
+
+      - name: Call this build 1.0.0 (update from GitHub)
+        if: inputs.update_to != ''
+        run: |
+          sed -i '0,/^version = ".*"/s//version = "1.0.0"/' Cargo.toml
+          cargo update --workspace --offline
+
+      - name: Build the release archive and the updater tests
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p gridlock-app -p gridlock-helper
+          d=gridlock-linux-x86_64
+          mkdir "$d"
+          cp target/release/gridlock target/release/gridlock-helper "$d/"
+          cp packaging/linux/io.github.highimartist.gridlock.policy packaging/linux/gridlock.desktop "$d/"
+          cp install.sh LICENSE THIRD-PARTY-NOTICES.txt "$d/"
+          tar -czf gridlock-linux-x86_64.tar.gz "$d"
+          cargo test --locked -p gridlock-platform --test live_update --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .target.name == "live_update") | .executable' > test-bin.txt
+          cat test-bin.txt
+
+      - name: GitHub over HTTPS (rustls)
+        if: inputs.update_to == ''
+        env:
+          GRIDLOCK_LIVE: '1'
+        run: '"$(cat test-bin.txt)" --ignored --nocapture github_over_https'
+
+      - name: The helper installs a release archive (as root)
+        if: inputs.update_to == ''
+        run: sudo env GRIDLOCK_LIVE=1 GRIDLOCK_ARCHIVE="$PWD/gridlock-linux-x86_64.tar.gz" "$(cat test-bin.txt)" --ignored --nocapture helper_installs_a_release_archive
+
+      - name: The helper refuses what it should
+        if: inputs.update_to == ''
+        run: |
+          set -u
+          H=target/release/gridlock-helper
+          run() { sudo env PKEXEC_UID="$(id -u)" "$H" "$@"; }
+          if run run-action linux.update.install 1.0.0; then echo "an older version was accepted"; exit 1; fi
+          if run run-action linux.update.install ../9.9.9; then echo "a path was accepted"; exit 1; fi
+          # A newer version passes the check, then GitHub has no such release.
+          run run-action linux.update.install 9.9.9 | tee out.txt || true
+          grep -q '"ok":false' out.txt
+          echo "LIVE helper update refusals passed"
+
+      - name: Update from GitHub (as root, like the helper)
+        if: inputs.update_to != ''
+        run: sudo env GRIDLOCK_LIVE=1 GRIDLOCK_UPDATE_TO="${{ inputs.update_to }}" "$(cat test-bin.txt)" --ignored --nocapture update_from_github
+

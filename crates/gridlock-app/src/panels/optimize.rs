@@ -399,20 +399,36 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
 
 // ── DeBloater ───────────────────────────────────────────────
 
-/// Windows: catalog programs winget finds on this PC, each with Remove
-/// (`winget uninstall` by exact package id).
+/// `512 MB` / `1.2 GB` from Settings' size estimate in KB.
+#[cfg(windows)]
+fn size_kb(kb: u64) -> String {
+    let mb = kb as f64 / 1024.0;
+    if mb >= 1024.0 {
+        format!("{:.1} GB", mb / 1024.0)
+    } else if mb >= 1.0 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{kb} KB")
+    }
+}
+
+/// Windows: every program in Settings > Apps, each with Remove (the
+/// program's own uninstaller, as Settings starts it).
 #[cfg(windows)]
 fn installed_programs(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     ui.add_space(10.0);
     let busy = app.busy.is_some();
     let data = app.want("debloat.programs", acts).cloned();
     let rows = data.as_ref().map(|v| list(&v["programs"])).unwrap_or_default();
+    let filter = app.draft("debloat.programs.filter").unwrap_or("").to_string();
+    let needle = filter.to_lowercase();
+    let mut f = filter.clone();
     let mut refresh = false;
     section_count(
         ui,
         Some(crate::icons::PACKAGE_MINUS),
         "Installed programs",
-        &if data.is_some() { format!("{} found", rows.len()) } else { String::new() },
+        &if data.is_some() { format!("{} programs", rows.len()) } else { String::new() },
         |ui| {
             if button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Refresh", !busy && data.is_some()).clicked() {
                 refresh = true;
@@ -421,38 +437,57 @@ fn installed_programs(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         |ui| {
             card_sub(
                 ui,
-                "Programs from GridLock's app catalog that winget finds on this PC. Remove runs the program's own uninstaller through winget, by its exact package id. Runtimes that games need (Visual C++, .NET), Edge, WSL and WireGuard are never listed.",
+                "Every program in Settings > Apps. Remove starts the program's own uninstaller, the one Settings starts; programs installed for the whole PC ask for admin rights first. Runtimes that games need (Visual C++, .NET, DirectX), Edge and WebView2, WSL, WireGuard, the graphics driver and GridLock itself are not listed.",
             );
             let Some(v) = &data else {
-                pad(ui, |ui| loading(ui, "Asking winget what is installed"));
+                pad(ui, |ui| loading(ui, "Reading Settings > Apps"));
                 return;
             };
             if v["ok"] == Value::Bool(false) {
                 pad(ui, |ui| note(ui, &s(&v["error"])));
                 return;
             }
-            if rows.is_empty() {
-                empty(ui, "winget finds none of the catalog's programs on this PC.");
+            pad(ui, |ui| {
+                input(ui, &mut f, "Search programs", 260.0);
+            });
+            let shown: Vec<&Value> = rows
+                .iter()
+                .filter(|r| {
+                    needle.is_empty()
+                        || s(&r["name"]).to_lowercase().contains(&needle)
+                        || s(&r["publisher"]).to_lowercase().contains(&needle)
+                })
+                .collect();
+            if shown.is_empty() {
+                empty(ui, if rows.is_empty() { "No programs GridLock can remove were found." } else { "No program matches the search." });
             }
-            for r in &rows {
+            for r in shown {
                 let name = s(&r["name"]);
-                let pkg = s(&r["package"]);
-                row(ui, &name, &format!("{} · winget · {pkg}", s(&r["category"])), |ui| {
+                let machine = r["machine"].as_bool().unwrap_or(true);
+                let mut desc: Vec<String> = [s(&r["version"]), s(&r["publisher"])].into_iter().filter(|x| !x.is_empty()).collect();
+                if let Some(kb) = r["size_kb"].as_u64().filter(|k| *k > 0) {
+                    desc.push(size_kb(kb));
+                }
+                desc.push(if machine { "whole PC".into() } else { "this user".into() });
+                row(ui, &name, &desc.join(" · "), |ui| {
                     if button(ui, Btn::Quiet, Some(crate::icons::TRASH_2), "Remove", !busy).clicked() {
                         acts.push(Action::AskActionWith {
-                            id: "win.debloat.winget-remove".into(),
+                            id: "win.debloat.uninstall".into(),
                             arg: Some(s(&r["id"])),
                             title: format!("Remove {name}?"),
                             body: format!(
-                                "Runs {name}'s own uninstaller through winget (package {pkg}). Its settings and saved files may stay on the PC. You can install it again from the App installer tab."
+                                "GridLock starts {name}'s own uninstaller{} and waits until it is done. Answer its questions in its window. Its settings and saved files may stay on the PC.",
+                                if machine { ". Windows asks for admin rights first" } else { "" }
                             ),
                         });
                     }
-                    tag(ui, "installed", GREEN);
                 });
             }
         },
     );
+    if f != filter {
+        acts.push(set_draft("debloat.programs.filter", f));
+    }
     if refresh {
         acts.push(Action::Refresh("debloat.programs".into()));
     }
@@ -463,7 +498,7 @@ pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         ui,
         "DeBloater",
         if cfg!(windows) {
-            "Remove preinstalled Store apps you don't use, uninstall programs through winget, or install trusted ones. Removal is per app and can be undone by reinstalling."
+            "Remove preinstalled Store apps you don't use, uninstall any program from Settings > Apps, or install trusted ones."
         } else {
             "Remove optional preinstalled apps, or install trusted ones from Flathub. Core packages are never touched; an apt removal that would take anything else with it is refused."
         },

@@ -1,9 +1,11 @@
-//! Live check on a real Windows machine: the DeBloater's "Remove package"
-//! (winget) from install to gone, through GridLock's own actions.
+//! Live checks on a real Windows machine.
 //!
-//! It installs Notepad++ with GridLock's installer action, checks that the
-//! "Installed programs" list shows it, removes it with the remove action and
-//! checks that it is gone. A PC that already has Notepad++ is left alone.
+//! `program_remove_round_trip`: the DeBloater's "Installed programs" (every
+//! program in Settings > Apps) and its Remove, through GridLock's own action.
+//! It adds throwaway entries whose "uninstaller" deletes the entry again: one
+//! for this user, one for the whole PC (started with an admin request), one
+//! that hands off to a child process and exits at once (as NSIS and Inno
+//! Setup uninstallers do), and one whose uninstaller fails.
 //!
 //! Never part of a normal test run (ignored, and a no-op without
 //! `GRIDLOCK_LIVE=1`). Run by the "Windows live check" workflow:
@@ -11,59 +13,105 @@
 //! `GRIDLOCK_LIVE=1 cargo test -p gridlock-platform --test live_windows -- --ignored --nocapture`
 #![cfg(windows)]
 
-use gridlock_platform::windows::apps::winget_installed;
-use gridlock_platform::{Platform, actions, debloat};
+use gridlock_platform::{Platform, actions, winprograms};
 
-const KEY: &str = "notepadpp";
-const PACKAGE: &str = "notepad++.notepad++";
-const REMOVE: &str = "win.debloat.winget-remove";
+const REMOVE: &str = "win.debloat.uninstall";
+const UNINSTALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+
+fn reg(args: &[&str]) {
+    let ok = std::process::Command::new(format!("{}\\reg.exe", gridlock_platform::windows::system_dir()))
+        .args(args)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok, "reg {args:?}");
+}
+
+/// A throwaway Settings > Apps entry.
+fn fake(root: &str, key: &str, name: &str, uninstall: &str) {
+    let k = format!("{root}\\{UNINSTALL}\\{key}");
+    for (v, d) in [("DisplayName", name), ("UninstallString", uninstall), ("Publisher", "GridLock live test"), ("DisplayVersion", "1.0")] {
+        reg(&["add", &k, "/v", v, "/t", "REG_SZ", "/d", d, "/f", "/reg:64"]);
+    }
+}
+
+fn listed_id(p: &Platform, name: &str) -> Option<String> {
+    let v = winprograms::list(p);
+    v["programs"].as_array()?.iter().find(|x| x["name"] == name).and_then(|x| x["id"].as_str()).map(str::to_string)
+}
+
+fn remove(p: &Platform, name: &str) -> gridlock_core::protocol::Response {
+    let id = listed_id(p, name).unwrap_or_else(|| panic!("{name} is not in the list"));
+    let t = std::time::Instant::now();
+    let r = actions::run(p, REMOVE, Some(&id), false);
+    println!("LIVE remove {name}: ok={} {} ({:.1} s)", r.ok, r.message, t.elapsed().as_secs_f32());
+    r
+}
 
 #[test]
 #[ignore]
-fn winget_remove_round_trip() {
+fn program_remove_round_trip() {
     if std::env::var_os("GRIDLOCK_LIVE").is_none_or(|v| v != "1") {
         return;
     }
-    assert_eq!(debloat::winget_package(KEY).map(|(p, _)| p.to_ascii_lowercase()).as_deref(), Some(PACKAGE));
     let p = Platform::real();
-    let before = match winget_installed() {
-        Ok(ids) => ids,
-        Err(e) => {
-            println!("LIVE SKIP: winget can't list installed programs here: {e}");
-            return;
-        }
-    };
-    println!("LIVE winget lists {} installed programs", before.len());
-    if before.iter().any(|id| id == PACKAGE) {
-        println!("LIVE SKIP: Notepad++ is already installed on this PC; not removing a program that was here first");
-        return;
+    let sys = gridlock_platform::windows::system_dir();
+    let v = winprograms::list(&p);
+    let names: Vec<String> = v["programs"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap_or_default().to_string()).collect();
+    println!("LIVE Settings > Apps: {} removable programs, e.g. {:?}", names.len(), names.iter().take(8).collect::<Vec<_>>());
+    assert!(!names.is_empty(), "no programs listed on a machine full of them");
+    // Runtimes, Edge, GridLock and friends are never offered.
+    let entries = winprograms::read_entries();
+    let kept: Vec<&winprograms::Entry> = entries.iter().filter(|e| winprograms::kept(&e.name)).collect();
+    println!("LIVE kept and hidden: {} entries, e.g. {:?}", kept.len(), kept.iter().take(4).map(|e| &e.name).collect::<Vec<_>>());
+    assert!(names.iter().all(|n| !winprograms::kept(n)));
+    if let Some(k) = kept.iter().find(|e| e.hive.is_some()) {
+        let id = winprograms::id_for(k.hive.unwrap(), &k.key);
+        assert!(!actions::run(&p, REMOVE, Some(&id), false).ok, "{} must not be removable", k.name);
     }
+    assert!(!actions::run(&p, REMOVE, Some("m64-00000000000000000000"), false).ok);
+    assert!(!actions::run(&p, REMOVE, Some("C:\\Windows\\System32\\cmd.exe"), false).ok);
 
-    let r = actions::run(&p, "win.debloat.install", Some(KEY), false);
-    println!("LIVE install: ok={} {}", r.ok, r.message);
-    assert!(r.ok, "{}", r.message);
-    let installed = winget_installed().expect("list after install");
-    assert!(installed.iter().any(|id| id == PACKAGE), "winget does not list Notepad++ after installing it");
-    let listed = debloat::programs(&p);
-    println!("LIVE installed programs: {}", listed["programs"]);
-    assert!(listed["programs"].as_array().is_some_and(|a| a.iter().any(|x| x["id"] == KEY)), "{listed}");
-
-    let r = actions::run(&p, REMOVE, Some(KEY), false);
-    println!("LIVE remove: ok={} {}", r.ok, r.message);
+    // 1. This user's program: runs as the user, quoted path.
+    let name = "Zz GridLock test (user)";
+    fake("HKCU", "ZzGlUser", name, &format!("\"{sys}\\reg.exe\" delete \"HKCU\\{UNINSTALL}\\ZzGlUser\" /f"));
+    let r = remove(&p, name);
     assert!(r.ok && r.message.starts_with("Removed"), "{}", r.message);
-    let after = winget_installed().expect("list after remove");
-    assert!(!after.iter().any(|id| id == PACKAGE), "Notepad++ is still listed after removing it");
+    assert!(listed_id(&p, name).is_none());
 
-    // Removing what is not there says so instead of failing.
-    let r = actions::run(&p, REMOVE, Some(KEY), false);
-    println!("LIVE remove again: ok={} {}", r.ok, r.message);
-    assert!(r.ok && r.message.contains("not installed"), "{}", r.message);
+    // 2. A whole-PC program: started with an admin request, unquoted path.
+    let name = "Zz GridLock test (machine)";
+    fake("HKLM", "ZzGlMachine", name, &format!("{sys}\\reg.exe delete HKLM\\{UNINSTALL}\\ZzGlMachine /f /reg:64"));
+    let r = remove(&p, name);
+    assert!(r.ok && r.message.starts_with("Removed"), "{}", r.message);
+    assert!(listed_id(&p, name).is_none());
 
-    // What may not be named is refused before winget is started.
-    for bad in ["vcredist64", "Notepad++.Notepad++", "nope"] {
-        assert!(!actions::run(&p, REMOVE, Some(bad), false).ok, "{bad}");
-    }
-    println!("LIVE winget remove round trip passed");
+    // 3. Hands off and exits at once; the child removes the entry 20 s later,
+    // well past GridLock's 10 s grace after the first process exits.
+    let dir = std::env::temp_dir().join("gridlock-live-uninstall");
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("handoff.cmd");
+    std::fs::write(
+        &script,
+        format!("@echo off\r\nstart \"\" /b cmd /c \"ping -n 21 127.0.0.1 >nul & reg delete HKCU\\{UNINSTALL}\\ZzGlHandoff /f\"\r\n"),
+    )
+    .unwrap();
+    let name = "Zz GridLock test (hand-off)";
+    fake("HKCU", "ZzGlHandoff", name, &format!("\"{}\"", script.display()));
+    let t = std::time::Instant::now();
+    let r = remove(&p, name);
+    assert!(r.ok && r.message.starts_with("Removed"), "{}", r.message);
+    assert!(t.elapsed() >= std::time::Duration::from_secs(15), "returned before the hand-off finished");
+    assert!(listed_id(&p, name).is_none());
+
+    // 4. An uninstaller that fails: GridLock says it is still installed.
+    let name = "Zz GridLock test (fails)";
+    fake("HKCU", "ZzGlFails", name, &format!("\"{sys}\\cmd.exe\" /c exit 1"));
+    let r = remove(&p, name);
+    assert!(!r.ok && r.message.contains("still installed"), "{}", r.message);
+    assert!(listed_id(&p, name).is_some());
+    reg(&["delete", &format!("HKCU\\{UNINSTALL}\\ZzGlFails"), "/f", "/reg:64"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    println!("LIVE program remove round trip passed");
 }
 
 /// VPN Manager on real Windows with WireGuard for Windows: import, connect

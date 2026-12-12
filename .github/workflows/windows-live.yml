@@ -1,6 +1,8 @@
 # Runs GridLock's live Windows checks on a real Windows machine: a throwaway
 # virtual machine GitHub starts for this run and deletes afterwards.
 # Started by hand: gh workflow run windows-live.yml [-f slow=true] [-f setup=true]
+# After a release: gh workflow run windows-live.yml -f update_to=1.3.0 (the whole
+# update from GitHub, on a build that calls itself 1.0.0)
 name: Windows live check
 
 on:
@@ -14,6 +16,10 @@ on:
         description: Only build and test GridLock-Setup-x86_64.exe (install, window, removal)
         type: boolean
         default: false
+      update_to:
+        description: Only the update from GitHub to this released version (e.g. 1.3.0)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -23,7 +29,7 @@ env:
 
 jobs:
   live:
-    if: ${{ !inputs.setup }}
+    if: ${{ !inputs.setup && inputs.update_to == '' }}
     runs-on: windows-2025
     timeout-minutes: 150
     steps:
@@ -55,11 +61,17 @@ jobs:
           GRIDLOCK_LIVE_OUT: ${{ github.workspace }}\live
         run: cargo test --locked -p gridlock-platform --test live_all -- --ignored --nocapture --test-threads=1
 
-      - name: DeBloater remove-package round trip (winget)
+      - name: DeBloater installed programs, remove round trip
         if: always()
         env:
           GRIDLOCK_LIVE: '1'
-        run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture winget_remove_round_trip
+        run: cargo test --locked -p gridlock-platform --test live_windows -- --ignored --nocapture program_remove_round_trip
+
+      - name: Updater reaches GitHub over HTTPS (SChannel)
+        if: always()
+        env:
+          GRIDLOCK_LIVE: '1'
+        run: cargo test --locked -p gridlock-platform --test live_update -- --ignored --nocapture github_over_https
 
       # VPN Manager with the real WireGuard for Windows: import, connect,
       # disconnect, forget.
@@ -187,7 +199,7 @@ jobs:
 
   # GridLock-Setup-x86_64.exe from this branch on a clean machine without a graphics card.
   setup:
-    if: ${{ inputs.setup }}
+    if: ${{ inputs.setup && inputs.update_to == '' }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -215,6 +227,15 @@ jobs:
         shell: powershell
         run: ./packaging/windows/test-setup.ps1 -Setup GridLock-Setup-x86_64.exe -Shots shots
 
+      # The updater's last step with this Setup: GridLock saves it, locks it,
+      # checks it and starts it with /S /RELAUNCH; it installs and GridLock
+      # comes back up. (test-setup.ps1 removed GridLock again before this.)
+      - name: GridLock starts its own Setup (updater)
+        env:
+          GRIDLOCK_LIVE: '1'
+          GRIDLOCK_SETUP: ${{ github.workspace }}\GridLock-Setup-x86_64.exe
+        run: cargo test --locked -p gridlock-platform --test live_update -- --ignored --nocapture setup_started_by_gridlock
+
       - name: Keep the setup and the results
         if: always()
         uses: actions/upload-artifact@v4
@@ -223,3 +244,28 @@ jobs:
           path: |
             GridLock-Setup-x86_64.exe
             shots/
+
+  # After a release: a build that calls itself 1.0.0 updates itself from
+  # GitHub through win.update.install, and the released version comes up.
+  update:
+    if: ${{ inputs.update_to != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install || rustup show active-toolchain
+
+      - name: Call this build 1.0.0
+        shell: bash
+        run: |
+          sed -i '0,/^version = ".*"/s//version = "1.0.0"/' Cargo.toml
+          cargo update --workspace --offline
+
+      - name: Update from GitHub
+        env:
+          GRIDLOCK_LIVE: '1'
+          GRIDLOCK_UPDATE_TO: ${{ inputs.update_to }}
+        run: cargo test --locked -p gridlock-platform --test live_update -- --ignored --nocapture update_from_github

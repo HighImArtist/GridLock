@@ -367,13 +367,31 @@ pub const ACTIONS: &[ActionSpec] = &[
         false,
     )),
     arg(a(
-        "win.debloat.winget-remove",
+        "win.debloat.uninstall",
         W,
         "debloat",
         "remove",
-        "Remove package",
-        "Uninstalls one program from the DeBloater catalog through winget, by its exact package id, with the program's own uninstaller. Runtimes that games need, Edge, WSL and WireGuard can't be named.",
+        "Remove program",
+        "Starts the uninstaller of one program from Settings > Apps, the way Settings does, and waits until it has finished. Runtimes that games need, Edge, WSL, WireGuard, the graphics driver and GridLock itself can't be named.",
         false,
+    )),
+    arg(a(
+        "win.update.install",
+        W,
+        "update",
+        "update",
+        "Install GridLock update",
+        "Downloads the new GridLock Setup over HTTPS from GitHub, checks its signature and checksum, and starts it. Windows asks for admin rights; GridLock closes and starts again when the update is in.",
+        false,
+    )),
+    arg(a(
+        "linux.update.install",
+        L,
+        "update",
+        "update",
+        "Install GridLock update",
+        "The helper downloads the new GridLock over HTTPS from GitHub, checks its signature and checksum, and puts the files where the installer puts them. Restart GridLock afterwards.",
+        true,
     )),
     a("win.defender.quick-scan", W, "security", "defender", "Defender quick scan", "Runs a Microsoft Defender quick scan.", true),
     a(
@@ -718,7 +736,8 @@ fn arg_allowed(p: &Platform, id: &str, a: &str) -> Result<(), String> {
         // Measured upload speed in whole Mbit/s.
         "win.latency.qos-on" if a.parse::<u32>().is_ok_and(|m| (1..=10_000).contains(&m)) => Ok(()),
         "win.debloat.install" if crate::debloat::WIN_CATALOG.iter().any(|(k, ..)| *k == a) => Ok(()),
-        "win.debloat.winget-remove" if crate::debloat::winget_package(a).is_some() => Ok(()),
+        "win.debloat.uninstall" => crate::winprograms::removal_allowed(a),
+        "win.update.install" | "linux.update.install" => crate::update::version_allowed(a),
         "linux.app.flatpak-install" if crate::debloat::LINUX_CATALOG.iter().any(|(k, ..)| *k == a) => Ok(()),
         _ => Err(format!("{a:?} is not on the list for this action")),
     }
@@ -787,26 +806,26 @@ mod tests {
     }
 
     #[test]
-    fn winget_removal_only_takes_a_catalog_key() {
+    fn program_removal_and_update_take_only_checked_arguments() {
         let t = tempfile::tempdir().unwrap();
         let p = Platform::simulated(t.path().to_path_buf());
-        let id = "win.debloat.winget-remove";
-        assert!(spec(id).is_some_and(|s| s.takes_arg && !s.admin));
-        assert!(arg_allowed(&p, id, "brave").is_ok());
-        // A raw package id, a kept runtime, a Store entry, free text.
-        for bad in ["Brave.Brave", "vcredist64", "nope", "brave --force", ""] {
+        let id = "win.debloat.uninstall";
+        assert!(spec(id).is_some_and(|s| s.takes_arg && !s.admin && s.os == Os::Windows));
+        // Never a path, a command or free text (and off Windows nothing at all).
+        for bad in ["C:\\Windows\\System32\\cmd.exe", "m64-0123 /x", "", "nope", "m64-00000000000000000000"] {
             assert!(arg_allowed(&p, id, bad).is_err(), "{bad:?}");
         }
-        for (key, pkg, ..) in crate::debloat::WIN_CATALOG {
-            assert_eq!(arg_allowed(&p, id, key).is_ok(), crate::debloat::winget_package(key).is_some(), "{key} ({pkg})");
-        }
-        let r = run(&p, id, Some("brave"), false);
-        assert_eq!(r.ok, cfg!(windows), "{}", r.message);
-        if cfg!(windows) {
-            assert!(r.message.contains("simulated"), "{}", r.message);
-        }
         assert!(!run(&p, id, None, false).ok);
-        assert!(!run(&p, id, Some("Microsoft.Edge"), false).ok);
+        for id in ["win.update.install", "linux.update.install"] {
+            let s = spec(id).unwrap();
+            assert!(s.takes_arg, "{id}");
+            // Linux installs through the helper; Windows' Setup asks for admin rights itself.
+            assert_eq!(s.admin, s.os == Os::Linux, "{id}");
+            assert!(arg_allowed(&p, id, "999.0.0").is_ok());
+            for bad in [crate::update::current(), "0.0.1", "1.3", "v9.0.0", "9.0.0-rc1", "../9.0.0", ""] {
+                assert!(arg_allowed(&p, id, bad).is_err(), "{id} {bad:?}");
+            }
+        }
     }
 
     #[test]

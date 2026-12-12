@@ -6,6 +6,7 @@
 ; Build (NSIS 3):
 ;   makensis /DVERSION=1.2.1 /DSRC=<folder with the files> /DOUT=<GridLock-Setup.exe> gridlock.nsi
 ; Silent: GridLock-Setup.exe /S        Silent removal: "Uninstall GridLock.exe" /S
+; GridLock's updater: GridLock-Setup.exe /S /RELAUNCH (starts GridLock again when done)
 
 Unicode true
 ManifestDPIAware true
@@ -16,6 +17,7 @@ RequestExecutionLevel admin
 !include "x64.nsh"
 !include "LogicLib.nsh"
 !include "StrFunc.nsh"
+!include "FileFunc.nsh"
 ${StrStr}
 ${UnStrStr}
 
@@ -72,6 +74,19 @@ FunctionEnd
 ; the installer's admin rights.
 Function StartGridLock
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\gridlock.exe"'
+FunctionEnd
+
+; /RELAUNCH (the updater, always with /S): start GridLock again, through
+; Explorer so it runs as the signed-in user.
+Function .onInstSuccess
+  ${If} ${Silent}
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/RELAUNCH" $1
+    ${IfNot} ${Errors}
+      Exec '"$WINDIR\explorer.exe" "$INSTDIR\gridlock.exe"'
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 ; A running GridLock keeps its files locked: ask to close it first.

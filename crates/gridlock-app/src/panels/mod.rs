@@ -44,6 +44,7 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         Panel::Debloat => optimize::debloat(app, ui, acts),
         Panel::Troubleshoot => repair::troubleshoot(app, ui, acts),
         Panel::Theme => repair::theme(app, ui, acts),
+        Panel::Updates => repair::updates(app, ui, acts),
     }
 }
 

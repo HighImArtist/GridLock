@@ -629,3 +629,133 @@ pub fn theme(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         },
     );
 }
+
+// ── Updates ─────────────────────────────────────────────────
+
+/// The update action for this system (Linux installs through the helper).
+fn update_action() -> &'static str {
+    if cfg!(windows) { "win.update.install" } else { "linux.update.install" }
+}
+
+/// Above every page but Updates: a new version, or (Linux) one that waits
+/// for a restart.
+pub fn update_banner(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    if app.panel == Panel::Updates {
+        return;
+    }
+    let busy = app.busy.is_some();
+    if let Some(v) = &app.update_restart {
+        callout_lead(ui, GREEN, &format!("GridLock {v} is installed."), "Restart GridLock to use it.");
+        ui.horizontal(|ui| {
+            if button(ui, Btn::Primary, Some(crate::icons::ROTATE_CCW), "Restart GridLock", !busy).clicked() {
+                acts.push(Action::RestartApp);
+            }
+        });
+        ui.add_space(12.0);
+        return;
+    }
+    let Some(u) = app.data.get("update") else { return };
+    if app.update_hidden || u["available"] != true {
+        return;
+    }
+    let latest = s(&u["latest"]);
+    callout_lead(
+        ui,
+        accent(),
+        &format!("GridLock {latest} is available."),
+        &format!("You have {}. It is only installed after its signature and checksum check out.", env!("CARGO_PKG_VERSION")),
+    );
+    ui.horizontal(|ui| {
+        if button(ui, Btn::Primary, Some(crate::icons::DOWNLOAD), "Install update", !busy).clicked() {
+            acts.push(Action::AskAction(update_action().into(), Some(latest.clone())));
+        }
+        if button(ui, Btn::Quiet, None, "Later", true).clicked() {
+            acts.push(Action::HideUpdate);
+        }
+    });
+    ui.add_space(12.0);
+}
+
+pub fn updates(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    page_header(
+        ui,
+        "Updates",
+        "GridLock asks its GitHub releases for a newer version over HTTPS and only installs one that is signed with GridLock's release key.",
+    );
+    let busy = app.busy.is_some();
+    let checking = app.loading("update");
+    let data = app.data.get("update").cloned();
+    let mut check = false;
+    section(
+        ui,
+        "GridLock",
+        |ui| {
+            if button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Check now", !busy && !checking && !app.platform.is_simulated())
+                .clicked()
+            {
+                check = true;
+            }
+        },
+        |ui| {
+            row(ui, "This version", &format!("GridLock {}", env!("CARGO_PKG_VERSION")), |_| {});
+            if let Some(done) = &app.update_restart {
+                row(ui, "Installed", &format!("GridLock {done} is installed. Restart GridLock to use it."), |ui| {
+                    if button(ui, Btn::Primary, Some(crate::icons::ROTATE_CCW), "Restart GridLock", !busy).clicked() {
+                        acts.push(Action::RestartApp);
+                    }
+                });
+                return;
+            }
+            match &data {
+                None if checking => pad(ui, |ui| loading(ui, "Asking GitHub for the newest version")),
+                None => row(ui, "Newest version", "Not checked yet. Press Check now.", |_| {}),
+                Some(v) if v["ok"] == false => pad(ui, |ui| note(ui, &format!("The check failed: {}", s(&v["error"])))),
+                Some(v) if v["simulated"] == true => row(ui, "Newest version", "Simulation: GridLock does not check for updates.", |_| {}),
+                Some(v) => {
+                    let latest = s(&v["latest"]);
+                    if v["available"] == true {
+                        row(ui, "Newest version", &format!("GridLock {latest} is available."), |ui| {
+                            if button(ui, Btn::Primary, Some(crate::icons::DOWNLOAD), "Install update", !busy).clicked() {
+                                acts.push(Action::AskAction(update_action().into(), Some(latest.clone())));
+                            }
+                        });
+                    } else {
+                        row(ui, "Newest version", &format!("GridLock {latest}. You have the newest version."), |ui| {
+                            tag(ui, "up to date", GREEN);
+                        });
+                    }
+                }
+            }
+        },
+    );
+    if check {
+        acts.push(Action::Refresh("update".into()));
+    }
+    ui.add_space(10.0);
+    let auto = app.update_auto;
+    section(
+        ui,
+        "Automatic check",
+        |_| {},
+        |ui| {
+            row(
+                ui,
+                "Check for updates automatically",
+                "When GridLock starts and every six hours while it is open. Nothing is installed until you press Install update.",
+                |ui| {
+                    if switch(ui, auto, true, "Check for updates automatically").clicked() {
+                        acts.push(Action::SetUpdateAuto(!auto));
+                    }
+                },
+            );
+            card_sub(
+                ui,
+                if cfg!(windows) {
+                    "Install update downloads the new Setup, keeps it locked while GridLock checks it, and starts it. Windows asks for admin rights; GridLock closes and opens again when the update is in."
+                } else {
+                    "Install update asks for your password. GridLock's helper then downloads the new version itself, checks it and puts the files where the installer puts them."
+                },
+            );
+        },
+    );
+}

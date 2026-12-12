@@ -35,8 +35,12 @@ fn main() -> eframe::Result {
                     std::process::exit(2);
                 }
             },
+            "--version" => {
+                println!("gridlock {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "-h" | "--help" => {
-                println!("gridlock [--probe] [--sim <dir>]");
+                println!("gridlock [--probe] [--sim <dir>] [--version]");
                 return Ok(());
             }
             other => {

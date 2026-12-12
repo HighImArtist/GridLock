@@ -7,7 +7,8 @@ use gridlock_platform::Platform;
 use serde_json::{Value, json};
 
 /// Keys that never change while GridLock runs.
-pub const STATIC_KEYS: &[&str] = &["debloat.catalog", "cpu"];
+/// `update` is refreshed on its own schedule (see `GridLockApp::ui`).
+pub const STATIC_KEYS: &[&str] = &["debloat.catalog", "cpu", "update"];
 
 fn to_value<T: serde::Serialize>(r: Result<T, String>) -> Value {
     match r {
@@ -22,7 +23,8 @@ pub fn query(p: &Platform, key: &str) -> Value {
         "irq" => json!({ "ok": true, "devices": gridlock_platform::irq::devices(p), "cpus": gridlock_platform::irq::cpu_count(p) }),
         "debloat.removable" => to_value(gridlock_platform::debloat::removable(p)),
         #[cfg(windows)]
-        "debloat.programs" => gridlock_platform::debloat::programs(p),
+        "debloat.programs" => gridlock_platform::winprograms::list(p),
+        "update" => gridlock_platform::update::status(p),
         "debloat.catalog" => {
             let (cats, apps) = gridlock_platform::debloat::catalog();
             json!({ "categories": cats, "apps": apps })

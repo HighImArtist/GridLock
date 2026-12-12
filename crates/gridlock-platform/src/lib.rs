@@ -33,6 +33,7 @@ pub mod nvdriver;
 pub mod proofrun;
 pub mod scan;
 pub mod troubleshoot;
+pub mod update;
 pub mod vpnloc;
 pub mod wincat;
 #[cfg(windows)]
@@ -41,6 +42,7 @@ pub mod winenv;
 pub mod winhandoff;
 pub mod winpower;
 pub mod winprofile;
+pub mod winprograms;
 pub mod winreg_policy;
 pub mod winscripts;
 pub mod winsim;

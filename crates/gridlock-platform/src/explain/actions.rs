@@ -78,6 +78,12 @@ pub const ACTIONS: &[Explain] = &[
     ),
     // ── Linux: apps ─────────────────────────────────────────
     x(
+        "linux.update.install",
+        "Installs the newest GridLock. GridLock's helper downloads it over HTTPS from GridLock's GitHub releases and only installs it when its signature and checksum match the key built into GridLock.",
+        "Staying on the newest version without running the installer yourself.",
+        "Asks for your password. Restart GridLock afterwards to use the new version.",
+    ),
+    x(
         "linux.debloat.auto",
         "Removes, in one go, every installed app that GridLock's list marks as safe to remove without asking: programs that report to the maker and games that came with the system. Each one goes through the same checks as a single removal.",
         "Cleaning up a new installation quickly.",
@@ -329,10 +335,16 @@ pub const ACTIONS: &[Explain] = &[
         "You can install it again from the Microsoft Store.",
     ),
     x(
-        "win.debloat.winget-remove",
-        "Uninstalls one program from the DeBloater list with the program's own uninstaller, started by Microsoft's tool winget.",
+        "win.debloat.uninstall",
+        "Removes one program from the list Settings > Apps shows. GridLock starts the program's own uninstaller, the same one Settings starts, and checks afterwards that the program is gone.",
         "Removing a program without searching for it in Settings.",
-        "Parts that games need to run, Edge, the Windows Subsystem for Linux and WireGuard can't be removed here.",
+        "The program's own uninstaller may ask questions or want admin rights. Parts that games need to run, Edge, the Windows Subsystem for Linux, WireGuard, the graphics driver and GridLock itself can't be removed here.",
+    ),
+    x(
+        "win.update.install",
+        "Installs the newest GridLock. The Setup comes over HTTPS from GridLock's GitHub releases and is only started when its signature and checksum match the key built into GridLock.",
+        "Staying on the newest version without downloading anything yourself.",
+        "Windows asks for admin rights. GridLock closes during the update and opens again when it is done.",
     ),
     // ── Windows: Security ───────────────────────────────────
     x(

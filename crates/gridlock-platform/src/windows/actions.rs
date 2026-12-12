@@ -143,30 +143,6 @@ fn open_uri(uri: &str) -> Result<(), String> {
     super::clean_command(format!("{}\\explorer.exe", super::windows_dir())).arg(uri).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// winget's exit code when nothing installed matches the id
-/// (APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND).
-const WINGET_NOT_FOUND: i32 = 0x8A15_0014_u32 as i32;
-
-/// Uninstall one program by its exact winget id, with its own uninstaller.
-fn winget_uninstall(name: &str, pkg: &str) -> Response {
-    let exe = match super::apps::winget_exe() {
-        Ok(e) => e,
-        Err(e) => return Response::err(e),
-    };
-    // `--source winget` keeps the Microsoft Store agreement prompt out of it
-    // (Microsoft Learn, winget uninstall).
-    let args = ["uninstall", "--id", pkg, "-e", "--silent", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"];
-    match super::clean_command(exe).args(args).output() {
-        Ok(o) if o.status.success() => Response::ok(format!("Removed {name}"), Value::Null),
-        Ok(o) if o.status.code() == Some(WINGET_NOT_FOUND) => Response::ok(format!("{name} is not installed"), Value::Null),
-        Ok(o) => {
-            let (so, se) = (String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string());
-            Response::err(format!("Couldn't remove {name}: {}", tail(if se.trim().is_empty() { &so } else { &se }, 10)))
-        }
-        Err(e) => Response::err(format!("couldn't start winget: {e}")),
-    }
-}
-
 fn winget(label: &str, args: &[&str]) -> Response {
     let exe = match super::apps::winget_exe() {
         Ok(e) => e,
@@ -276,10 +252,8 @@ pub fn run(p: &Platform, s: &ActionSpec, arg: Option<&str>) -> Response {
                 None => Response::err("Invalid package id in catalog"),
             }
         }
-        ("win.debloat.winget-remove", Some(key)) => match crate::debloat::winget_package(key) {
-            Some((pkg, name)) => winget_uninstall(name, pkg),
-            None => Response::err("That program is not one GridLock removes"),
-        },
+        ("win.debloat.uninstall", Some(id)) => crate::winprograms::uninstall(id),
+        ("win.update.install", Some(version)) => crate::update::install_windows(version),
         ("win.debloat.remove", Some(appx)) => {
             let (_, err, ok) = ps_env("Get-AppxPackage -Name $env:GL_ARG | Remove-AppxPackage -ErrorAction Stop", &[("GL_ARG", appx)]);
             if ok {

@@ -45,6 +45,7 @@ pub enum Panel {
     Debloat,
     Troubleshoot,
     Theme,
+    Updates,
 }
 
 pub struct NavItem {
@@ -84,6 +85,7 @@ pub fn panel_icon(p: Panel) -> &'static str {
         Panel::Debloat => PACKAGE_MINUS,
         Panel::Troubleshoot => WRENCH,
         Panel::Theme => PALETTE,
+        Panel::Updates => DOWNLOAD,
     }
 }
 
@@ -127,7 +129,7 @@ pub const NAV: &[(&str, &[NavItem])] = &[
                 "Game Profiles",
                 "per game steam heroic proton wine launch options gamemode mangohud smooth motion fullscreen optimizations",
             ),
-            nav(Panel::Debloat, "DeBloater", "remove apps uninstall winget flatpak snap install"),
+            nav(Panel::Debloat, "DeBloater", "remove apps programs uninstall winget flatpak snap install"),
         ],
     ),
     (
@@ -139,6 +141,7 @@ pub const NAV: &[(&str, &[NavItem])] = &[
                 "sfc dism chkdsk network reset update drivers firmware crash diagnose health journal",
             ),
             nav(Panel::Theme, "Theme Builder", "accent colour color"),
+            nav(Panel::Updates, "Updates", "update version upgrade new release download"),
         ],
     ),
 ];
@@ -320,6 +323,12 @@ pub enum Action {
     Kill(Vec<u32>),
     SetAccent(Color32),
     Draft(String, String),
+    /// Switch the automatic update check on or off.
+    SetUpdateAuto(bool),
+    /// Start the newly installed GridLock and close this one (Linux, after an update).
+    RestartApp,
+    /// Hide the update banner until GridLock starts again.
+    HideUpdate,
 }
 
 pub const HISTORY: usize = 60;
@@ -362,6 +371,12 @@ pub struct GridLockApp {
     pub accent_draft: Color32,
     /// The interceptor's latest verdicts, newest first.
     pub intercepts: VecDeque<gridlock_platform::scan::verdict::Verdict>,
+    /// The automatic update check is on (per-user setting).
+    pub update_auto: bool,
+    update_checked: Option<Instant>,
+    pub update_hidden: bool,
+    /// Linux: the version the helper just installed (restart to use it).
+    pub update_restart: Option<String>,
 }
 
 impl GridLockApp {
@@ -406,6 +421,10 @@ impl GridLockApp {
             ks_tunnel: None,
             accent_draft: accent(),
             intercepts: VecDeque::new(),
+            update_auto: gridlock_platform::update::auto_check(),
+            update_checked: None,
+            update_hidden: false,
+            update_restart: None,
         };
         app.rescan(&cc.egui_ctx);
         app
@@ -522,6 +541,13 @@ impl GridLockApp {
                             msg: r.message.clone(),
                             until: Instant::now() + Duration::from_secs(secs),
                         });
+                    }
+                    // The Setup replaces GridLock's files: close so it can.
+                    if r.ok && r.detail["quit_for_update"] == true {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    if r.ok && r.detail["restart_for_update"] == true {
+                        self.update_restart = r.detail["version"].as_str().map(str::to_string);
                     }
                     self.toast = Some((r.message, r.ok, Instant::now()));
                     self.rescan(ctx);
@@ -642,6 +668,24 @@ impl GridLockApp {
                     }
                 }
                 Action::Rescan => self.rescan(ctx),
+                Action::SetUpdateAuto(on) => {
+                    self.update_auto = on;
+                    if let Err(e) = gridlock_platform::update::set_auto_check(on) {
+                        self.toast = Some((format!("Couldn't save the setting: {e}"), false, Instant::now()));
+                    }
+                }
+                Action::HideUpdate => self.update_hidden = true,
+                Action::RestartApp => {
+                    // After an update the running file is replaced: start the installed one.
+                    let exe =
+                        if cfg!(windows) { std::env::current_exe().ok() } else { Some(std::path::PathBuf::from("/usr/bin/gridlock")) };
+                    match exe.map(|e| std::process::Command::new(e).spawn()) {
+                        Some(Ok(_)) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                        _ => {
+                            self.toast = Some(("Couldn't start GridLock again; start it from the app menu.".into(), false, Instant::now()))
+                        }
+                    }
+                }
                 Action::Refresh(key) => {
                     self.data.remove(&key);
                     if self.inflight.insert(key.clone()) {
@@ -1611,6 +1655,7 @@ pub fn panel_for(id: &str) -> Panel {
         "debloat" => Panel::Debloat,
         "troubleshoot" => Panel::Troubleshoot,
         "restore" => Panel::Restore,
+        "update" => Panel::Updates,
         _ => Panel::Tweaks,
     }
 }
@@ -1640,6 +1685,14 @@ impl eframe::App for GridLockApp {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
         let mut acts = Vec::new();
+        // Update check: at start and every six hours, unless switched off.
+        if self.update_auto
+            && !self.platform.is_simulated()
+            && self.update_checked.is_none_or(|t| t.elapsed() >= Duration::from_secs(6 * 3600))
+        {
+            self.update_checked = Some(Instant::now());
+            acts.push(Action::Refresh("update".into()));
+        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
             self.palette = if self.palette.is_some() { None } else { Some((String::new(), 0)) };
         }
@@ -1671,6 +1724,7 @@ impl eframe::App for GridLockApp {
                 let col = Rect::from_min_size(egui::pos2(x, full.top() + 20.0), egui::vec2(w, f32::INFINITY));
                 let r = ui.scope_builder(egui::UiBuilder::new().max_rect(col).layout(Layout::top_down(Align::Min)), |ui| {
                     ui.set_width(w);
+                    crate::panels::repair::update_banner(self, ui, &mut acts);
                     crate::panels::show(self, ui, &mut acts);
                 });
                 ui.allocate_rect(Rect::from_min_max(full.min, egui::pos2(full.right(), r.response.rect.bottom() + 32.0)), Sense::hover());

@@ -114,12 +114,23 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     steps:
-      - name: Checksums and publish
+      - uses: actions/checkout@v7
+
+      # gridlock-update.json(.sig): what GridLock's updater (1.3.0+) reads. It
+      # installs a release only when this signature matches the public key
+      # built into it; the signing key exists only as this repository secret.
+      - name: Checksums, signed update file and publish
+        env:
+          GRIDLOCK_UPDATE_KEY: ${{ secrets.GRIDLOCK_UPDATE_KEY }}
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gridlock-*' --pattern 'GridLock-Setup-*'
-          sha256sum gridlock-* GridLock-Setup-* > SHA256SUMS
+          mkdir out && cd out
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'gridlock-linux-*' --pattern 'gridlock-windows-*' --pattern 'GridLock-Setup-*'
+          sha256sum gridlock-linux-* gridlock-windows-* GridLock-Setup-* > SHA256SUMS
           cat SHA256SUMS
-          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          sh ../packaging/sign-update.sh "${TAG#v}"
+          cat gridlock-update.json
+          gh release upload "$TAG" SHA256SUMS gridlock-update.json gridlock-update.json.sig --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
   # The real one-line commands, against the release just published.
@@ -130,6 +141,21 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
+      - uses: actions/checkout@v7
+
+      - name: The published update file is signed with GridLock's key
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          base="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          curl -fsSL --proto '=https' -o m.json "$base/gridlock-update.json"
+          curl -fsSL --proto '=https' -o m.sig "$base/gridlock-update.json.sig"
+          # Ed25519 public key as DER: fixed SPKI prefix + the 32 key bytes.
+          (printf '302a300506032b6570032100'; tr -d ' \n' < packaging/update-public-key.txt) | xxd -r -p > pub.der
+          xxd -r -p m.sig > sig.bin
+          openssl pkeyutl -verify -pubin -keyform DER -inkey pub.der -rawin -in m.json -sigfile sig.bin
+          jq -e --arg v "${TAG#v}" '.version == $v' m.json
+
       - name: One-line install and uninstall (Linux)
         if: runner.os == 'Linux'
         run: |
