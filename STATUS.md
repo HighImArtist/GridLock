@@ -1,6 +1,6 @@
 # GridLock — status
 
-Updated 2026-12-06 (version 1.2; security review fixes of 2026-12-04: [SECURITY.md](SECURITY.md)).
+Updated 2026-12-13 (version 1.3.0; earlier: security review fixes of 2026-12-04: [SECURITY.md](SECURITY.md)).
 Architecture and safety model: [ARCHITECTURE.md](ARCHITECTURE.md). Live
 tests on the development PC: [TESTLOG.md](TESTLOG.md).
 
@@ -13,6 +13,29 @@ switch, lever and action on two throwaway machines: an Ubuntu 26.04 virtual
 machine and a Windows Server 2025 machine (see "New in 1.2" and
 [TESTLOG.md](TESTLOG.md)). **Nothing has run on AMD hardware, and nobody has
 used the Windows interface by hand on a real PC.**
+
+## New in 1.3.0 (2026-12-13)
+
+- **Windows: remove any installed program.** DeBloater → App manager →
+  Installed programs lists every program in Settings > Apps (the machine's 64-
+  and 32-bit Uninstall keys and the user's), read straight from the registry, so
+  winget is no longer needed. Remove starts the program's own uninstaller as
+  Settings does (Windows Installer programs with `msiexec /x {code}`), asks for
+  admin rights for whole-PC programs only, waits for the uninstaller and any copy
+  it hands off to, then checks that the entry is gone. Never listed: Visual C++,
+  .NET, DirectX and App runtimes, Edge and WebView2, WSL, WireGuard, PowerShell,
+  the NVIDIA/AMD graphics driver, GridLock itself, Windows components and updates.
+  Replaces 1.1.1's winget removal, which only knew GridLock's own catalog.
+- **Updates over HTTPS** (new Updates page, banner on every page). Checked at
+  start and every six hours unless switched off. Releases carry a signed
+  `gridlock-update.json` (Ed25519, key only in the release workflow; public key
+  in `packaging/update-public-key.txt`). Windows: the Setup is downloaded, locked,
+  checked and started with `/S /RELAUNCH`; GridLock closes and the Setup starts it
+  again. Linux: the helper takes only the version number, downloads and checks the
+  archive itself and installs the same files as install.sh.
+- `gridlock --version`.
+- Releases before 1.3.0 have no updater: update those once by hand (Setup.exe or
+  the install command).
 
 ## Fixed in 1.2.1 (2026-12-07)
 
@@ -201,7 +224,7 @@ to do: [SECURITY.md](SECURITY.md).
 
 eframe / egui_kittest 0.37.0, nvml-wrapper 0.13.0, sysinfo 0.40.3,
 windows 0.62.2, serde 1.0.229, serde_json 1.0.154, thiserror 2.0.21,
-tempfile 3.27.0, sha2 0.10.9, ureq 3.5.2, zbus 5.19.0, libc 0.2.191,
+tempfile 3.27.0, sha2 0.10.9, ring 0.17.14 (Ed25519 check of updates; was already in the tree through rustls), ureq 3.5.2, zbus 5.19.0, libc 0.2.191,
 notify 8.2.2 (EXE Interceptor watch), rfd 0.17.2 (file dialog; xdg-portal
 backend on Linux). Bundled with the Windows release: Intel PresentMon 1.10.0.
 Toolchain pinned in `rust-toolchain.toml`.

@@ -233,3 +233,24 @@ Please confirm (could not be verified here):
    the VM, on the same Ubuntu release and AppArmor profile).
 
 Run by Claude Fable 5.2, finished by Claude Opus 5.5.
+
+## Verification for 1.3.0 (2026-12-13)
+
+Local (Kubuntu, toolchain 1.100.1): `cargo clippy --workspace --all-targets
+-- -D warnings` clean for Linux and for `x86_64-pc-windows-msvc` (cargo-xwin);
+`cargo test --workspace` on Linux all green. The release signing script
+(`packaging/sign-update.sh`, real key) signed a sample manifest that GridLock's
+Rust check accepted and refused after one changed byte; the release workflow's
+openssl check of the published file accepted it too.
+
+GitHub runners, branch `release-1.3.0`, commit 0dbefbe:
+
+| Check | Result |
+|---|---|
+| **Windows live check** (run 49042072634, Windows Server 2025) | success. Settings > Apps: 51 removable programs, 88 runtimes/components hidden. Remove: user entry (quoted path) removed in 0.8 s; whole-PC entry (unquoted path, admin request) removed in 0.8 s; an uninstaller that hands off to a child and exits removed after 20.9 s (GridLock waited for the child); a failing uninstaller reported "still installed". A kept runtime, an unknown id and a path refused. Every action incl. `win.debloat.uninstall` and `win.update.install` refusals passed. Updater reached GitHub over HTTPS (SChannel): v1.2.0 SHA256SUMS downloaded; newest release (1.2.0) has no update file, said so. |
+| **Windows Setup check** (run 49042075163) | success. Setup install/window/report/removal as in 1.2.1; then GridLock's own launch path: wrong checksum refused, right one started the Setup `/S /RELAUNCH`, Settings > Apps showed 1.3.0, GridLock started again by itself. |
+| **Linux live check** (run 49042077287, Ubuntu 24.04) | success. GameMode round trip as before. Updater over HTTPS (rustls) as on Windows. The helper's install path, as root, from an archive built in the run: a cut-off archive refused with `/usr/bin/gridlock` unchanged, a path as name refused, then every file in place (modes 0755/0644, root:root), work folder removed, `gridlock --version` = 1.3.0. Helper refused version 1.0.0 and `../9.9.9`; 9.9.9 passed the check and failed at GitHub (no such release). |
+
+Not yet tested: the whole update downloaded from GitHub (needs 1.3.0 published;
+run `windows-live.yml` and `linux-live.yml` with `-f update_to=1.3.0` after the
+release), and a real NSIS/Inno/MSI uninstaller clicked through by hand.

@@ -33,12 +33,13 @@ for and what to keep in mind.
 | **FPS Boost** | Every switch labelled with what tests show for it ([EVIDENCE.md](EVIDENCE.md)); "Boost everything" turns on only the ones with evidence, one restore point per tweak |
 | **Game Profiles** | Settings bound to one game. Linux: Steam and Heroic games with per-game GameMode, MangoHud, NVIDIA Smooth Motion and threaded OpenGL, plus gaming readiness checks. Windows: per-game graphics card and fullscreen optimizations |
 | **MSI / IRQ Affinity** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
-| **DeBloater** | Windows: curated Appx removal, winget installer, and removal of installed catalog programs through winget. Linux: curated Flatpak, Snap and APT |
+| **DeBloater** | Windows: curated Appx removal, winget installer, and removal of any program in Settings > Apps with its own uninstaller (runtimes, Edge, WSL, WireGuard, the graphics driver and GridLock itself are protected). Linux: curated Flatpak, Snap and APT |
 | **Restore Points** | Undo for every change, per bundle or everything at once |
 | **Troubleshooter** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux. NVIDIA driver updates: on Windows NVIDIA's newest driver, downloaded from NVIDIA and signature-checked before its installer opens; on Linux the driver packages of your distribution |
 | **Display & Monitors** | Resolution, refresh rate, primary display, HDR; layout changes revert after 15 s unless kept |
 | **Network & Latency** | Bufferbloat test with grades and history, suggested fixes, A/B game-path test |
 | **Theme Builder** | Live accent recolor |
+| **Updates** | Checks GitHub for a new version over HTTPS (at start and every six hours, can be switched off) and installs it in one click, only when its signature matches GridLock's release key |
 
 Per-OS differences are listed in [STATUS.md](STATUS.md).
 
@@ -62,6 +63,12 @@ Per-OS differences are listed in [STATUS.md](STATUS.md).
 - **Hard limits.** Secure Boot, Code Integrity and anti-cheat settings are never
   touched. Inputs are allowlisted or clamped; nothing free-form reaches a shell.
 - **No embedded secrets.** API keys live in the OS credential store.
+- **Signed updates.** Every release carries `gridlock-update.json`, signed with
+  an Ed25519 key that only the release workflow holds. GridLock installs an
+  update only when that signature matches the public key built into it and
+  the download has the size and SHA-256 the signed file names. The update
+  check is the only network request GridLock makes by itself; it goes to
+  github.com and can be switched off on the Updates page.
 - **Hardened process start.** On Windows DLLs load from System32 only, and
   every program GridLock starts runs by absolute path with a rebuilt
   environment, never the one your account can edit. The Linux helper does

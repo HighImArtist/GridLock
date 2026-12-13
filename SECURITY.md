@@ -61,6 +61,32 @@ at the end).
   is never overwritten or deleted, and a tunnel can't be imported under its
   name.
 
+## Added in 1.3.0 (2026-12-13, Claude Opus 5.5)
+
+- **Updater.** Fetches `gridlock-update.json` and its `.sig` from the newest
+  GitHub release over HTTPS only (redirects included). The signature (Ed25519)
+  must match the public key compiled in (`packaging/update-public-key.txt`); the
+  manifest must name product `gridlock`, a plain `x.y.z` version newer than the
+  running one, plain file names and SHA-256 values. The download must have
+  exactly the signed size and SHA-256. The private key exists only as the
+  repository secret `GRIDLOCK_UPDATE_KEY` and in one offline copy kept by the
+  owner; whoever holds it can ship code to every GridLock that updates.
+  Downgrades are refused (only newer versions pass).
+- **Windows install.** The Setup is saved to `%LOCALAPPDATA%\GridLock\updates`,
+  reopened with a lock that stops writes and renames, hashed again through that
+  handle and started while the lock is held, so a program running as the user
+  can't swap it before Windows' admin prompt.
+- **Linux install.** `linux.update.install` takes only a version number
+  (checked newer than the helper's own). The helper fetches and checks
+  everything itself, unpacks in a fresh `/var/lib/gridlock/update` (0700) and
+  replaces each file by rename; a failed download, signature or checksum
+  changes nothing.
+- **Program removal (Windows).** The UI names a program only by a hash of its
+  registry location; the entry is re-read and checked before anything runs.
+  Commands from the machine keys (admin-writable) are started with an admin
+  request; commands from the user's own key run as the user only, so an entry a
+  user-level program wrote can't gain admin rights through GridLock.
+
 ## Needs a check on real Windows
 
 1. Finding 1: set `SystemRoot`, `PSModulePath` and `COR_PROFILER` in
