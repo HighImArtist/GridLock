@@ -262,7 +262,7 @@ jobs:
         shell: bash
         run: |
           sed -i '0,/^version = ".*"/s//version = "1.0.0"/' Cargo.toml
-          cargo update --workspace --offline
+          cargo update --workspace
 
       - name: Update from GitHub
         env:
