@@ -251,6 +251,16 @@ GitHub runners, branch `release-1.3.0`, commit 0dbefbe:
 | **Windows Setup check** (run 49042075163) | success. Setup install/window/report/removal as in 1.2.1; then GridLock's own launch path: wrong checksum refused, right one started the Setup `/S /RELAUNCH`, Settings > Apps showed 1.3.0, GridLock started again by itself. |
 | **Linux live check** (run 49042077287, Ubuntu 24.04) | success. GameMode round trip as before. Updater over HTTPS (rustls) as on Windows. The helper's install path, as root, from an archive built in the run: a cut-off archive refused with `/usr/bin/gridlock` unchanged, a path as name refused, then every file in place (modes 0755/0644, root:root), work folder removed, `gridlock --version` = 1.3.0. Helper refused version 1.0.0 and `../9.9.9`; 9.9.9 passed the check and failed at GitHub (no such release). |
 
-Not yet tested: the whole update downloaded from GitHub (needs 1.3.0 published;
-run `windows-live.yml` and `linux-live.yml` with `-f update_to=1.3.0` after the
-release), and a real NSIS/Inno/MSI uninstaller clicked through by hand.
+Release v1.3.0 (run 49043505593): built, installers tested on clean runners,
+`gridlock-update.json` signed in the workflow and verified after publishing.
+
+The whole update from GitHub, after the release (`-f update_to=1.3.0`, a build
+that calls itself 1.0.0):
+
+| Check | Result |
+|---|---|
+| Windows (run 49044542107) | success: `win.update.install 1.3.0` downloaded the signed Setup from the release, started it; Settings > Apps showed 1.3.0 and GridLock started again by itself. |
+| Linux (run 49044544413) | success: `linux.update.install 1.3.0` as root downloaded and checked the archive and installed it; `/usr/bin/gridlock --version` = 1.3.0. |
+
+Not tested: a real NSIS/Inno/MSI uninstaller clicked through by hand, and
+the update on a real desktop PC.
