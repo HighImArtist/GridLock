@@ -1,0 +1,7 @@
+# Pinned toolchain for reproducible GridLock builds. Bump deliberately and keep
+# `rust-version` in Cargo.toml at or below it (egui 0.37 needs 1.95).
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc"]
+profile = "minimal"

@@ -1,0 +1,5 @@
+# Windows: link the C runtime into every .exe. VCRUNTIME140.dll is not part of
+# Windows; without this GridLock only started on PCs that happened to have the
+# Visual C++ Redistributable installed (1.2.0 and older).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,19 @@
+[package]
+name = "gridlock-helper"
+description = "GridLock privileged helper: one request per run, launched through polkit (pkexec) or UAC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gridlock-core.workspace = true
+gridlock-platform.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+
+[lints]
+workspace = true

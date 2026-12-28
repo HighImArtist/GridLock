@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GridLock
+Comment=System optimizer, security hardening and WireGuard manager
+Exec=/usr/bin/gridlock
+Icon=preferences-system
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=performance;gaming;security;vpn;wireguard;gpu;
+StartupWMClass=gridlock

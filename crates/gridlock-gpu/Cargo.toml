@@ -1,0 +1,22 @@
+[package]
+name = "gridlock-gpu"
+description = "GridLock GPU detection, telemetry and tweaks: NVIDIA (NVML, nvidia-smi fallback) and AMD (amdgpu sysfs; Windows read-only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gridlock-core.workspace = true
+serde.workspace = true
+nvml-wrapper.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Graphics_Dxgi", "Win32_Foundation", "Win32_System_SystemInformation"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
