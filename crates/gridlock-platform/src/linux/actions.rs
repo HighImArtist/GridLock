@@ -296,7 +296,7 @@ fn install_gaming_package(label: &str, arg: Option<&str>) -> Response {
             Ok(out) if pkg == "gamemode" => match gamemode_group_setup() {
                 Ok(note) => Response::ok(format!("{label}: done. {note}"), serde_json::json!({ "output": out })),
                 Err(e) => Response::err(format!(
-                    "GameMode is installed, but your account could not be added to its group: {e}. Try \"Add me\" on Game Profiles."
+                    "GameMode is installed, but your account could not be added to its group: {e}. Try \"Add me\" on My games."
                 )),
             },
             r => respond(label, r),

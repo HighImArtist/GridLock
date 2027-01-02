@@ -243,7 +243,7 @@ pub fn handle(p: &Platform, req: Request, stdin: impl FnOnce() -> Result<String,
             Ok(format!("Forgot {name}"))
         }
         Request::KillSwitchArm { .. } => {
-            Err("On Windows the kill switch is WireGuard's own \"Block untunneled traffic\": switch it per tunnel in VPN Manager.".into())
+            Err("On Windows the kill switch is WireGuard's own \"Block untunneled traffic\": switch it per tunnel in VPN.".into())
         }
         Request::KillSwitchDisarm => Ok("The GridLock kill switch is not armed on Windows".into()),
         // Read the admin-only configs of the tunnels that are up right now,

@@ -2,7 +2,7 @@
 //! attributes removed; behaviour unchanged). Windows only.
 #![allow(dead_code, clippy::all)]
 // ════════════════════════════════════════════════════════════
-// Display & Monitors — native Win32 display control
+// Screens — native Win32 display control
 // ════════════════════════════════════════════════════════════
 // Everything here is the same machinery the Windows Settings "Display" page
 // drives, called directly:

@@ -59,16 +59,15 @@ PERFORMANCE OF THIS SOFTWARE.
 
 
 -------------------------------------------------------------------------------
-Selawik (Regular, Semibold)
-Bundled fonts: crates/gridlock-app/assets/fonts/Selawik-Regular.ttf, Selawik-Semibold.ttf
-Project: https://github.com/microsoft/Selawik — SIL Open Font License 1.1
+Archivo (variable: weight and width)
+Bundled font: crates/gridlock-app/assets/fonts/Archivo.ttf
+Project: https://github.com/Omnibus-Type/Archivo — SIL Open Font License 1.1
 -------------------------------------------------------------------------------
 
-Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved Font
-Name Selawik. All Rights Reserved. Selawik is a trademark of Microsoft
-Corporation in the United States and/or other countries.
+Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
 
-Used unmodified as the UI font where Segoe UI is not installed.
+The font of the user interface, cut down to the characters, weights and widths
+GridLock uses.
 
 
 -------------------------------------------------------------------------------

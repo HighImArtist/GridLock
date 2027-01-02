@@ -1,15 +1,15 @@
-//! Hardware: Overclock Suite, NVIDIA Optimizer, AMD Optimizer, Display &
-//! Monitors, MSI / IRQ Affinity.
+//! Hardware: Clocks and fans, NVIDIA, AMD, Display &
+//! Monitors, Interrupts.
 
 use super::*;
 use crate::app::{Action, GridLockApp, LeverView, Panel};
 
-// Overclock Suite
+// Clocks and fans
 pub fn overclock(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
-        "Overclock Suite",
-        "Hardware-scanned, clamped GPU profiles and CPU limits. No voltage changes; every value can be put back from Restore Points.",
+        "Clocks and fans",
+        "Hardware-scanned, clamped GPU profiles and CPU limits. No voltage changes; every value can be put back under Undo.",
     );
     app.banners(ui);
     if app.scan.is_none() {
@@ -180,7 +180,7 @@ fn limits_cards(app: &GridLockApp, ui: &mut Ui, g: &Value) {
     let l = &g["limits"];
     let t = &g["throttle"];
     let vram = app.scan.as_ref().and_then(|sc| sc.gpus.iter().find(|x| x.name == name)).and_then(|x| x.vram_total_mb);
-    // The legacy pair: what limits the clocks now, next to the card's limits.
+    // What limits the clocks now, next to the card's limits.
     grid2(
         ui,
         |ui| {
@@ -338,9 +338,9 @@ fn cpu_tune_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<Ac
     });
 }
 
-// NVIDIA Optimizer
+// NVIDIA
 pub fn nvidia(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "NVIDIA Optimizer", "Driver-level settings for NVIDIA cards, each one reversible.");
+    page_header(ui, "NVIDIA", "Driver-level settings for NVIDIA cards, each one reversible.");
     app.banners(ui);
     let Some(scan) = &app.scan else {
         loading(ui, "Reading the GPU");
@@ -423,7 +423,7 @@ pub fn nvidia(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         }
     }
     ui.add_space(10.0);
-    crate::panels::proofrun::section(app, ui, "nvidia_perf", "NVIDIA Optimizer", acts);
+    crate::panels::proofrun::section(app, ui, "nvidia_perf", "NVIDIA", acts);
 }
 
 pub fn telemetry_line(t: &gridlock_gpu::Telemetry) -> String {
@@ -455,9 +455,9 @@ pub fn telemetry_line(t: &gridlock_gpu::Telemetry) -> String {
     if parts.is_empty() { "no live data".into() } else { parts.join("  ·  ") }
 }
 
-// AMD Optimizer
+// AMD
 pub fn amd(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "AMD Optimizer", "Ryzen and Radeon: detection, health checks and the few switches that are safe from user mode.");
+    page_header(ui, "AMD", "Ryzen and Radeon: detection, health checks and the few switches that are safe from user mode.");
     app.banners(ui);
     if app.scan.is_none() {
         loading(ui, "Reading the system");
@@ -522,20 +522,20 @@ pub fn status_section(ui: &mut Ui, title: &str, v: &Value) {
     ui.add_space(10.0);
 }
 
-// Display & Monitors
+// Screens
 pub fn display(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     crate::panels::displays::show(app, ui, acts);
 }
 
-// MSI / IRQ Affinity
+// Interrupts
 pub fn msi(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
-        "MSI / IRQ Affinity",
+        "Interrupts",
         if cfg!(windows) {
             "Message-Signaled Interrupts and interrupt affinity for the GPU and NVMe controllers. Takes effect after a restart; a boot watchdog undoes it if Windows can't start."
         } else {
-            "Which CPU cores handle each device's interrupts. Runtime only — a reboot resets it, Restore Points put it back now."
+            "Which CPU cores handle each device's interrupts. Runtime only — a reboot resets it, Undo puts it back now."
         },
     );
     app.banners(ui);
@@ -644,15 +644,15 @@ fn msi_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, desc: &str, busy: bool
             });
         }
         Ok(gridlock_core::lever::Domain::CpuSet { cpus, current }) => {
-            // `.hw-dev` + `.hw-affinity`: MSI switch, then the core chips under the device.
+            // MSI switch, then the core chips under the device.
             let cur = app.draft(&kcpu).map(str::to_string).unwrap_or_else(|| current.clone());
             row_stacked(ui, spec, |ui| {
                 if switch(ui, on, !busy, "MSI mode").clicked() {
                     acts.push(set_draft(&kmsi, if on { "0".into() } else { "1".into() }));
                 }
-                ui.label(RichText::new("MSI mode").size(12.0).color(TEXT2));
+                ui.label(RichText::new("MSI mode").size(13.5).color(TEXT2));
                 ui.add_space(12.0);
-                ui.label(RichText::new("Cores").size(12.0).color(TEXT3));
+                ui.label(RichText::new("Cores").size(13.5).color(TEXT3));
                 let mut set: Vec<bool> = vec![false; *cpus as usize];
                 if let Ok(list) = gridlock_core::lever::parse_cpu_list(&cur, *cpus) {
                     for c in list {

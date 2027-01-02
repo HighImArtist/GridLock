@@ -1,13 +1,13 @@
 # GridLock: what the tests say
 
-GridLock 1.1 checks every switch on the Game FPS Boost and Game Profiles
+GridLock 1.1 checks every switch on the Game boost and My games
 pages against vendor documentation and published tests. This file lists the
 result and the sources. The same text is shown in the app next to each switch
 (`crates/gridlock-platform/src/evidence.rs`, `games/mod.rs`, `winprofile.rs`).
 
 Nothing here was benchmarked by GridLock's author. These are other people's
 measurements and the vendors' own documents. Your PC can differ: the proof
-run on the Game FPS Boost page measures a change on your own hardware.
+run on the Game boost page measures a change on your own hardware.
 
 ## The four labels
 
@@ -40,7 +40,7 @@ with two chip halves) and 3 on Linux. The others stay available one by one.
 | Mouse acceleration off, Game Bar popup off | no measured gain | Not performance settings |
 | Visual effects, transparency | no measured gain | No published benchmark found; the desktop is not drawn while a game runs fullscreen |
 
-Per game (Game Profiles):
+Per game (My games):
 
 | Setting | Label | What the sources show |
 |---|---|---|
@@ -57,7 +57,7 @@ Per game (Game Profiles):
 | NVIDIA power limit to maximum | helps in some cases | Only when the card is held back by its power limit |
 | Swappiness 10 | no measured gain | Changes when memory is swapped, not how fast a game renders |
 
-Per game (Game Profiles):
+Per game (My games):
 
 | Option | Label | What the sources show |
 |---|---|---|
@@ -100,7 +100,7 @@ These could not be verified here:
 
 1. No page of GridLock has been used on a real Windows PC. The Windows build
    was tested under Wine with a simulated system; its unit tests and the
-   DeBloater's winget removal ran on a Windows Server 2025 machine (1.1.1).
+   Apps's winget removal ran on a Windows Server 2025 machine (1.1.1).
 2. The per-game options were tested on copies of launcher files, not by
    starting a game. Whether GameMode inside the Steam snap engages for a game
    was not measured on this PC.

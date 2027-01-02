@@ -1,4 +1,4 @@
-//! MSI / IRQ Affinity panel.
+//! Interrupts panel.
 //!
 //! * **Windows** (ported from the legacy `msimode.rs`): Message-Signaled
 //!   Interrupts and an optional CPU affinity for display adapters and NVMe
@@ -281,7 +281,7 @@ fn entries(p: &Platform) -> Vec<(Box<dyn Lever>, Option<Target>)> {
                     meta: meta(
                         format!("win.msi.{}", short_hash(&instance)),
                         format!("{kind}: {label}"),
-                        "Message-Signaled Interrupts and, optionally, which CPU cores service this device. Takes effect after a restart. A boot watchdog undoes it automatically if Windows then fails to start three times; Restore Points undo it any time.",
+                        "Message-Signaled Interrupts and, optionally, which CPU cores service this device. Takes effect after a restart. A boot watchdog undoes it automatically if Windows then fails to start three times; Undo puts it back any time.",
                         Persistence::Persistent,
                     ),
                     instance,
@@ -361,7 +361,7 @@ pub fn after_apply(p: &Platform, t: &dyn Tweak) -> Option<String> {
             if p.watchdog_service_ready() {
                 "A boot watchdog will undo it automatically if the next boots fail."
             } else {
-                "The boot watchdog service isn't installed (GridLock isn't running from Program Files), so undo it from Restore Points if the restart misbehaves."
+                "The boot watchdog service isn't installed (GridLock isn't running from Program Files), so undo it under Undo if the restart misbehaves."
             }
         )
     })

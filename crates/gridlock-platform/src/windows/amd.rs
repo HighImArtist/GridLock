@@ -2,7 +2,7 @@
 //! attributes removed; behaviour unchanged). Windows only.
 #![allow(dead_code, clippy::all)]
 // ════════════════════════════════════════════════════════════
-// AMD Ryzen / Radeon deep dive (AMD Optimizer panel backend)
+// AMD Ryzen / Radeon deep dive (AMD panel backend)
 // ════════════════════════════════════════════════════════════
 // Detection, health checks and a few reversible repairs, all from user mode:
 //   • Dual-CCD X3D guard: identify 7900X3D/7950X3D/9900X3D/9950X3D (+ the

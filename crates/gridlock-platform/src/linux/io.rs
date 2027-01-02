@@ -19,6 +19,22 @@ pub const NFT: &str = "/usr/sbin/nft";
 pub const IW: &str = "/usr/sbin/iw";
 pub const TC: &str = "/usr/sbin/tc";
 pub const POWERPROFILESCTL: &str = "/usr/bin/powerprofilesctl";
+const BUSCTL: &str = "/usr/bin/busctl";
+
+/// A property of the power profile service, asked straight from it. powerprofilesctl gives the same answer, but is a
+/// Python program that takes a tenth of a second to start.
+pub(super) fn power_profile_property(name: &str) -> Option<serde_json::Value> {
+    let out = Command::new(BUSCTL)
+        .args(["--json=short", "get-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", name])
+        .env_clear()
+        .envs(super::HELPER_ENV.iter().copied())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    serde_json::from_slice::<serde_json::Value>(&out.stdout).ok().map(|mut v| v["data"].take())
+}
 /// Copies of the nftables rulesets GridLock loaded (tmpfs: gone at reboot,
 /// like the tables themselves). World-readable so the UI can show status.
 pub const NFT_RUN_DIR: &str = "/run/gridlock/nft";
@@ -293,6 +309,9 @@ impl SystemIo for LinuxIo {
                 }
                 if !Path::new(POWERPROFILESCTL).exists() {
                     return Ok(None);
+                }
+                if let Some(now) = power_profile_property("ActiveProfile").as_ref().and_then(|v| v.as_str()) {
+                    return Ok(Some(Value::Text(now.to_string())));
                 }
                 self.run(POWERPROFILESCTL, &["get"], None).map(|s| Some(Value::Text(s.trim().to_string())))
             }

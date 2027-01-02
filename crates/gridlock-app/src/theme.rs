@@ -1,46 +1,82 @@
-//! The egui style: a graphite instrument panel with the same surfaces, hairlines,
-//! type and accent on Windows and Linux. Depth from surfaces, shadows only on floating things,
-//! one accent, state as mono text, short colour-only transitions.
+//! The look: coloured signs on dark asphalt. Every part of GridLock has a colour of its own, panels are flat
+//! slabs without outlines with the ground showing between their rows, and big wide type says where you are.
+//! Green, orange and red are kept for state.
 
 use eframe::egui::epaint::text::VariationCoords;
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Stroke, TextStyle, Visuals};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0c, 0x0e);
-pub const BG2: Color32 = Color32::from_rgb(0x11, 0x12, 0x15);
-pub const BG3: Color32 = Color32::from_rgb(0x15, 0x16, 0x1a);
-pub const BG4: Color32 = Color32::from_rgb(0x1b, 0x1d, 0x22);
-pub const BG5: Color32 = Color32::from_rgb(0x23, 0x25, 0x2b);
-/// rgba(255,255,255,.03) — row hover.
-pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(8, 8, 8, 8);
-/// rgba(255,255,255,.055) — nav hover, quiet-button hover.
-pub const SURFACE2: Color32 = Color32::from_rgba_premultiplied(14, 14, 14, 14);
-pub const BORDER: Color32 = Color32::from_rgba_premultiplied(18, 18, 18, 18); // rgba(255,255,255,.07)
-pub const BORDER2: Color32 = Color32::from_rgba_premultiplied(31, 31, 31, 31); // rgba(255,255,255,.12)
-pub const TEXT: Color32 = Color32::from_rgb(0xe7, 0xe8, 0xeb);
-pub const TEXT2: Color32 = Color32::from_rgb(0xa9, 0xad, 0xb6);
-pub const TEXT3: Color32 = Color32::from_rgb(0x85, 0x8a, 0x94);
-pub const TEXT4: Color32 = Color32::from_rgb(0x5b, 0x5f, 0x68);
-/// Primary-button fill and its text.
-pub const INK: Color32 = TEXT;
-pub const ON_INK: Color32 = BG;
-pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x6e, 0xa8, 0xfe);
+/// The ground everything stands on.
+pub const BG: Color32 = Color32::from_rgb(0x15, 0x16, 0x1a);
+/// A band inside a panel.
+pub const BG2: Color32 = Color32::from_rgb(0x1d, 0x1f, 0x24);
+/// A panel.
+pub const BG3: Color32 = Color32::from_rgb(0x24, 0x26, 0x2c);
+/// A control on a panel.
+pub const BG4: Color32 = Color32::from_rgb(0x34, 0x37, 0x40);
+/// A control under the pointer.
+pub const BG5: Color32 = Color32::from_rgb(0x43, 0x47, 0x52);
+/// What lies over a row under the pointer.
+pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(9, 9, 9, 9);
+/// The cut between two rows: the ground itself.
+pub const BORDER: Color32 = BG;
+pub const BORDER2: Color32 = Color32::from_rgb(0x4a, 0x4e, 0x5a);
+pub const TEXT: Color32 = Color32::from_rgb(0xf6, 0xf4, 0xee);
+pub const TEXT2: Color32 = Color32::from_rgb(0xc9, 0xc9, 0xc6);
+pub const TEXT3: Color32 = Color32::from_rgb(0xa3, 0xa5, 0xa9);
+pub const TEXT4: Color32 = Color32::from_rgb(0x7d, 0x80, 0x88);
+/// Text on a coloured surface.
+pub const ON_INK: Color32 = Color32::from_rgb(0x16, 0x17, 0x1b);
 
-static ACCENT_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x6e_a8_fe);
+/// The colours of the five parts.
+pub const IVORY: Color32 = Color32::from_rgb(0xf3, 0xee, 0xe0);
+pub const PINK: Color32 = Color32::from_rgb(0xff, 0x8a, 0xb5);
+pub const LIME: Color32 = Color32::from_rgb(0xd2, 0xee, 0x5a);
+pub const BLUE: Color32 = Color32::from_rgb(0x7f, 0xb6, 0xff);
+pub const LAVENDER: Color32 = Color32::from_rgb(0xb9, 0xa5, 0xff);
 
-/// The one accent colour (Theme Builder changes it at runtime).
-pub fn accent() -> Color32 {
-    let v = ACCENT_RGB.load(std::sync::atomic::Ordering::Relaxed);
+const NO_COLOUR: u32 = u32::MAX;
+/// The colour of the part that is open.
+static AREA: AtomicU32 = AtomicU32::new(0xf3_ee_e0);
+/// The one colour the user chose for everything, if they did.
+static OWN: AtomicU32 = AtomicU32::new(NO_COLOUR);
+
+fn pack(c: Color32) -> u32 {
+    (u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b())
+}
+
+fn unpack(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-pub fn set_accent(c: Color32) {
-    ACCENT_RGB.store((u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b()), std::sync::atomic::Ordering::Relaxed);
+/// The colour of what can be pressed or is on: the open part's, or the user's own.
+pub fn accent() -> Color32 {
+    own_accent().unwrap_or_else(|| unpack(AREA.load(Relaxed)))
+}
+
+pub fn own_accent() -> Option<Color32> {
+    Some(OWN.load(Relaxed)).filter(|v| *v != NO_COLOUR).map(unpack)
+}
+
+/// One colour for every part, or `None` to give each part its own again.
+pub fn set_accent(c: Option<Color32>) {
+    OWN.store(c.map_or(NO_COLOUR, pack), Relaxed);
+}
+
+/// A part's colour, as it is shown.
+pub fn area_colour(c: Color32) -> Color32 {
+    own_accent().unwrap_or(c)
+}
+
+/// Says which part is open. True when that changes the accent.
+pub fn open_area(c: Color32) -> bool {
+    AREA.swap(pack(c), Relaxed) != pack(c) && own_accent().is_none()
 }
 
 /// The accent at 14% (selected chips, text selection).
 pub fn accent_soft() -> Color32 {
-    accent().gamma_multiply(0.14)
+    accent().gamma_multiply(0.18)
 }
 
 /// A colour mixed into another, like CSS `color-mix(in srgb, a p%, b)`.
@@ -49,16 +85,16 @@ pub fn mix(a: Color32, p: f32, b: Color32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
-/// Theme Builder presets (legacy `theme.ts`).
+/// Colours to choose from for the whole app.
 pub const PRESETS: &[(&str, &str)] = &[
-    ("Signal Blue", "#6ea8fe"),
-    ("Teal", "#4fc1b6"),
-    ("Lime", "#9ccc65"),
-    ("Amber", "#e8b04b"),
-    ("Coral", "#f08a6c"),
-    ("Rose", "#ef7aa1"),
-    ("Violet", "#a99bf5"),
-    ("Steel", "#a3b1c6"),
+    ("Pink", "#ff8ab5"),
+    ("Coral", "#ff9a7a"),
+    ("Yellow", "#ffd95a"),
+    ("Lime", "#d2ee5a"),
+    ("Mint", "#7fe3b4"),
+    ("Blue", "#7fb6ff"),
+    ("Lavender", "#b9a5ff"),
+    ("Ivory", "#f3eee0"),
 ];
 
 pub fn parse_hex(hex: &str) -> Option<Color32> {
@@ -86,12 +122,19 @@ pub fn load_accent() {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v["accent"].as_str().and_then(parse_hex))
     {
-        set_accent(c);
+        set_accent(Some(c));
     }
 }
 
-pub fn save_accent(c: Color32) -> Result<(), String> {
+/// Keeps the chosen colour for the next start; `None` forgets it.
+pub fn save_accent(c: Option<Color32>) -> Result<(), String> {
     let f = theme_file().ok_or("no config folder")?;
+    let Some(c) = c else {
+        return match std::fs::remove_file(&f) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    };
     if let Some(d) = f.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
@@ -99,32 +142,28 @@ pub fn save_accent(c: Color32) -> Result<(), String> {
     std::fs::write(&tmp, serde_json::json!({ "accent": to_hex(c) }).to_string()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &f).map_err(|e| e.to_string())
 }
-pub const GREEN: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x8a);
-pub const ORANGE: Color32 = Color32::from_rgb(0xe0, 0xa6, 0x3c);
-pub const RED: Color32 = Color32::from_rgb(0xef, 0x6b, 0x63);
+pub const GREEN: Color32 = Color32::from_rgb(0x6f, 0xdc, 0x9a);
+pub const ORANGE: Color32 = Color32::from_rgb(0xff, 0xb6, 0x4d);
+pub const RED: Color32 = Color32::from_rgb(0xff, 0x7b, 0x6b);
 
-pub const R_SM: u8 = 4;
-pub const R: u8 = 6;
-pub const R_LG: u8 = 8;
-pub const R_XL: u8 = 10;
+pub const R_SM: u8 = 8;
+pub const R: u8 = 10;
+pub const R_LG: u8 = 16;
+pub const R_XL: u8 = 22;
 
 // Fonts
 //
-// The old app: UI "Segoe UI Variable Text" / "Segoe UI", data "Cascadia Mono",
-// in weights 400 (body), 500 (names, buttons, tags) and 600 (titles).
-// Segoe UI can't be shipped, so Windows uses the copy Windows already has and
-// everything else uses Selawik, Microsoft's free metric-compatible stand-in
-// (OFL). Cascadia Mono (OFL) and the Lucide icon font (ISC) are bundled.
+// Archivo (OFL), one variable file for every weight and width, the same on Windows and Linux. Cascadia Mono (OFL)
+// for keys, paths and values, and the Lucide icon font (ISC).
 
-const SELAWIK: &[u8] = include_bytes!("../assets/fonts/Selawik-Regular.ttf");
-const SELAWIK_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Selawik-Semibold.ttf");
+const ARCHIVO: &[u8] = include_bytes!("../assets/fonts/Archivo.ttf");
 const CASCADIA_MONO: &[u8] = include_bytes!("../assets/fonts/CascadiaMono.ttf");
 const LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide.ttf");
 
 /// Font family names next to egui's Proportional (400) and Monospace (400).
 pub const MEDIUM: &str = "ui-500";
 pub const SEMIBOLD: &str = "ui-600";
-pub const MONO_MEDIUM: &str = "mono-500";
+pub const WIDE: &str = "ui-wide";
 pub const ICONS: &str = "icons";
 
 pub fn regular(size: f32) -> FontId {
@@ -136,43 +175,20 @@ pub fn medium(size: f32) -> FontId {
 pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
 }
+/// The wide bold face of titles and big numbers.
+pub fn wide(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(WIDE.into()))
+}
 pub fn mono(size: f32) -> FontId {
     FontId::monospace(size)
-}
-pub fn mono_medium(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(MONO_MEDIUM.into()))
 }
 pub fn icon_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(ICONS.into()))
 }
 
-fn weight(data: FontData, wght: f32) -> FontData {
-    let has_wght = data.variation_axes().iter().any(|a| a.tag == "wght");
-    if !has_wght {
-        return data;
-    }
-    data.tweak(FontTweak { coords: VariationCoords::new([(b"wght", wght)]), ..Default::default() })
-}
-
-/// The UI face at 400, 500 and 600: Segoe UI from Windows when it is there,
-/// Selawik otherwise.
-fn ui_faces() -> [FontData; 3] {
-    #[cfg(windows)]
-    {
-        let dir = std::path::Path::new("C:\\Windows\\Fonts");
-        // Windows 11: one variable file covers every weight.
-        if let Ok(b) = std::fs::read(dir.join("SegUIVar.ttf")) {
-            let blob = FontData::from_owned(b);
-            return [weight(blob.clone(), 400.0), weight(blob.clone(), 500.0), weight(blob, 600.0)];
-        }
-        // Windows 10: regular + semibold files (no 500; 500 uses regular, as browsers do).
-        if let (Ok(r), Ok(sb)) = (std::fs::read(dir.join("segoeui.ttf")), std::fs::read(dir.join("seguisb.ttf"))) {
-            let r = FontData::from_owned(r);
-            return [r.clone(), r, FontData::from_owned(sb)];
-        }
-    }
-    let r = FontData::from_static(SELAWIK);
-    [r.clone(), r, FontData::from_static(SELAWIK_SEMIBOLD)]
+fn cut(data: FontData, axes: &[(&[u8; 4], f32)]) -> FontData {
+    let coords = VariationCoords::new(axes.iter().map(|(tag, v)| (*tag, *v)));
+    data.tweak(FontTweak { coords, ..Default::default() })
 }
 
 /// Symbols the UI face lacks (arrows, ≤, ✓): the OS's own symbol font.
@@ -189,16 +205,16 @@ fn symbol_face() -> Option<FontData> {
 }
 
 fn load_fonts(fonts: &mut FontDefinitions) {
-    let [r, m, sb] = ui_faces();
+    let ui = FontData::from_static(ARCHIVO);
     let mono = FontData::from_static(CASCADIA_MONO);
     let mut put = |name: &str, d: FontData| {
         fonts.font_data.insert(name.to_string(), Arc::new(d));
     };
-    put("ui-400", r);
-    put("ui-500", m);
-    put("ui-600", sb);
-    put("mono-400", weight(mono.clone(), 400.0));
-    put("mono-500", weight(mono, 500.0));
+    put("ui-400", cut(ui.clone(), &[(b"wght", 430.0), (b"wdth", 100.0)]));
+    put("ui-500", cut(ui.clone(), &[(b"wght", 560.0), (b"wdth", 102.0)]));
+    put("ui-600", cut(ui.clone(), &[(b"wght", 680.0), (b"wdth", 104.0)]));
+    put("ui-wide", cut(ui, &[(b"wght", 740.0), (b"wdth", 120.0)]));
+    put("mono-400", cut(mono, &[(b"wght", 400.0)]));
     put("icons", FontData::from_static(LUCIDE));
     if let Some(s) = symbol_face() {
         put("symbols", s);
@@ -224,8 +240,8 @@ fn load_fonts(fonts: &mut FontDefinitions) {
     fonts.families.insert(FontFamily::Proportional, with("ui-400", &base_prop, has_sym));
     fonts.families.insert(FontFamily::Name(MEDIUM.into()), with("ui-500", &base_prop, has_sym));
     fonts.families.insert(FontFamily::Name(SEMIBOLD.into()), with("ui-600", &base_prop, has_sym));
+    fonts.families.insert(FontFamily::Name(WIDE.into()), with("ui-wide", &base_prop, has_sym));
     fonts.families.insert(FontFamily::Monospace, with("mono-400", &base_mono, has_sym));
-    fonts.families.insert(FontFamily::Name(MONO_MEDIUM.into()), with("mono-500", &base_mono, has_sym));
     fonts.families.insert(FontFamily::Name(ICONS.into()), vec!["icons".to_string()]);
 }
 
@@ -241,13 +257,13 @@ pub fn apply_visuals(ctx: &egui::Context) {
     let mut v = Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = BG3;
-    v.extreme_bg_color = BG4; // text inputs
-    v.text_edit_bg_color = Some(BG4);
+    v.extreme_bg_color = BG; // text inputs
+    v.text_edit_bg_color = Some(BG);
     v.faint_bg_color = BG3;
     v.code_bg_color = BG4;
-    v.window_stroke = Stroke::new(1.0, BORDER2);
+    v.window_stroke = Stroke::NONE;
     v.window_corner_radius = CornerRadius::same(R_XL);
-    v.menu_corner_radius = CornerRadius::same(R);
+    v.menu_corner_radius = CornerRadius::same(R + 2);
     v.window_shadow = egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(140) };
     v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 16, spread: 0, color: Color32::from_black_alpha(110) };
     v.hyperlink_color = accent();
@@ -274,28 +290,28 @@ pub fn apply_visuals(ctx: &egui::Context) {
         wv.expansion = 0.0; // no hover lift
     }
     w.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    w.inactive.bg_stroke = Stroke::new(1.0, BORDER2);
-    w.hovered.bg_stroke = Stroke::new(1.0, BORDER2);
-    w.active.bg_stroke = Stroke::new(1.0, accent());
-    w.open.bg_stroke = Stroke::new(1.0, BORDER2);
+    w.inactive.bg_stroke = Stroke::NONE;
+    w.hovered.bg_stroke = Stroke::NONE;
+    w.active.bg_stroke = Stroke::new(1.5, accent());
+    w.open.bg_stroke = Stroke::NONE;
     ctx.set_visuals(v);
 
     ctx.global_style_mut(|s| {
         s.animation_time = 0.14;
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(11.0, 5.0);
-        s.spacing.interact_size.y = 28.0;
+        s.spacing.button_padding = egui::vec2(13.0, 7.0);
+        s.spacing.interact_size.y = 32.0;
         s.spacing.slider_width = 200.0;
-        s.spacing.slider_rail_height = 4.0;
+        s.spacing.slider_rail_height = 6.0;
         s.spacing.combo_width = 160.0;
-        s.spacing.icon_width = 14.0;
-        s.spacing.icon_width_inner = 8.0;
+        s.spacing.icon_width = 18.0;
+        s.spacing.icon_width_inner = 10.0;
         s.spacing.scroll = egui::style::ScrollStyle::thin();
         s.text_styles = [
-            (TextStyle::Small, regular(11.0)),
-            (TextStyle::Body, regular(13.0)),
-            (TextStyle::Button, medium(12.0)),
-            (TextStyle::Heading, semibold(18.0)),
+            (TextStyle::Small, regular(12.0)),
+            (TextStyle::Body, regular(14.0)),
+            (TextStyle::Button, medium(13.5)),
+            (TextStyle::Heading, wide(20.0)),
             (TextStyle::Monospace, mono(12.0)),
         ]
         .into();

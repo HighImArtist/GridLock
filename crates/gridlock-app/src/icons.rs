@@ -1,6 +1,5 @@
-#![allow(dead_code)] // the full set the old app used; not every page draws every icon
-//! Lucide icons (ISC licence, lucide-static 0.460.0 — the set the old app
-//! drew through lucide-react 0.460.0), as glyphs of the bundled icon font.
+#![allow(dead_code)] // a set to choose from; not every page draws every icon
+//! Lucide icons (ISC licence, lucide-static 0.460.0), as glyphs of the bundled icon font.
 //! Generated: one constant per icon the app may draw.
 
 pub const ACTIVITY: &str = "\u{e038}"; // activity

@@ -1,4 +1,4 @@
-//! Overclock Suite (ported from the legacy `precision.rs` / `get_oc_limits` /
+//! Clocks and fans (ported from the legacy `precision.rs` / `get_oc_limits` /
 //! `oc_profiles` / `nvapi.rs` fan control): hardware-scanned, clamped GPU
 //! profiles. NVIDIA only, through NVML — the same calls on Linux and Windows.
 //!
@@ -14,7 +14,7 @@
 //!
 //! Every change is a lever (`gridlock_core::lever`), so it goes through the
 //! engine: original captured first, read back, undone on failure, restored by
-//! id from Restore Points.
+//! id under Undo.
 
 use crate::nvidia::{self, short_id};
 use gridlock_core::lever::{Domain, Lever, parse_in_range};
@@ -43,7 +43,7 @@ pub fn offset_caps(name: &str, vram_gb: u64) -> (i64, i64) {
     }
 }
 
-/// Everything the Overclock Suite shows for one NVIDIA GPU, read-only.
+/// Everything the Clocks and fans shows for one NVIDIA GPU, read-only.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct OcLimits {
     pub uuid: String,
@@ -321,7 +321,7 @@ pub fn write_fan(uuid: &str, fan: u32, want: &str) -> Result<(), String> {
     d.set_fan_speed(fan, pct).map_err(|e| e.to_string())
 }
 
-/// Throttle status for the Overclock Suite ("what is holding clocks back").
+/// Throttle status for the Clocks and fans ("what is holding clocks back").
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct Throttle {
     pub pstate: Option<String>,

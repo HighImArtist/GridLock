@@ -1,4 +1,4 @@
-//! The evidence rules the Network & Latency page applies to results (legacy
+//! The evidence rules the Connection page applies to results (legacy
 //! `latencyModel.ts` plus the page's suggestion builder), on the JSON the
 //! test returns so the UI and the saved history share one shape.
 //!

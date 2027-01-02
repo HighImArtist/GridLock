@@ -479,7 +479,7 @@ pub fn gate(lever: &str) -> Option<Value> {
 /// The single FE-facing status object every consumer renders from:
 /// `{ blocked, probe_failed, probe_errors, blocked_anticheat, anticheats }`.
 /// `blocked` folds in a failed (inconclusive) probe, so the OPTIMIZE UI, the
-/// MSI/affinity panel and the Troubleshooter all grey out the risky levers and
+/// MSI/affinity panel and the Fix problems all grey out the risky levers and
 /// word the warning identically. Callers add their own `ok`/`devices` keys.
 pub fn status_value() -> Value {
     let outcome = probe();
@@ -494,7 +494,7 @@ pub fn status_value() -> Value {
 
 // Command
 /// FE-facing detection. Thin wrapper over `status_value` that tags `ok:true` for
-/// the Troubleshooter compatibility report and the OPTIMIZE lever gating.
+/// the Fix problems compatibility report and the OPTIMIZE lever gating.
 pub fn anticheat_detect() -> Value {
     let mut v = status_value();
     v["ok"] = serde_json::json!(true);

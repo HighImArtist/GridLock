@@ -658,9 +658,9 @@ pub const REG_TWEAKS: &[RegSpec] = &[
     RegSpec {
         id: "rg-menudelay",
         name: "Make menus open instantly",
-        desc: "Windows deliberately waits a fraction of a second before opening a menu you hover over. This cuts that wait to almost nothing, so menus feel instant. Nothing can go wrong here.",
-        places: &[("registry", "safe")],
-        writes: &[RegW { key: "HKCU\\Control Panel\\Desktop", name: "MenuShowDelay", dword: false, value: "100" }],
+        desc: "Windows waits 400 milliseconds before a sub-menu (New, Send to, Open with) opens when you point at it. This removes that wait. Sign out and back in for it to take effect.",
+        places: &[("registry", "speed")],
+        writes: &[RegW { key: "HKCU\\Control Panel\\Desktop", name: "MenuShowDelay", dword: false, value: "0" }],
         reboot: false,
         relog: true,
     },
@@ -765,7 +765,7 @@ pub const REG_TWEAKS: &[RegSpec] = &[
         id: "rg-startupdelay",
         name: "Start your startup apps immediately",
         desc: "Windows waits about ten seconds after you sign in before starting your startup apps. This starts them straight away, so the desktop is usable sooner - at the cost of a short burst of activity while you sign in.",
-        places: &[("registry", "advanced")],
+        places: &[("registry", "speed")],
         writes: &[RegW {
             key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
             name: "StartupDelayInMSec",
@@ -911,7 +911,7 @@ pub const REG_TWEAKS: &[RegSpec] = &[
     RegSpec {
         id: "fps-netthrottle",
         name: "Disable network throttling for multimedia",
-        desc: "While multimedia playback is active, Windows can limit how many network packets per millisecond non-multimedia traffic gets processed at. Removing the limit can raise throughput on very fast links. There is no controlled evidence it changes game ping, which mostly depends on your route and router (see Network & Latency).",
+        desc: "While multimedia playback is active, Windows can limit how many network packets per millisecond non-multimedia traffic gets processed at. Removing the limit can raise throughput on very fast links. There is no controlled evidence it changes game ping, which mostly depends on your route and router (see Connection).",
         places: &[("fps", "scheduler")],
         writes: &[RegW {
             key: "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
@@ -979,15 +979,24 @@ pub const REG_TWEAKS: &[RegSpec] = &[
     },
     RegSpec {
         id: "visualfx",
-        name: "Visual effects: best performance",
-        desc: "Turns off the animations, shadows and fade effects in windows and menus. Windows looks plainer but feels snappier, and the game gets a little more to work with. Sign out and back in for the full effect.",
-        places: &[("fps", "input"), ("nvidia", "quality")],
-        writes: &[RegW {
-            key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects",
-            name: "VisualFXSetting",
-            dword: true,
-            value: "2",
-        }],
+        name: "Turn off window and menu animations",
+        desc: "Turns off the slide and fade animations of windows, menus, tooltips and the taskbar, so everything appears at once. Smooth fonts, thumbnails and your theme stay as they are. Sign out and back in for it to take effect.",
+        places: &[("fps", "input"), ("nvidia", "quality"), ("registry", "speed")],
+        writes: &[
+            RegW {
+                key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects",
+                name: "VisualFXSetting",
+                dword: true,
+                value: "2",
+            },
+            RegW { key: "HKCU\\Control Panel\\Desktop\\WindowMetrics", name: "MinAnimate", dword: false, value: "0" },
+            RegW {
+                key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                name: "TaskbarAnimations",
+                dword: true,
+                value: "0",
+            },
+        ],
         reboot: false,
         relog: true,
     },

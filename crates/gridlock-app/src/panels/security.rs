@@ -1,4 +1,4 @@
-//! Security: Security Center, EXE Interceptor, VPN Manager.
+//! Security: Protection, Downloads, VPN.
 
 use super::*;
 use crate::app::{Action, GridLockApp};
@@ -22,7 +22,7 @@ pub fn center(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         }
         None => "Read-only posture checks, hardening switches GridLock can undo, and scans.".into(),
     };
-    page_header(ui, "Security Center", &sub);
+    page_header(ui, "Protection", &sub);
     app.banners(ui);
     let Some(s) = &app.scan else {
         loading(ui, "Reading the system");
@@ -50,7 +50,7 @@ pub fn center(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     crate::panels::security::scanner_section(app, ui, acts);
 }
 
-/// Quick / full Defender scan with the legacy progress estimate (from the
+/// Quick / full Defender scan with a progress estimate (from the
 /// length of the last scan of that type) and the scan's own result.
 #[cfg(windows)]
 fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -86,7 +86,7 @@ fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         },
         |ui| {
             pad(ui, |ui| {
-                ui.label(RichText::new("Runs a real Defender scan in the background; the Windows Security app never opens. Quick covers common locations, full checks every file. Each scan asks for administrator approval.").size(12.0).color(TEXT3));
+                ui.label(RichText::new("Runs a real Defender scan in the background; the Windows Security app never opens. Quick covers common locations, full checks every file. Each scan asks for administrator approval.").size(13.5).color(TEXT3));
                 if running {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
                     let (kind, start) = started.split_once(':').unwrap_or(("quick", "0"));
@@ -99,7 +99,7 @@ fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(if kind == "full" { "Full scan running…" } else { "Quick scan running…" })
-                                .size(12.0)
+                                .size(13.5)
                                 .color(TEXT2),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -116,7 +116,7 @@ fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                                 tag(ui, "no threats found", GREEN);
                             } else {
                                 tag(ui, &format!("{} threat(s)", threats.len()), RED);
-                                ui.label(RichText::new(threats.join(", ")).size(12.0).color(TEXT2));
+                                ui.label(RichText::new(threats.join(", ")).size(13.5).color(TEXT2));
                             }
                         });
                     } else {
@@ -130,7 +130,7 @@ fn defender_scan(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     ui.add_space(10.0);
 }
 
-/// Protection boosters (legacy `DefenderBoosters.tsx`): stronger Defender
+/// Protection boosters: stronger Defender
 /// settings, each a switch showing what Defender actually has in effect;
 /// off returns it to the Windows default. Changes go through the helper.
 #[cfg(windows)]
@@ -157,7 +157,7 @@ fn defender_boosters(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         },
         |ui| {
             pad(ui, |ui| {
-                ui.label(RichText::new("Protections already built into Microsoft Defender that Windows leaves off. Each switch shows what Defender actually has in effect; turning one off returns it to the Windows default.").size(12.0).color(TEXT3));
+                ui.label(RichText::new("Protections already built into Microsoft Defender that Windows leaves off. Each switch shows what Defender actually has in effect; turning one off returns it to the Windows default.").size(13.5).color(TEXT3));
                 if !ok {
                     return;
                 }
@@ -170,7 +170,7 @@ fn defender_boosters(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                         ("Tamper protection", if v["tamper"].as_bool().unwrap_or(false) { "on".into() } else { "off".into() }),
                         ("Signatures", sig),
                     ] {
-                        ui.label(RichText::new(k).size(12.0).color(TEXT3));
+                        ui.label(RichText::new(k).size(13.5).color(TEXT3));
                         ui.label(RichText::new(val).strong().color(TEXT));
                         ui.add_space(8.0);
                     }
@@ -268,7 +268,7 @@ impl Tunnels {
 }
 
 pub fn vpn(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "VPN Manager", "WireGuard tunnels with a kill switch that blocks all traffic outside the tunnel, DNS included.");
+    page_header(ui, "VPN", "WireGuard tunnels with a kill switch that blocks all traffic outside the tunnel, DNS included.");
     app.banners(ui);
     let Some(sc) = &app.scan else {
         loading(ui, "Reading the system");
@@ -380,7 +380,7 @@ fn connection_card(ui: &mut Ui, t: &Tunnels, acts: &mut Vec<Action>) {
                     } else {
                         "Uses wg-quick from wireguard-tools. Each change asks for administrator approval."
                     })
-                    .size(12.0)
+                    .size(13.5)
                     .color(TEXT3),
                 );
             });
@@ -497,7 +497,7 @@ fn kill_switch_card(ui: &mut Ui, t: &Tunnels, acts: &mut Vec<Action>) {
                 }
             });
             pad(ui, |ui| {
-                ui.label(RichText::new("This is WireGuard for Windows' own kill switch (the \"Block untunneled traffic\" box in its tunnel editor): WireGuard installs Windows Filtering Platform rules only while the tunnel runs, so it is not a kill switch for a disconnected tunnel. GridLock makes the same edit to the config: it applies only to tunnels that route all traffic through one server, and a running tunnel is restarted to pick it up.").size(12.0).color(TEXT3));
+                ui.label(RichText::new("This is WireGuard for Windows' own kill switch (the \"Block untunneled traffic\" box in its tunnel editor): WireGuard installs Windows Filtering Platform rules only while the tunnel runs, so it is not a kill switch for a disconnected tunnel. GridLock makes the same edit to the config: it applies only to tunnels that route all traffic through one server, and a running tunnel is restarted to pick it up.").size(13.5).color(TEXT3));
             });
         },
     );
@@ -549,11 +549,10 @@ fn import_card(app: &mut GridLockApp, ui: &mut Ui, admin_ok: bool, acts: &mut Ve
         |_| {},
         |ui| {
             pad(ui, |ui| {
-                ui.label(RichText::new("Paste a .conf from your provider (Mullvad, ProtonVPN, a self-hosted peer…). It is checked, stored readable by administrators only, and its keys never leave this PC. The endpoint is remembered so its latency can be measured.").size(12.0).color(TEXT3));
+                ui.label(RichText::new("Paste a .conf from your provider (Mullvad, ProtonVPN, a self-hosted peer…). It is checked, stored readable by administrators only, and its keys never leave this PC. The endpoint is remembered so its latency can be measured.").size(13.5).color(TEXT3));
                 ui.add_space(6.0);
                 let country = app.draft("vpn.country").unwrap_or("").to_string();
                 let label = app.draft("vpn.label").unwrap_or("").to_string();
-                // Labelled fields (`.hw-fields`): three columns, 11px label above.
                 ui.columns(3, |cols| {
                     field_label(&mut cols[0], "Server name", "");
                     input(&mut cols[0], &mut app.import_name, "e.g. mullvad-ams", f32::INFINITY);
@@ -574,7 +573,7 @@ fn import_card(app: &mut GridLockApp, ui: &mut Ui, admin_ok: bool, acts: &mut Ve
                     cols[2].add(
                         egui::TextEdit::singleline(&mut l)
                             .hint_text(RichText::new("e.g. Amsterdam").color(TEXT4))
-                            .font(regular(12.0))
+                            .font(regular(13.5))
                             .margin(Margin::symmetric(9, 6))
                             .min_size(egui::vec2(0.0, 28.0))
                             .desired_width(f32::INFINITY)
@@ -620,16 +619,16 @@ fn import_card(app: &mut GridLockApp, ui: &mut Ui, admin_ok: bool, acts: &mut Ve
                     }
                     match (&check, &name) {
                         (Err(e), _) if !e.is_empty() => {
-                            ui.label(RichText::new(e).color(RED).size(12.0));
+                            ui.label(RichText::new(e).color(RED).size(13.5));
                         }
                         (Ok(()), None) => {
-                            ui.label(RichText::new("Give it a name (letters, digits, - and _).").color(ORANGE).size(12.0));
+                            ui.label(RichText::new("Give it a name (letters, digits, - and _).").color(ORANGE).size(13.5));
                         }
                         (Ok(()), Some(n)) => {
                             ui.label(
                                 RichText::new(format!("Valid config — will be saved as {n}, readable by admins only."))
                                     .color(TEXT3)
-                                    .size(12.0),
+                                    .size(13.5),
                             );
                         }
                         _ => {}

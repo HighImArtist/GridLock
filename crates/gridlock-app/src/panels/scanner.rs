@@ -1,13 +1,12 @@
-//! VirusTotal key and protections (Security Center) and the EXE Interceptor
+//! VirusTotal key and protections (Protection) and the Downloads
 //! page: real-time interceptor, manual file scan, quarantine, Policy Guard and
 //! Malwarebytes (Windows) or ClamAV (Linux), URL scanner, interceptor events.
-//! Same cards and order as the legacy `ExeInterceptor.tsx`.
 
 use super::*;
 use crate::app::{Action, GridLockApp};
 use gridlock_platform::scan::{self, interceptor, quarantine, vt};
 
-// Security Center part
+// Protection part
 pub fn protections(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let busy = app.busy.is_some();
     let vt_state = app.want("vt.key", acts).cloned();
@@ -20,9 +19,12 @@ pub fn protections(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         |_| {},
         |ui| {
             let ks_desc = match &ks {
-            Some(Some(t)) => format!("Blocks all internet traffic that is not going through your VPN, so nothing leaks if the VPN drops. Armed for {t}."),
-            _ => "Blocks all internet traffic that is not going through your VPN, so nothing leaks if the VPN drops. Arm it in VPN Manager.".into(),
-        };
+                Some(Some(t)) => format!(
+                    "Blocks all internet traffic that is not going through your VPN, so nothing leaks if the VPN drops. Armed for {t}."
+                ),
+                _ => "Blocks all internet traffic that is not going through your VPN, so nothing leaks if the VPN drops. Arm it in VPN."
+                    .into(),
+            };
             row(ui, "VPN kill switch", &ks_desc, |ui| {
                 if ghost_button(ui, "Open", true).clicked() {
                     acts.push(Action::Nav(Panel::Vpn));
@@ -35,7 +37,7 @@ pub fn protections(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             row(
                 ui,
                 "EXE / download interceptor",
-                "Checks every new download that can run code and locks or quarantines what's dangerous. Switch it on in EXE Interceptor.",
+                "Checks every new download that can run code and locks or quarantines what's dangerous. Switch it on in Downloads.",
                 |ui| {
                     if ghost_button(ui, "Open", true).clicked() {
                         acts.push(Action::Nav(Panel::Exe));
@@ -63,7 +65,7 @@ pub fn protections(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         "Audit log",
         |ui| {
             if !app.events.is_empty() {
-                ui.label(RichText::new(format!("{} of {}", app.events.len().min(50), app.events.len())).color(TEXT3).size(12.0));
+                ui.label(RichText::new(format!("{} of {}", app.events.len().min(50), app.events.len())).color(TEXT3).size(13.5));
             }
         },
         |ui| {
@@ -118,11 +120,11 @@ fn event_rows<'a>(ui: &mut Ui, events: impl Iterator<Item = &'a (std::time::Syst
     }
 }
 
-// EXE Interceptor page
+// Downloads page
 pub fn interceptor(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
-        "EXE Interceptor",
+        "Downloads",
         if cfg!(windows) {
             "Checks every new download that can run code — with Microsoft Defender, the file's origin, its signature and disguise checks — and quarantines what's dangerous."
         } else {
@@ -216,7 +218,7 @@ fn realtime_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Acti
                     "Watches {} (including folders you extract into Downloads) for programs, installers, scripts, shortcuts, disk images and archives. {what}",
                     if dirs.is_empty() { "Downloads and Desktop".to_string() } else { dirs }
                 ))
-                .size(12.0)
+                .size(13.5)
                 .color(TEXT2),
             );
             ui.add_space(6.0);
@@ -243,17 +245,15 @@ fn realtime_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Acti
                     }
                 },
             );
-            ui.label(
-                RichText::new("No scanner catches everything. A suspicious verdict means \"don't open this unless you trust exactly where it came from\".")
-                    .color(TEXT3)
-                    .size(12.0),
-            );
+            pad(ui, |ui| {
+                note(ui, "No scanner catches everything. \"Suspicious\" means: don't open it unless you trust exactly where it came from.")
+            });
         },
     );
     acts.extend(hdr);
 }
 
-/// The legacy picker's filter: what can run code, then everything.
+/// What the file picker shows: what can run code, then everything.
 const SCAN_FILTERS: PickFilters = if cfg!(windows) {
     &[
         (
@@ -294,7 +294,7 @@ fn manual_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action
             } else {
                 "Runs the same checks as the interceptor on any file: ClamAV, download origin, the publisher's checksum, disguise and structure checks, and VirusTotal reputation. Drop a file on the window, type its path, or pick a recent download."
             })
-            .size(12.0)
+            .size(13.5)
             .color(TEXT2),
         );
             ui.add_space(6.0);
@@ -321,7 +321,7 @@ fn manual_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action
                 let items = list(&r["items"]);
                 if !items.is_empty() {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Recent downloads").font(medium(11.0)).color(TEXT3));
+                    ui.label(RichText::new("Recent downloads").font(medium(12.5)).color(TEXT3));
                     for it in items.iter().take(6) {
                         row(ui, &s(&it["name"]), &format!("{} · {}", fmt_bytes(it["size"].as_u64().unwrap_or(0)), s(&it["path"])), |ui| {
                             if ghost_button(ui, "Scan", !scanning).clicked() {
@@ -393,7 +393,7 @@ pub fn verdict_view(ui: &mut Ui, v: &Value, compact: bool) {
         tag(ui, &level, level_color(&level));
         ui.label(RichText::new(s(&v["headline"])).strong().color(TEXT));
         if compact {
-            ui.label(RichText::new(s(&v["name"])).size(12.0).color(TEXT3));
+            ui.label(RichText::new(s(&v["name"])).size(13.5).color(TEXT3));
         }
     });
     for r in list(&v["reasons"]) {
@@ -405,7 +405,7 @@ pub fn verdict_view(ui: &mut Ui, v: &Value, compact: bool) {
         };
         ui.horizontal_wrapped(|ui| {
             dot(ui, tone);
-            ui.label(RichText::new(s(&r["text"])).size(12.0).color(TEXT2));
+            ui.label(RichText::new(s(&r["text"])).size(13.5).color(TEXT2));
         });
     }
     if compact {
@@ -416,7 +416,7 @@ pub fn verdict_view(ui: &mut Ui, v: &Value, compact: bool) {
         Some("found") => format!("{}/{} engines flagged", v["vt_malicious"], v["vt_total"]),
         Some("unknown") => "never seen".into(),
         Some("rate_limited") => "skipped (4/min limit)".into(),
-        _ => "off (add a key in Security Center)".into(),
+        _ => "off (add a key in Protection)".into(),
     };
     let zones = ["this computer", "local network", "trusted site", "internet", "restricted site"];
     let origin = match &v["motw"] {
@@ -482,7 +482,7 @@ fn quarantine_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Ac
                     format!("{} item{}", items.len(), if items.len() == 1 { "" } else { "s" })
                 })
                 .color(TEXT3)
-                .size(12.0),
+                .size(13.5),
             );
         },
         |ui| {
@@ -492,7 +492,7 @@ fn quarantine_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Ac
                 } else {
                     "Files GridLock removed are stored scrambled so they can't run. A restored file comes back without its run permission; set it again only if you trust it."
                 })
-                .size(12.0).color(TEXT2),
+                .size(13.5).color(TEXT2),
             );
             let Some(q) = &q else {
                 loading(ui, "Reading the quarantine");
@@ -563,7 +563,7 @@ fn policy_guard_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<
                 RichText::new(
                     "System-wide signed-code-only execution via Windows App Control. GridLock deploys Microsoft's Signed and Reputable code-integrity policy (SRP is deprecated since Windows 11 22H2). Audit only logs would-be blocks to the CodeIntegrity event log; start there. Enforce blocks unsigned executables and can break legitimate unsigned apps. Rollback is one click (CiTool, no reboot), and the policy is unsigned so an administrator can always delete it from CiPolicies\\Active.",
                 )
-                .size(12.0).color(TEXT2),
+                .size(13.5).color(TEXT2),
             );
             if let Some(v) = &st
                 && !v["ok"].as_bool().unwrap_or(true)
@@ -609,7 +609,7 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
                 RichText::new(
                     "The quick virus scan runs a signature scan headlessly on the Windows Defender engine; no window opens. Malwarebytes is an optional extra layer: GridLock reads its detection logs and quarantine from disk (read-only), but its consumer engine has no API, so its scans can only be started from the Malwarebytes window.",
                 )
-                .size(12.0).color(TEXT2),
+                .size(13.5).color(TEXT2),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -626,7 +626,7 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
             if !installed {
                 ui.label(
                     RichText::new("Malwarebytes not detected. Install it from malwarebytes.com to add its detections here.")
-                        .size(12.0)
+                        .size(13.5)
                         .color(TEXT3),
                 );
                 return;
@@ -644,12 +644,12 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
                     d["quarantine_count"].as_u64().unwrap_or(0),
                     d["scans_parsed"].as_u64().unwrap_or(0)
                 ))
-                .size(12.0)
+                .size(13.5)
                 .color(TEXT2),
             );
             let dets = list(&d["detections"]);
             if dets.is_empty() {
-                ui.label(RichText::new("No detections in recent scan logs.").size(12.0).color(TEXT3));
+                ui.label(RichText::new("No detections in recent scan logs.").size(13.5).color(TEXT3));
             }
             for t in dets {
                 row(ui, &s(&t["name"]), &format!("{} {}", s(&t["when"]), s(&t["path"])), |_| {});
@@ -679,11 +679,11 @@ fn virus_card(app: &GridLockApp, ui: &mut Ui, busy: bool, acts: &mut Vec<Action>
                 RichText::new(
                     "Linux has no built-in antivirus. GridLock uses ClamAV when it's installed: the interceptor asks its daemon (clamd), and the scan below checks your whole Downloads folder, report-only. Install it with your package manager (clamav and clamav-daemon); freshclam keeps its signatures current.",
                 )
-                .size(12.0).color(TEXT2),
+                .size(13.5).color(TEXT2),
             );
             if let Some(age) = st.as_ref().and_then(|v| v["db_age_days"].as_u64()) {
                 let c = if age > 7 { ORANGE } else { TEXT3 };
-                ui.label(RichText::new(format!("Signatures updated {age} day(s) ago")).color(c).size(12.0));
+                ui.label(RichText::new(format!("Signatures updated {age} day(s) ago")).color(c).size(13.5));
             }
             ui.add_space(6.0);
             if ink_button(ui, "Scan Downloads", !busy && installed).clicked() {
@@ -708,7 +708,7 @@ fn url_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         ui,
         "URL scanner",
         |ui| {
-            ui.label(RichText::new("VirusTotal · key set in Security Center").color(TEXT3).size(12.0));
+            ui.label(RichText::new("VirusTotal · key set in Protection").color(TEXT3).size(13.5));
         },
         |ui| {
             ui.horizontal(|ui| {
@@ -754,7 +754,7 @@ fn url_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                     r["suspicious"].as_u64().unwrap_or(0),
                     r["harmless"].as_u64().unwrap_or(0)
                 ))
-                .size(12.0)
+                .size(13.5)
                 .color(TEXT2),
             );
         },

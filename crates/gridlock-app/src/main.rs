@@ -169,6 +169,21 @@ mod ui_tests {
         panic!("timed out waiting for {what}");
     }
 
+    /// Goes to a tool through its part, the way a user does. False when this PC does not have it.
+    fn open(h: &mut Harness<'_, GridLockApp>, tool: &str) -> bool {
+        let area = crate::app::AREAS.iter().find(|a| a.tools.iter().any(|t| t.title == tool)).expect("a known tool");
+        h.get_by_role_and_label(egui::Role::Tab, area.title).click();
+        for _ in 0..3 {
+            h.step();
+        }
+        let Some(stop) = h.query_by_role_and_label(egui::Role::Tab, tool) else { return false };
+        stop.click();
+        for _ in 0..2 {
+            h.step();
+        }
+        true
+    }
+
     fn shot(h: &mut Harness<'_, GridLockApp>, name: &str) {
         // Only when asked: GRIDLOCK_UI_SHOTS=<dir> saves PNGs for review.
         if let Some(dir) = std::env::var_os("GRIDLOCK_UI_SHOTS") {
@@ -190,7 +205,7 @@ mod ui_tests {
         let (w, hgt) = size.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or((1180.0, 760.0));
         let mut h = Harness::builder().with_size([w, hgt]).build_eframe(|cc| GridLockApp::new(cc, Platform::from_env()));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        let labels: Vec<&str> = crate::app::NAV.iter().flat_map(|(_, items)| items.iter().map(|i| i.title)).collect();
+        let labels: Vec<&str> = crate::app::AREAS.iter().flat_map(|a| a.tools.iter().map(|t| t.title)).collect();
         // GRIDLOCK_UI_ONLY=1,10 limits the run to those pages (1-based).
         let only: Vec<usize> =
             std::env::var("GRIDLOCK_UI_ONLY").unwrap_or_default().split(',').filter_map(|n| n.trim().parse().ok()).collect();
@@ -198,8 +213,9 @@ mod ui_tests {
             if !only.is_empty() && !only.contains(&(i + 1)) {
                 continue;
             }
-            let Some(tab) = h.query_by_role_and_label(egui::Role::Tab, label) else { continue };
-            tab.click();
+            if !open(&mut h, label) {
+                continue;
+            }
             for _ in 0..60 {
                 h.step();
                 std::thread::sleep(Duration::from_millis(50));
@@ -214,7 +230,7 @@ mod ui_tests {
         let platform = Platform::simulated(t.path().to_path_buf());
         let mut h = Harness::builder().with_size([1180.0, 760.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        h.get_by_role_and_label(egui::Role::Tab, "Game FPS Boost").click();
+        open(&mut h, "Game boost");
         h.step();
         h.step();
         h.get_by_role_and_label(egui::Role::Button, "Boost everything").click();
@@ -239,7 +255,7 @@ mod ui_tests {
         std::thread::sleep(Duration::from_millis(200));
         h.step();
         h.step();
-        h.get_by_role_and_label(egui::Role::Tab, "Restore Points").click();
+        open(&mut h, "Undo");
         h.step();
         h.step();
         h.get_by_label("Restore everything").click();
@@ -298,7 +314,7 @@ mod ui_tests {
         let platform = Platform::simulated(t.path().to_path_buf());
         let mut h = Harness::builder().with_size([1180.0, 1500.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        h.get_by_role_and_label(egui::Role::Tab, "Game Profiles").click();
+        open(&mut h, "My games");
         settle(&mut h, "games", |a| a.data.contains_key("games"));
         // The tool is not listed as a game; the game and its launcher are.
         assert!(h.query_by_label("Proton Experimental").is_none());
@@ -346,7 +362,7 @@ mod ui_tests {
         let platform = Platform::simulated(t.path().to_path_buf());
         let mut h = Harness::builder().with_size([1180.0, 1500.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        h.get_by_role_and_label(egui::Role::Tab, "Game Profiles").click();
+        open(&mut h, "My games");
         settle(&mut h, "games", |a| a.data.contains_key("games"));
         for _ in 0..4 {
             h.step();
@@ -367,7 +383,7 @@ mod ui_tests {
         let platform = Platform::simulated(t.path().to_path_buf());
         let mut h = Harness::builder().with_size([1180.0, 1400.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        h.get_by_role_and_label(egui::Role::Tab, "Game FPS Boost").click();
+        open(&mut h, "Game boost");
         for _ in 0..4 {
             h.step();
         }
@@ -464,11 +480,11 @@ mod ui_tests {
             drm_card: None,
             source: "test".into(),
         });
-        // The menu gains "NVIDIA Optimizer": let it lay out before clicking.
+        // The menu gains "NVIDIA": let it lay out before clicking.
         for _ in 0..4 {
             h.step();
         }
-        h.get_by_role_and_label(egui::Role::Tab, "Troubleshooter").click();
+        open(&mut h, "Fix problems");
         for _ in 0..4 {
             h.step();
         }
@@ -507,7 +523,7 @@ mod ui_tests {
         let platform = Platform::simulated(t.path().to_path_buf());
         let mut h = Harness::builder().with_size([1180.0, 1300.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        h.get_by_role_and_label(egui::Role::Tab, "Troubleshooter").click();
+        open(&mut h, "Fix problems");
         for _ in 0..4 {
             h.step();
         }
@@ -554,27 +570,27 @@ mod ui_tests {
         settle(&mut h, "first scan", GridLockApp::scanned);
         shot(&mut h, "01-dashboard");
         for (i, label) in [
-            "System Monitor",
-            "Security Center",
-            "EXE Interceptor",
-            "VPN Manager",
-            "Overclock Suite",
-            "AMD Optimizer",
-            "Display & Monitors",
-            "MSI / IRQ Affinity",
-            "System Tweaks",
-            "Restore Points",
+            "What's running",
+            "Protection",
+            "Downloads",
+            "VPN",
+            "Clocks and fans",
+            "AMD",
+            "Screens",
+            "Interrupts",
+            "Switches",
+            "Undo",
             crate::app::REGISTRY_TITLE,
-            "Network & Latency",
-            "Game FPS Boost",
-            "DeBloater",
-            "Troubleshooter",
-            "Theme Builder",
+            "Connection",
+            "Game boost",
+            "Apps",
+            "Fix problems",
+            "Colours",
         ]
         .iter()
         .enumerate()
         {
-            h.get_by_role_and_label(egui::Role::Tab, label).click();
+            open(&mut h, label);
             for _ in 0..20 {
                 h.step();
                 std::thread::sleep(Duration::from_millis(5));
@@ -582,10 +598,10 @@ mod ui_tests {
             shot(&mut h, &format!("{:02}-{}", i + 2, label.to_lowercase().replace([' ', '/', '&'], "")));
         }
         // NVIDIA isn't listed on a machine without an NVIDIA card.
-        assert!(h.query_by_role_and_label(egui::Role::Tab, "NVIDIA Optimizer").is_none());
+        assert!(!open(&mut h, "NVIDIA"));
 
-        // Kernel Settings → Advanced → swappiness switch → preview → apply.
-        h.get_by_role_and_label(egui::Role::Tab, crate::app::REGISTRY_TITLE).click();
+        // Kernel → Advanced → swappiness switch → preview → apply.
+        open(&mut h, crate::app::REGISTRY_TITLE);
         h.step();
         h.step();
         h.get_by_role_and_label(egui::Role::Tab, "Advanced").click();
@@ -607,7 +623,7 @@ mod ui_tests {
         h.step();
         h.step();
 
-        h.get_by_role_and_label(egui::Role::Tab, "Restore Points").click();
+        open(&mut h, "Undo");
         h.step();
         h.step();
         shot(&mut h, "20-restore-held");
@@ -619,7 +635,7 @@ mod ui_tests {
         assert_eq!(std::fs::read_to_string(t.path().join("proc/sys/vm/swappiness")).unwrap(), "60");
     }
 
-    /// Network & Latency: a saved result is graded and shown, and the CAKE
+    /// Connection: a saved result is graded and shown, and the CAKE
     /// switch is sized from it (90% of the measured upload), applied through
     /// the usual preview, and restored.
     #[test]
@@ -668,7 +684,7 @@ mod ui_tests {
         let platform = Platform::simulated(t.path().to_path_buf());
         let mut h = Harness::builder().with_size([1180.0, 2600.0]).build_eframe(|cc| GridLockApp::new(cc, platform));
         settle(&mut h, "first scan", GridLockApp::scanned);
-        h.get_by_role_and_label(egui::Role::Tab, "Network & Latency").click();
+        open(&mut h, "Connection");
         for _ in 0..30 {
             h.step();
             std::thread::sleep(Duration::from_millis(5));
@@ -690,7 +706,7 @@ mod ui_tests {
         for _ in 0..10 {
             h.step();
         }
-        h.get_by_role_and_label(egui::Role::Tab, "Restore Points").click();
+        open(&mut h, "Undo");
         h.step();
         h.step();
         h.get_by_label("Restore").click();

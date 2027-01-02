@@ -1,4 +1,4 @@
-//! Repair: Troubleshooter and Theme Builder.
+//! Repair: Fix problems and Colours.
 
 use super::*;
 use crate::app::{Action, GridLockApp, Panel};
@@ -6,7 +6,7 @@ use crate::app::{Action, GridLockApp, Panel};
 pub fn troubleshoot(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
-        "Troubleshooter",
+        "Fix problems",
         if cfg!(windows) {
             "Find out what is wrong, then fix it with Windows' own signed tools (sfc, DISM, CHKDSK, netsh, pnputil)."
         } else {
@@ -508,84 +508,50 @@ fn firmware_updates(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) 
     acts.extend(hdr);
 }
 
-// Theme Builder
-pub fn theme(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "Theme Builder", "Recolour GridLock live. The accent is saved and re-applied on every launch.");
-    accent_card(app, ui, acts);
+// Colours
+pub fn theme(ui: &mut Ui, acts: &mut Vec<Action>) {
+    page_header(ui, "Colours", "Each part of GridLock has a colour of its own. You can also give all of it one.");
+    accent_card(ui, acts);
     ui.add_space(10.0);
     desktop_theming_card(ui);
 }
 
-fn accent_card(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    let cur = accent();
-    let mut hdr: Vec<Action> = Vec::new();
+fn accent_card(ui: &mut Ui, acts: &mut Vec<Action>) {
+    let own = own_accent();
     section(
         ui,
-        "Accent colour",
+        "GridLock's colour",
+        |_| {},
         |ui| {
-            if button(ui, Btn::Quiet, Some(crate::icons::ROTATE_CCW), "Reset to default", cur != DEFAULT_ACCENT).clicked() {
-                hdr.push(Action::SetAccent(DEFAULT_ACCENT));
-            }
-        },
-        |ui| {
-            row_icon(
-                ui,
-                crate::icons::SWATCH_BOOK,
-                TEXT3,
-                "Presets",
-                "Tuned for the graphite surfaces — text in the accent stays readable.",
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    for (name, hex) in PRESETS.iter().rev() {
-                        let Some(c) = parse_hex(hex) else { continue };
-                        // `.color-swatch`: 24px, radius 4, border2; the active one
-                        // gets a bg3 gap and a text ring, and a check in on-ink.
-                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, c == cur, format!("{name} accent")));
-                        let p = ui.painter();
-                        if c == cur {
-                            p.rect_filled(rect.expand(4.0), CornerRadius::same(R_SM + 4), TEXT);
-                            p.rect_filled(rect.expand(2.0), CornerRadius::same(R_SM + 2), BG3);
-                        }
-                        p.rect_filled(rect, CornerRadius::same(R_SM), c);
-                        p.rect_stroke(rect, CornerRadius::same(R_SM), Stroke::new(1.0, BORDER2), egui::StrokeKind::Inside);
-                        if c == cur {
-                            paint_icon(ui, rect.center(), crate::icons::CHECK, 14.0, ON_INK);
-                        }
-                        if resp.on_hover_text(format!("{name} {hex}")).clicked() {
-                            acts.push(Action::SetAccent(c));
-                        }
+            row(ui, "A colour for each part", "Home, Play, Speed, Safety and Care each in their own.", |ui| {
+                if switch(ui, own.is_none(), true, "A colour for each part").clicked() {
+                    acts.push(Action::SetAccent(if own.is_none() { Some(accent()) } else { None }));
+                }
+            });
+            row(ui, "One colour", "For everything that can be pressed or is on.", |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                for (name, hex) in PRESETS.iter().rev() {
+                    let Some(c) = parse_hex(hex) else { continue };
+                    let on = own == Some(c);
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, *name));
+                    ui.painter().circle_filled(rect.center(), if resp.hovered() || on { 16.0 } else { 14.0 }, c);
+                    if on {
+                        paint_icon(ui, rect.center(), crate::icons::CHECK, 17.0, ON_INK);
                     }
-                },
-            );
-            row_icon(
-                ui,
-                crate::icons::PIPETTE,
-                TEXT3,
-                "Custom colour",
-                "Any colour. Mid-luminance colours work best on dark surfaces.",
-                |ui| {
-                    let mut c = app.accent_draft;
-                    let r = egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque);
-                    ui.label(RichText::new(to_hex(cur)).font(mono(12.0)).color(TEXT2));
-                    if c != app.accent_draft {
-                        app.accent_draft = c;
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(*name).clicked() {
+                        acts.push(Action::SetAccent(Some(c)));
                     }
-                    if (r.changed() || r.clicked_elsewhere()) && app.accent_draft != cur {
-                        acts.push(Action::SetAccent(app.accent_draft));
-                    }
-                },
-            );
-            row_icon(ui, crate::icons::EYE, TEXT3, "Preview", "How the accent reads on controls and state.", |ui| {
-                ink_button(ui, "Primary", true);
-                ghost_button(ui, "Secondary", true);
-                switch(ui, true, true, "Preview switch");
-                tag(ui, "on", GREEN);
-                tag(ui, "selected", accent());
+                }
+            });
+            row(ui, "Your own", "Light colours read best: the text on them is dark.", |ui| {
+                let mut c = accent();
+                if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque).changed() {
+                    acts.push(Action::SetAccent(Some(c)));
+                }
             });
         },
     );
-    acts.extend(hdr);
 }
 
 fn desktop_theming_card(ui: &mut Ui) {
@@ -603,12 +569,12 @@ fn desktop_theming_card(ui: &mut Ui) {
             ),
             (
                 "Rainmeter",
-                "free · DeBloater",
-                "Desktop widgets (clocks, CPU/RAM/GPU meters, music controls). Install from DeBloater → App installer → Customization.",
+                "free, under Apps",
+                "Desktop widgets (clocks, CPU/RAM/GPU meters, music controls). Install from Apps, Install, Customization.",
             ),
             (
                 "Windhawk",
-                "free · DeBloater",
+                "free, under Apps",
                 "A mod marketplace for Windows itself — old taskbar, Start menu and Explorer tweaks, toggled live. Enable one mod at a time so it is easy to back out.",
             ),
         ]

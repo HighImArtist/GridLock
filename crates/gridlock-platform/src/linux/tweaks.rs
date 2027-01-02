@@ -181,14 +181,23 @@ impl Tweak for Lx {
     }
 }
 
-/// `powerprofilesctl list` → profile names.
+/// The names of the power profiles this PC has.
 fn profiles_available() -> Vec<String> {
+    if let Some(names) = super::io::power_profile_property("Profiles").as_ref().and_then(profile_names) {
+        return names;
+    }
     let Ok(out) = std::process::Command::new(POWERPROFILESCTL).arg("list").env("LC_ALL", "C").output() else {
         return Vec::new();
     };
     parse_profiles(&String::from_utf8_lossy(&out.stdout))
 }
 
+fn profile_names(list: &serde_json::Value) -> Option<Vec<String>> {
+    let names: Vec<String> = list.as_array()?.iter().filter_map(|p| p["Profile"]["data"].as_str().map(str::to_string)).collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// `powerprofilesctl list` → profile names.
 fn parse_profiles(s: &str) -> Vec<String> {
     s.lines()
         .filter(|l| l.len() - l.trim_start().len() <= 2 && l.trim_end().ends_with(':'))
@@ -513,6 +522,14 @@ mod tests {
         let cat = catalog(t.path());
         let x = cat.iter().find(|x| x.meta().id == "linux.vm.max-map-count").unwrap();
         assert_eq!(x.detect(&io), Detection::Applied);
+    }
+
+    #[test]
+    fn reads_the_profile_names_from_the_bus() {
+        let list = serde_json::json!([{"Profile":{"type":"s","data":"balanced"},"Driver":{"type":"s","data":"multiple"}},{"Profile":{"type":"s","data":"performance"}}]);
+        assert_eq!(profile_names(&list), Some(vec!["balanced".to_string(), "performance".to_string()]));
+        assert_eq!(profile_names(&serde_json::json!([])), None);
+        assert_eq!(profile_names(&serde_json::Value::Null), None);
     }
 
     #[test]

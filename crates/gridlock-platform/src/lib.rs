@@ -564,7 +564,7 @@ pub fn handle_request(p: &Platform, req: Request, stdin: impl FnOnce() -> Result
         Request::RollbackBundle { id } => rollback_bundle(p, &id, &store),
         Request::WatchdogDisarm => match p.watchdog().disarm() {
             Ok(()) => {
-                Response::ok("Boot watchdog disarmed — the change is kept; Restore Points can still undo it", serde_json::Value::Null)
+                Response::ok("Boot watchdog disarmed — the change is kept; it can still be put back under Undo", serde_json::Value::Null)
             }
             Err(e) => Response::err(e),
         },

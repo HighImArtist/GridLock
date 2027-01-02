@@ -1,6 +1,6 @@
 //! Download safety: the layered file verdict, VirusTotal reputation
 //! (bring-your-own-key, kept in the OS credential store), the quarantine and
-//! the EXE Interceptor. Everything here runs as the signed-in user; nothing
+//! the Downloads. Everything here runs as the signed-in user; nothing
 //! needs or asks for administrator rights.
 
 pub mod engine;
@@ -67,7 +67,7 @@ pub fn inspect(
     }))
 }
 
-/// Manual "scan a file" (Security → EXE Interceptor).
+/// Manual "scan a file" (Security → Downloads).
 pub fn scan_file(p: &Platform, path: &str, expected: Option<&str>) -> Value {
     let path = PathBuf::from(path.trim().trim_matches('"'));
     if !path.is_absolute() {

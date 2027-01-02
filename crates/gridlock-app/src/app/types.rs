@@ -57,6 +57,8 @@ pub struct Scan {
     pub user_entries: Result<Vec<SnapshotEntry>, String>,
     pub helper: Result<(), String>,
     pub cpu_name: String,
+    /// What this PC is made of: a name and what it is.
+    pub parts: Vec<(&'static str, String)>,
 }
 
 impl Scan {
@@ -68,7 +70,7 @@ impl Scan {
     }
 }
 
-/// One process group in the System Monitor (all processes of one name).
+/// One process group in the What's running (all processes of one name).
 #[derive(Clone, Debug)]
 pub struct ProcRow {
     pub name: String,
@@ -166,13 +168,14 @@ pub enum Action {
     CloseDialog,
     Query(String),
     Refresh(String),
-    /// Read the system again (Restore Points' Refresh).
+    /// Read the system again (Undo' Refresh).
     Rescan,
     OpenBundle(String),
     ApplyBundle(String),
     AskKill(String, Vec<u32>),
     Kill(Vec<u32>),
-    SetAccent(Color32),
+    /// One colour for all of GridLock, or each part its own again.
+    SetAccent(Option<Color32>),
     Draft(String, String),
     /// Switch the automatic update check on or off.
     SetUpdateAuto(bool),

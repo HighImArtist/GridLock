@@ -131,7 +131,7 @@ pub const ACTIONS: &[Explain] = &[
         "It is needed for GameMode to really work.",
         "It only gives your account the right to let GameMode change the processor's speed. To undo it: sudo gpasswd -d your-name gamemode.",
     ),
-    // Windows: System Tweaks
+    // Windows: Switches
     x(
         "win.act.temp-clean",
         "Windows and programs put files they need for a short time in the temp folders and often forget to clean up. This deletes them.",
@@ -194,7 +194,7 @@ pub const ACTIONS: &[Explain] = &[
         "Installing a well-known program without searching for a download page.",
         "The program's own installer runs, so it may ask for permission.",
     ),
-    // Windows: Troubleshooter
+    // Windows: Fix problems
     x(
         "win.repair.sfc",
         "Windows keeps a clean copy of its own system files. This compares every system file with that copy and replaces the ones that are damaged.",
@@ -315,10 +315,10 @@ pub const ACTIONS: &[Explain] = &[
         "Fixes from the maker of the hardware, checked by Microsoft.",
         "Some drivers need a restart. For a graphics card, the maker's own driver is usually newer than the one Windows Update has.",
     ),
-    // Windows: DeBloater
+    // Windows: Apps
     x(
         "win.debloat.install",
-        "Installs one program from the DeBloater list. Depending on the program this goes through Microsoft's tools winget or the Store, through Steam, or by opening the maker's own download page.",
+        "Installs one program from the Apps list. Depending on the program this goes through Microsoft's tools winget or the Store, through Steam, or by opening the maker's own download page.",
         "Getting a well-known program from its official source.",
         "The program's own installer runs, so it may ask for permission.",
     ),
@@ -407,7 +407,7 @@ pub const ACTIONS: &[Explain] = &[
         "A second opinion next to Microsoft Defender.",
         "",
     ),
-    // Windows: Network & Latency
+    // Windows: Connection
     x(
         "win.latency.qos-on",
         "Programs such as OBS, OneDrive, Dropbox and torrent clients can use your whole upload, and then your game's traffic has to wait. This gives the ones that are running one shared limit of 85 percent of your measured upload.",

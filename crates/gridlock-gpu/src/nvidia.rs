@@ -256,7 +256,7 @@ pub fn capabilities(uuid: Option<&str>) -> Vec<Capability> {
     v.push(Capability {
         name: "Clock offsets".into(),
         support: match dev.as_ref().map(|d| d.gpc_clock_vf_offset()) {
-            Some(Ok(o)) => Support::Available(format!("core offset {o:+} MHz now; Overclock Suite (clamped, no voltage)")),
+            Some(Ok(o)) => Support::Available(format!("core offset {o:+} MHz now; Clocks and fans (clamped, no voltage)")),
             Some(Err(e)) => Support::Unsupported(format!("the driver doesn't offer clock offsets here: {e}")),
             None => Support::Unsupported("NVML unavailable".into()),
         },

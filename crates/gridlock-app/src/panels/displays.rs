@@ -1,4 +1,4 @@
-//! Display & Monitors (legacy `DisplayMonitor.tsx`): Monitors, Dual monitor
+//! Screens: Monitors, Dual monitor
 //! (topology + primary), HDR and Color tabs. Layout changes come back with a
 //! "Keep these display settings?" countdown; unkept changes revert by
 //! themselves.
@@ -32,7 +32,7 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     } else {
         v.as_ref().map(|v| s(&v["error"])).filter(|e| !e.is_empty()).unwrap_or_else(|| "Resolution, refresh rate, HDR and color".into())
     };
-    page_header(ui, "Display & Monitors", &sub);
+    page_header(ui, "Screens", &sub);
     app.banners(ui);
     let Some(v) = v else {
         loading(ui, "Reading the displays");
@@ -42,11 +42,11 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let can = |k: &str| caps[k].as_bool().unwrap_or(false);
     let busy = app.busy.is_some();
     let tab =
-        tabs(ui, app, Panel::Display, &[("monitors", "Per monitor"), ("dual", "Dual monitor"), ("hdr", "HDR"), ("color", "Color")], acts);
+        tabs(ui, app, Panel::Display, &[("monitors", "Per monitor"), ("dual", "Dual monitor"), ("hdr", "HDR"), ("color", "Colour")], acts);
     if ds.is_empty() {
         card(ui, |ui| {
             ui.add_space(12.0);
-            ui.vertical_centered(|ui| ui.label(RichText::new("No active displays found.").size(12.0).color(TEXT3)));
+            ui.vertical_centered(|ui| ui.label(RichText::new("No active displays found.").size(13.5).color(TEXT3)));
             ui.add_space(12.0);
             if !s(&v["error"]).is_empty() {
                 callout(ui, ORANGE, &s(&v["error"]));

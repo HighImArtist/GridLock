@@ -32,7 +32,7 @@ pub fn check(t: &Target) -> Result<(), Refusal> {
         Target::WindowsPowerScheme | Target::NvidiaPowerLimit { .. } | Target::NvidiaFan { .. } | Target::TcpAutotuning => Ok(()),
         // NVIDIA Control Panel: only the DRS settings of GridLock's catalog.
         Target::NvDrs { setting } if crate::nvcpl::drs_allowed(*setting) => Ok(()),
-        // Network & Latency: the Wi-Fi adapter's power saving mode.
+        // Connection: the Wi-Fi adapter's power saving mode.
         Target::WindowsPowerSetting { subgroup, setting, .. } if subgroup == WIFI_SUB && setting == WIFI_PS => Ok(()),
         Target::NvidiaClockOffset { domain, .. } if matches!(domain.as_str(), "gpc" | "mem") => Ok(()),
         // Only the processor power settings GridLock offers (core parking,

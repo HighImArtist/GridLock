@@ -174,7 +174,7 @@ pub fn scan_url(p: &Platform, url: &str) -> Value {
         Ok(Some(k)) => k,
         Ok(None) => {
             return json!({ "ok": false, "status": "unavailable",
-                "error": "URL scanner is offline — add your VirusTotal API key in Security Center." });
+                "error": "URL scanner is offline — add your VirusTotal API key in Protection." });
         }
         Err(e) => return json!({ "ok": false, "status": "unavailable", "error": format!("Can't read the key: {e}") }),
     };

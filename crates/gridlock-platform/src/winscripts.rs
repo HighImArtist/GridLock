@@ -56,7 +56,7 @@ pub fn action(id: &str) -> Option<WinAction> {
         "win.act.sysmain-on" => Ps("Set-Service SysMain -StartupType Automatic; Start-Service SysMain"),
         "win.act.hibernate-off" => Tools(&[("powercfg.exe", &["/hibernate", "off"])]),
         "win.act.hibernate-on" => Tools(&[("powercfg.exe", &["/hibernate", "on"])]),
-        // One walker for both temp-clean entries (the legacy System Tweaks one
+        // One walker for both temp-clean entries (the legacy Switches one
         // used Remove-Item -Recurse, which follows junctions; this one doesn't).
         "win.act.temp-clean" | "win.repair.temp-clean" => Ps(TEMP_CLEAN_PS),
         "win.repair.sfc" => Tools(&[("sfc.exe", &["/scannow"])]),

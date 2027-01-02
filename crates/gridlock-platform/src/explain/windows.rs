@@ -3,7 +3,7 @@
 use super::{Explain, x};
 
 pub const WINDOWS: &[Explain] = &[
-    // System Tweaks: safe
+    // Switches: safe
     x(
         "win.tw-ext",
         "Every file has a type at the end of its name, such as .pdf, .jpg or .exe. The last one means it is a program that will run when you open it. Windows hides those endings by default, so a virus called invoice.pdf.exe looks like invoice.pdf. This makes Windows always show the full name.",
@@ -100,7 +100,7 @@ pub const WINDOWS: &[Explain] = &[
         "People who like their lock-screen picture.",
         "Only a matter of looks.",
     ),
-    // System Tweaks: advanced
+    // Switches: advanced
     x(
         "win.tw-telemetry",
         "Windows sends information about your PC and how you use it to Microsoft. There are two levels: required, and optional on top of that. This sets it to the lowest level Windows allows.",
@@ -209,7 +209,7 @@ pub const WINDOWS: &[Explain] = &[
         "Repairing a PC that no longer starts because the registry is damaged.",
         "It uses a little disk space.",
     ),
-    // System Tweaks: caution
+    // Switches: caution
     x(
         "win.tw-lockscreen",
         "Before the password box, Windows shows a screen with a picture and the time that you have to click away first. This skips it.",
@@ -260,6 +260,42 @@ pub const WINDOWS: &[Explain] = &[
         "",
     ),
     x(
+        "win.x-classic-menu",
+        "Windows 11 builds a new, shorter right-click menu that takes a moment to appear and hides many entries behind Show more options. This brings back the full menu of Windows 10.",
+        "A right-click menu that opens at once, with everything in it.",
+        "It looks like Windows 10. Programs that are slow to add their own entries can still slow it down.",
+    ),
+    x(
+        "win.x-hover",
+        "When the mouse rests on something, Windows waits almost half a second before showing a tooltip or opening what you point at. This shortens that wait.",
+        "A desktop that reacts as soon as you point.",
+        "Tooltips can appear when you only pass over something.",
+    ),
+    x(
+        "win.x-thumb-hover",
+        "Shortens the wait before the little window pictures appear above a taskbar icon you point at.",
+        "Switching between windows with the mouse.",
+        "They can pop up when the pointer only crosses the taskbar.",
+    ),
+    x(
+        "win.x-folder-type",
+        "Before opening a folder, File Explorer may read through its files to guess what kind they are and choose a layout for it. This turns the guessing off.",
+        "Folders with thousands of files, such as Downloads.",
+        "A picture folder you never set up yourself shows a list instead of large pictures; you can still choose that view.",
+    ),
+    x(
+        "win.x-home-recent",
+        "The start page of File Explorer looks up your recent files and frequent folders. This stops it listing them.",
+        "PCs where File Explorer hangs for a moment when it opens, for example because of a network drive.",
+        "You lose the list of recent files; pinned folders stay.",
+    ),
+    x(
+        "win.x-service-timeout",
+        "At shutdown Windows waits for background services to close. This shortens how long it waits before ending them.",
+        "A PC that takes long to shut down.",
+        "A service that was still writing is cut off and can lose that data.",
+    ),
+    x(
         "win.rg-compact",
         "Windows 11 leaves extra space between the lines in File Explorer so they are easier to tap on a touch screen. This puts the lines closer together, as in Windows 10.",
         "More files on screen at once when you use a mouse.",
@@ -267,7 +303,7 @@ pub const WINDOWS: &[Explain] = &[
     ),
     x(
         "win.rg-menudelay",
-        "When the mouse rests on a menu that has a sub-menu, Windows waits almost half a second before it opens. This shortens that wait to nearly nothing.",
+        "When the mouse rests on a menu that has a sub-menu, Windows waits almost half a second before it opens. This removes that wait.",
         "Menus that feel instant.",
         "A sub-menu can open when you only pass over it.",
     ),
@@ -355,7 +391,7 @@ pub const WINDOWS: &[Explain] = &[
         "PCs where the darkening makes the screen flicker or takes seconds.",
         "The question still comes, but a malicious program has a better chance of answering it for you. Leave this off unless the darkening causes trouble.",
     ),
-    // Game FPS Boost
+    // Game boost
     x(
         "win.gamemode",
         "Game Mode is Microsoft's own switch. When Windows sees that a game is running, it gives the game first claim on the processor and graphics card and holds back Windows Update and driver installs until you stop playing.",
@@ -378,7 +414,7 @@ pub const WINDOWS: &[Explain] = &[
         "win.fse",
         "Since Windows 10, a fullscreen game is really a borderless window that Windows manages, so that Alt+Tab, overlays and the volume bar appear at once. Microsoft calls this fullscreen optimizations. This turns it off for all games, which then take over the screen the old way.",
         "Rarely needed. Try it only when a game stutters or tears in fullscreen.",
-        "Microsoft measured the same or better speed with it on for almost all games, and Alt+Tab gets slower without it. Game Profiles can do this for one game, which is the better place.",
+        "Microsoft measured the same or better speed with it on for almost all games, and Alt+Tab gets slower without it. My games can do this for one game, which is the better place.",
     ),
     x(
         "win.fps-gamebarpanel",
@@ -424,9 +460,9 @@ pub const WINDOWS: &[Explain] = &[
     ),
     x(
         "win.visualfx",
-        "Windows draws small effects all the time: windows that slide open, shadows under them, menus that fade in. This turns those effects off, so everything appears at once.",
-        "Very old PCs or weak built-in graphics, where the desktop itself feels slow.",
-        "Windows looks plainer. A game in fullscreen on a separate graphics card gains nothing from it.",
+        "Windows draws small effects all the time: windows that slide and shrink, menus and tooltips that fade in. This turns those animations off, so everything appears at once.",
+        "A desktop that feels quicker on any PC.",
+        "Windows looks plainer. A game in fullscreen gains nothing from it.",
     ),
     x(
         "win.transparency",
@@ -508,7 +544,7 @@ pub const WINDOWS: &[Explain] = &[
         "Every PC you never take over from a distance.",
         "You can no longer reach this PC with Remote Desktop. Other remote tools such as AnyDesk or TeamViewer do not use it and keep working.",
     ),
-    // Network & Latency
+    // Connection
     x(
         "win.latency.wifi-power",
         "To save power, a Wi-Fi adapter naps between packets of data. Waking up takes a few milliseconds, which you notice in a game as a ping that jumps up now and then. This sets the Wi-Fi adapter to stay awake.",

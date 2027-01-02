@@ -1,4 +1,4 @@
-//! EXE Interceptor (ported from the legacy `interceptor.rs`). Watches the
+//! Downloads (ported from the legacy `interceptor.rs`). Watches the
 //! Downloads folder (with folders extracted into it) and the Desktop for new
 //! files that can run code, judges each one with the layered verdict and
 //! removes what's dangerous.

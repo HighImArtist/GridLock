@@ -1,11 +1,11 @@
-//! Network & Latency — a bufferbloat test plus evidence-based suggestions.
+//! Connection — a bufferbloat test plus evidence-based suggestions.
 //! Ported from the legacy `latency.rs`; the method notes below are the
 //! original ones. Windows keeps the IP Helper route/ICMP code; Linux reads
 //! the route from `ip route get`, counters from /sys/class/net and pings the
 //! router with an unprivileged ICMP datagram socket. Progress that Tauri
 //! streamed as events is published in `progress()` for the UI to poll.
 // ════════════════════════════════════════════════════════════
-// Network & Latency — a bufferbloat test plus evidence-based suggestions
+// Connection — a bufferbloat test plus evidence-based suggestions
 // ════════════════════════════════════════════════════════════
 // What it measures: TCP connection-establishment time to a Cloudflare edge
 // (speed.cloudflare.com) at idle, then while GridLock itself loads the line in

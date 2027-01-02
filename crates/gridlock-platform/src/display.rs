@@ -1,4 +1,4 @@
-//! Display & Monitors: resolution and refresh, primary monitor, topology
+//! Screens: resolution and refresh, primary monitor, topology
 //! (Win+P presets), HDR and software color. Windows uses the legacy Win32
 //! code (`windows/display.rs`); Linux drives the desktop's own tool:
 //! `kscreen-doctor` on KDE Plasma (Wayland or X11), `wlr-randr` on wlroots

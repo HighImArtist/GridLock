@@ -1,4 +1,4 @@
-//! CPU levers on Linux: the safe slice of the legacy Overclock Suite's CPU
+//! CPU levers on Linux: the safe slice of the legacy Clocks and fans's CPU
 //! tuning (turbo on/off + a maximum performance cap), the energy/performance
 //! preference, and AMD's X3D cache/frequency preference on dual-CCD X3D parts.
 //!

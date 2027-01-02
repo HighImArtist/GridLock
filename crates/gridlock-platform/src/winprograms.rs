@@ -1,11 +1,11 @@
-//! DeBloater on Windows (1.3.0): every program in Settings > Apps, removed
+//! Apps on Windows (1.3.0): every program in Settings > Apps, removed
 //! with the program's own uninstaller.
 //!
 //! The list comes from the same registry keys Settings reads (the Uninstall
 //! keys of the machine, 64- and 32-bit, and of the user). An entry is listed
 //! when it has a name and an uninstaller, is not a Windows component or an
 //! update, and is not on [`KEEP`]: runtimes that games and other programs
-//! need, Edge and WebView2, WSL, WireGuard (the VPN Manager uses it), the
+//! need, Edge and WebView2, WSL, WireGuard (the VPN uses it), the
 //! graphics driver and GridLock itself.
 //!
 //! The UI only ever names an entry by its id (a hash of where it is in the
@@ -70,7 +70,7 @@ pub struct Entry {
     pub size_kb: u64,
 }
 
-/// What the DeBloater shows for one program.
+/// What the Apps shows for one program.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Program {
     pub id: String,
@@ -115,7 +115,7 @@ pub fn kept(name: &str) -> bool {
     KEEP.iter().any(|k| n.starts_with(&k.to_lowercase()))
 }
 
-/// Whether the DeBloater lists (and may remove) this entry.
+/// Whether the Apps lists (and may remove) this entry.
 pub fn listed(e: &Entry) -> bool {
     let update = matches!(e.release_type.to_lowercase().as_str(), "update" | "hotfix" | "security update" | "servicepack");
     !e.name.trim().is_empty()
@@ -281,7 +281,7 @@ pub fn read_entries() -> Vec<Entry> {
     out
 }
 
-/// The DeBloater's "Installed programs": `{ ok, programs }`.
+/// The Apps's "Installed programs": `{ ok, programs }`.
 pub fn list(p: &crate::Platform) -> serde_json::Value {
     if p.is_simulated() {
         return serde_json::json!({ "ok": true, "programs": [] });
@@ -294,7 +294,7 @@ pub fn list(p: &crate::Platform) -> serde_json::Value {
     serde_json::json!({ "ok": false, "error": "Settings > Apps is a Windows list" })
 }
 
-/// The live entry behind a UI id, if the DeBloater may remove it.
+/// The live entry behind a UI id, if the Apps may remove it.
 #[cfg(windows)]
 pub fn find(id: &str) -> Option<Entry> {
     read_entries().into_iter().find(|e| e.hive.is_some_and(|h| id_for(h, &e.key) == id) && listed(e))

@@ -57,7 +57,7 @@ const fn arg(mut s: ActionSpec) -> ActionSpec {
 use Os::{Linux as L, Windows as W};
 
 pub const ACTIONS: &[ActionSpec] = &[
-    // Windows: System Tweaks service / task switches (legacy tweak_action)
+    // Windows: Switches service / task switches (legacy tweak_action)
     a(
         "win.act.temp-clean",
         W,
@@ -158,7 +158,7 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Installs one app from the curated list through winget by its exact package id.",
         false,
     )),
-    // Windows: Troubleshooter repairs (legacy ts_repair)
+    // Windows: Fix problems repairs (legacy ts_repair)
     a(
         "win.repair.sfc",
         W,
@@ -327,7 +327,7 @@ pub const ACTIONS: &[ActionSpec] = &[
         "debloat",
         "install",
         "Install app",
-        "Installs one app from the DeBloater catalog: winget or Microsoft Store by exact id, Steam's own install dialog, or the developer's download page.",
+        "Installs one app from the Apps list: winget or Microsoft Store by exact id, Steam's own install dialog, or the developer's download page.",
         false,
     )),
     a(
@@ -434,7 +434,7 @@ pub const ACTIONS: &[ActionSpec] = &[
     ),
     // Windows Security / Settings pages (legacy open_windows_page), by name.
     arg(a("win.open-page", W, "system", "pages", "Open a Windows page", "Opens a Windows Security or Settings page.", false)),
-    // Windows: EXE Interceptor (legacy policy_guard.rs, malwarebytes.rs)
+    // Windows: Downloads (legacy policy_guard.rs, malwarebytes.rs)
     a(
         "win.policy-guard.audit",
         W,
@@ -490,7 +490,7 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Starts AMD's 3D V-Cache Performance Optimizer service (amd3dvcache) and sets it to automatic.",
         true,
     ),
-    // Linux: System Tweaks / Troubleshooter equivalents
+    // Linux: Switches / Fix problems equivalents
     a(
         "linux.repair.temp-clean",
         L,

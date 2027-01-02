@@ -1,4 +1,4 @@
-//! DeBloater (legacy `debloat.rs`): a curated list of removable apps with a
+//! Apps (legacy `debloat.rs`): a curated list of removable apps with a
 //! live "installed" flag, one-click Auto-delete of the safe subset, and a
 //! curated installer catalog.
 //!

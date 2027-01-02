@@ -1,5 +1,5 @@
 //! What is actually known about each performance switch: the result of
-//! checking every row on the Game FPS Boost page (both systems) against
+//! checking every row on the Game boost page (both systems) against
 //! vendor documentation and published tests, December 2026. Full links are in
 //! `EVIDENCE.md`.
 //!
@@ -180,7 +180,7 @@ pub const EVIDENCE: &[Evidence] = &[
     e(
         "gpu.nvidia.power-max.",
         Situational,
-        "Raises the card's power limit to its maximum. It only helps when the card is held back by that limit under load, and then by a few percent. Throttle status on Overclock Suite shows whether it is.",
+        "Raises the card's power limit to its maximum. It only helps when the card is held back by that limit under load, and then by a few percent. Throttle status on Clocks and fans shows whether it is.",
         "NVIDIA NVML power-limit documentation",
     ),
 ];
@@ -197,7 +197,7 @@ pub fn in_bundle(id: &str) -> bool {
 }
 
 /// Things people recommend for more FPS that GridLock deliberately does not
-/// offer, and why. Shown on the Game FPS Boost page.
+/// offer, and why. Shown on the Game boost page.
 pub struct NotShipped {
     pub name: &'static str,
     pub why: &'static str,

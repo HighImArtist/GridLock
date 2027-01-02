@@ -1,5 +1,5 @@
 //! The layered verdict for one file, ported from the legacy `verdict.rs`.
-//! Shared by the EXE Interceptor and the manual file scan so both agree. No
+//! Shared by the Downloads and the manual file scan so both agree. No
 //! single check catches everything, so the verdict stacks independent signals
 //! and explains each one:
 //!

@@ -78,7 +78,7 @@ pub struct TweakMeta {
     pub persistence: Persistence,
     /// Where the UI shows it: (panel id, section/tab id), e.g. `("fps",
     /// "pipeline")`. A tweak can appear on several panels (HAGS is on both
-    /// FPS Boost and NVIDIA Optimizer), exactly as in the legacy app.
+    /// FPS Boost and NVIDIA), exactly as in the legacy app.
     #[serde(default)]
     pub places: Vec<(String, String)>,
     /// Takes effect only after a restart / after signing out.

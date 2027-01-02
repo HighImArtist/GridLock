@@ -4,11 +4,86 @@
 //! Each value was checked against a named source before it went in:
 //! Chris Titus Tech's WinUtil (`config/tweaks.json`, MIT licence), Microsoft
 //! Learn, or NVIDIA's support pages. None of these is an FPS switch, and none
-//! is placed on the Game FPS Boost page.
+//! is placed on the Game boost page.
 
 use super::{RegSpec, RegW};
 
 pub const EXTRA_TWEAKS: &[RegSpec] = &[
+    // ── Speed: waits and extra work Windows adds to everyday clicks ──
+    RegSpec {
+        id: "x-classic-menu",
+        name: "Instant right-click menu (Windows 11)",
+        desc: "Brings back the full Windows 10 right-click menu on the desktop, files and folders. It opens noticeably faster than the Windows 11 one and needs no 'Show more options'. No change on Windows 10. Sign out and back in for it to take effect.",
+        places: &[("registry", "speed")],
+        // An empty default value here stops Explorer loading the new menu.
+        writes: &[RegW {
+            key: "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+            name: "",
+            dword: false,
+            value: "",
+        }],
+        reboot: false,
+        relog: true,
+    },
+    RegSpec {
+        id: "x-hover",
+        name: "Show tooltips and hover menus sooner",
+        desc: "Windows waits 400 milliseconds with the mouse resting on something before it reacts. This makes it 20. Sign out and back in for it to take effect.",
+        places: &[("registry", "speed")],
+        writes: &[RegW { key: "HKCU\\Control Panel\\Mouse", name: "MouseHoverTime", dword: false, value: "20" }],
+        reboot: false,
+        relog: true,
+    },
+    RegSpec {
+        id: "x-thumb-hover",
+        name: "Show taskbar previews sooner",
+        desc: "Shortens the wait before the small window previews appear when you point at a taskbar icon. Sign out and back in for it to take effect.",
+        places: &[("registry", "speed")],
+        writes: &[RegW {
+            key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+            name: "ExtendedUIHoverTime",
+            dword: true,
+            value: "100",
+        }],
+        reboot: false,
+        relog: true,
+    },
+    RegSpec {
+        id: "x-folder-type",
+        name: "Open big folders faster",
+        desc: "File Explorer looks through a folder's files to guess whether it holds pictures, music or documents before it picks a layout, which makes folders such as Downloads slow to open. This stops the guessing: folders you have not set up yourself show as a normal list.",
+        places: &[("registry", "speed")],
+        // WinUtil WPFTweaksDisableExplorerAutoDiscovery, without deleting saved views.
+        writes: &[RegW {
+            key: "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell",
+            name: "FolderType",
+            dword: false,
+            value: "NotSpecified",
+        }],
+        reboot: false,
+        relog: true,
+    },
+    RegSpec {
+        id: "x-home-recent",
+        name: "Open File Explorer without the recent files list",
+        desc: "File Explorer's start page collects your recent files and frequent folders every time it opens, which can stall it when some are on a slow or missing drive. This leaves them out. Your pinned folders stay.",
+        places: &[("registry", "speed")],
+        writes: &[
+            RegW { key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer", name: "ShowRecent", dword: true, value: "0" },
+            RegW { key: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer", name: "ShowFrequent", dword: true, value: "0" },
+        ],
+        reboot: false,
+        relog: false,
+    },
+    RegSpec {
+        id: "x-service-timeout",
+        name: "Shut down faster when a service hangs",
+        desc: "At shutdown Windows gives background services five seconds to close before it ends them. This gives them two. CAUTION: a database or sync service that needs longer is cut off and can lose what it was writing. Needs a restart.",
+        places: &[("registry", "caution")],
+        writes: &[RegW { key: "HKLM\\SYSTEM\\CurrentControlSet\\Control", name: "WaitToKillServiceTimeout", dword: false, value: "2000" }],
+        reboot: true,
+        relog: false,
+    },
     RegSpec {
         id: "x-numlock",
         name: "Num Lock on at sign-in",

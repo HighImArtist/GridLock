@@ -23,6 +23,13 @@ pub const GAMES_TASK: &str = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVers
 pub const DX_PREFS: &str = "HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences";
 pub const DX_GLOBAL: &str = "DirectXUserGlobalSettings";
 
+const DESKTOP: &str = "HKCU\\Control Panel\\Desktop";
+const PREF_MASK: &str = "UserPreferencesMask";
+const REG_BINARY: u32 = 3;
+/// `(byte, bits)` of `UserPreferencesMask`: menu, combo box and list
+/// animations; selection and tooltip fades; animations inside windows.
+const ANIMATION_BITS: &[(usize, u8)] = &[(0, 0x0E), (1, 0x0C), (4, 0x02)];
+
 /// Well-known power scheme GUIDs (`powercfg /l`).
 pub const SCHEME_BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 pub const SCHEME_HIGH_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
@@ -48,6 +55,9 @@ enum Kind {
     /// `DirectXUserGlobalSettings`: a `k=v;` list shared with other settings
     /// (Auto HDR…). Only GridLock's two keys are changed; the rest is kept.
     DxWindowed,
+    /// Fixed values plus the animation bits of `UserPreferencesMask`, a binary
+    /// value that also holds unrelated settings: only those bits are cleared.
+    Animations(Vec<(&'static str, &'static str, Value)>),
     /// Switch the active power scheme to High performance, when it exists.
     HighPerformance { available: Vec<String> },
 }
@@ -85,6 +95,23 @@ impl Tweak for WinTweak {
     fn desired(&self, io: &dyn SystemIo) -> Result<Vec<(Target, Option<Value>)>, Refusal> {
         match &self.kind {
             Kind::Values(v) => Ok(v.iter().map(|(k, n, val)| (reg(k, n), Some(val.clone()))).collect()),
+            Kind::Animations(v) => {
+                let t = reg(DESKTOP, PREF_MASK);
+                let want = match io.read(&t).map_err(Refusal::Unknown)? {
+                    // Not set: Windows' own "best performance" mask.
+                    None => Value::Raw { ty: REG_BINARY, bytes: vec![0x90, 0x12, 0x03, 0x80, 0x10, 0, 0, 0] },
+                    Some(Value::Raw { ty: REG_BINARY, mut bytes }) if bytes.len() >= 5 => {
+                        for (i, bits) in ANIMATION_BITS {
+                            bytes[*i] &= !bits;
+                        }
+                        Value::Raw { ty: REG_BINARY, bytes }
+                    }
+                    Some(_) => return Err(Refusal::Unknown(format!("{t} is not the binary value Windows writes"))),
+                };
+                let mut out: Vec<_> = v.iter().map(|(k, n, val)| (reg(k, n), Some(val.clone()))).collect();
+                out.push((t, Some(want)));
+                Ok(out)
+            }
             Kind::DxWindowed => {
                 let t = reg(DX_PREFS, DX_GLOBAL);
                 let cur = match io.read(&t).map_err(Refusal::Unknown)? {
@@ -177,18 +204,19 @@ fn from_spec(s: &'static RegSpec) -> Box<dyn Tweak> {
     }
     meta.needs_reboot = s.reboot;
     meta.needs_relog = s.relog;
-    let kind = if s.id == "vrr" {
-        Kind::DxWindowed
-    } else {
-        Kind::Values(
-            s.writes
-                .iter()
-                .map(|w| {
-                    let v = if w.dword { Value::U32(w.value.parse().unwrap_or(0)) } else { Value::text(w.value) };
-                    (w.key, w.name, v)
-                })
-                .collect(),
-        )
+    let values = || {
+        s.writes
+            .iter()
+            .map(|w| {
+                let v = if w.dword { Value::U32(w.value.parse().unwrap_or(0)) } else { Value::text(w.value) };
+                (w.key, w.name, v)
+            })
+            .collect()
+    };
+    let kind = match s.id {
+        "vrr" => Kind::DxWindowed,
+        "visualfx" => Kind::Animations(values()),
+        _ => Kind::Values(values()),
     };
     Box::new(WinTweak { meta, kind })
 }
@@ -213,7 +241,7 @@ pub fn catalog(available_schemes: Vec<String>) -> Vec<Box<dyn Tweak>> {
             .place("fps", "power"),
             Kind::HighPerformance { available: available_schemes },
         ),
-        // Security Center hardening switches.
+        // Protection hardening switches.
         t(
             m(
                 "win.sec.smb1-server-off",
@@ -261,12 +289,30 @@ pub fn fps_bundle_ids(dual_ccd_x3d: bool) -> Vec<String> {
     ids
 }
 
-pub const BUNDLES: &[crate::Bundle] = &[crate::Bundle {
-    id: "win.bundle.fps",
-    name: "Boost everything",
-    description: "Turns on the switches that have evidence behind them (Game Mode, background recording off, HAGS) and the High Performance power plan. Rows without a measured gain are left alone. Each change gets its own restore point; Revert all puts every one back. HAGS needs a restart.",
-    tweaks: &[],
-}];
+pub const SNAPPY_ID: &str = "win.bundle.snappy";
+
+pub const BUNDLES: &[crate::Bundle] = &[
+    crate::Bundle {
+        id: "win.bundle.fps",
+        name: "Boost everything",
+        description: "Turns on the switches that have evidence behind them (Game Mode, background recording off, HAGS) and the High Performance power plan. Rows without a measured gain are left alone. Each change gets its own restore point; Revert all puts every one back. HAGS needs a restart.",
+        tweaks: &[],
+    },
+    crate::Bundle {
+        id: SNAPPY_ID,
+        name: "Make Windows snappy",
+        description: "Removes the waits Windows adds to right-click, menus, hovering, sign-in and folders, and turns off animations. Each change gets its own restore point. Sign out and back in once to feel all of it.",
+        tweaks: &[
+            "win.x-classic-menu",
+            "win.rg-menudelay",
+            "win.x-hover",
+            "win.x-thumb-hover",
+            "win.visualfx",
+            "win.rg-startupdelay",
+            "win.x-folder-type",
+        ],
+    },
+];
 
 /// Read a registry value for a check; `None` = not set or unreadable.
 pub type RegReader<'a> = &'a dyn Fn(&str, &str) -> Option<Value>;
@@ -475,7 +521,7 @@ mod tests {
 
     #[test]
     fn every_legacy_registry_row_is_ported() {
-        // 40 System Tweaks + 21 Registry Editor + FPS/NVIDIA rows (shared ids merged).
+        // 40 Switches + 21 Registry + FPS/NVIDIA rows (shared ids merged).
         assert_eq!(REG_TWEAKS.len(), 72);
         let ids: HashSet<&str> = REG_TWEAKS.iter().map(|s| s.id).collect();
         for id in ["tw-ext", "rg-uacdim", "fps-prisep", "hags", "vrr", "tw-brave", "rg-autoend"] {
@@ -531,5 +577,36 @@ mod tests {
         let fw = security_checks(&one).into_iter().find(|c| c.name == "Windows Firewall").unwrap();
         assert_eq!(fw.state, CheckState::Fail);
         assert!(fw.detail.contains("Public"));
+    }
+}
+
+#[cfg(test)]
+mod snappy_tests {
+    use super::*;
+    use crate::winsim::SimWinIo;
+    use gridlock_core::snapshot::SnapshotStore;
+
+    #[test]
+    fn snappy_bundle_applies_and_undoes_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SnapshotStore::open_private(dir.path().join("s.json"));
+        let io = SimWinIo::in_memory();
+        let mask = reg(DESKTOP, PREF_MASK);
+        let before = Value::Raw { ty: REG_BINARY, bytes: vec![0x9E, 0x3E, 0x07, 0x80, 0x12, 0, 0, 0] };
+        io.set(&mask, before.clone());
+        let cat = catalog(Vec::new());
+        let ids = BUNDLES.iter().find(|b| b.id == SNAPPY_ID).unwrap().tweaks;
+        for id in ids {
+            let t = cat.iter().find(|t| t.meta().id == *id).unwrap_or_else(|| panic!("{id} is not in the catalog"));
+            assert_eq!(t.meta().privilege, Privilege::User, "{id}: the bundle needs no administrator");
+            t.apply(&io, &store).unwrap();
+        }
+        // Only the animation bits change: the best-performance bytes plus the cursor shadow Windows had on.
+        assert_eq!(io.get(&mask), Some(Value::Raw { ty: REG_BINARY, bytes: vec![0x90, 0x32, 0x07, 0x80, 0x10, 0, 0, 0] }));
+        for id in ids {
+            cat.iter().find(|t| t.meta().id == *id).unwrap().rollback(&io, &store).unwrap();
+        }
+        assert_eq!(io.get(&mask), Some(before));
+        assert_eq!(io.reg("HKCU\\Control Panel\\Desktop", "MenuShowDelay"), None);
     }
 }

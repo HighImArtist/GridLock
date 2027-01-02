@@ -1,4 +1,4 @@
-//! Installed Store (Appx) packages and the winget tool for the DeBloater
+//! Installed Store (Appx) packages and the winget tool for the Apps
 //! (read-only).
 
 use std::collections::HashSet;

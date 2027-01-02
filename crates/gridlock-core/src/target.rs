@@ -98,6 +98,7 @@ impl fmt::Display for Target {
             Target::PowerProfile => write!(f, "power profile"),
             Target::NftTable { family, name } => write!(f, "nftables table {family} {name}"),
             Target::NvidiaPowerLimit { uuid } => write!(f, "NVIDIA power limit ({uuid})"),
+            Target::Registry { key, name } if name.is_empty() => write!(f, "{key}\\(Default)"),
             Target::Registry { key, name } => write!(f, "{key}\\{name}"),
             Target::WindowsPowerScheme => write!(f, "active power scheme"),
             Target::WindowsPowerSetting { setting, ac, .. } => {

@@ -1,6 +1,6 @@
 //! Live checks on a real Windows machine.
 //!
-//! `program_remove_round_trip`: the DeBloater's "Installed programs" (every
+//! `program_remove_round_trip`: the Apps's "Installed programs" (every
 //! program in Settings > Apps) and its Remove, through GridLock's own action.
 //! It adds throwaway entries whose "uninstaller" deletes the entry again: one
 //! for this user, one for the whole PC (started with an admin request), one
@@ -114,7 +114,7 @@ fn program_remove_round_trip() {
     println!("LIVE program remove round trip passed");
 }
 
-/// VPN Manager on real Windows with WireGuard for Windows: import, connect
+/// VPN on real Windows with WireGuard for Windows: import, connect
 /// (the tunnel service runs), disconnect, forget. The server in the config
 /// does not exist, so no traffic flows; "Block untunneled traffic" is left
 /// off here because it would cut this machine off from the network.
@@ -178,7 +178,7 @@ fn vpn_tunnel_round_trip() {
     assert!(r.ok, "{}", r.message);
     wait_for("the tunnel service runs", &|| service().contains("RUNNING"));
     wait_for("GridLock shows the tunnel as up", &|| p.vpn_status().interfaces.iter().any(|i| i.name == NAME));
-    println!("LIVE tunnel service: RUNNING, and VPN Manager lists it as up");
+    println!("LIVE tunnel service: RUNNING, and VPN lists it as up");
     let r = ask(Request::VpnForget { name: NAME.into() }, None);
     assert!(!r.ok, "a connected tunnel can't be forgotten: {}", r.message);
 

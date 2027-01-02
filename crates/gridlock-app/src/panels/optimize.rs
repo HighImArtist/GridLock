@@ -1,5 +1,5 @@
-//! Optimization: System Tweaks, Restore Points, Registry Editor, Network &
-//! Latency, Game FPS Boost, DeBloater.
+//! Optimization: Switches, Undo, Registry, Network &
+//! Latency, Game boost, Apps.
 
 use super::*;
 use crate::app::{Action, GridLockApp, Panel};
@@ -9,6 +9,10 @@ use gridlock_core::target::show;
 
 const TIERS: &[(&str, &str)] = &[
     ("desktop", "How the desktop looks and behaves. Your own account's settings, nothing system-wide."),
+    (
+        "speed",
+        "Waits and extra work Windows adds to everyday clicks. Make Windows snappy turns on the recommended ones; each can be switched off again.",
+    ),
     ("safe", "Nothing here can break anything."),
     ("advanced", "Changes how the system behaves in ways most people want."),
     ("caution", "Each of these gives something up. Read the description first."),
@@ -27,9 +31,9 @@ fn with_content(app: &GridLockApp, panel: &str, items: &[(&'static str, &'static
     if v.is_empty() { items.to_vec() } else { v }
 }
 
-// System Tweaks
+// Switches
 pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
-    page_header(ui, "System Tweaks", "Each switch shows exactly what it will change first. Off puts back the value GridLock saved.");
+    page_header(ui, "Switches", "Each switch shows exactly what it will change first. Off puts back the value GridLock saved.");
     app.banners(ui);
     if app.scan.is_none() {
         loading(ui, "Reading the system");
@@ -66,9 +70,9 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 card_sub(
                     ui,
                     if cfg!(windows) {
-                        "Installs a hand-picked app through winget by its exact package id. The full catalog is in DeBloater → App installer."
+                        "Installs a hand-picked app through winget by its exact package id. The full catalog is in Apps, Install."
                     } else {
-                        "Installs a hand-picked app from Flathub for your account only (no admin needed). The full catalog is in DeBloater → App installer."
+                        "Installs a hand-picked app from Flathub for your account only (no admin needed). The full catalog is in Apps, Install."
                     },
                 );
                 action_rows(app, ui, "tweaks", "apps", acts);
@@ -77,13 +81,13 @@ pub fn tweaks(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     }
 }
 
-/// The legacy "Safe with anti-cheat." alert above the switches.
+/// The "Safe with anti-cheat." notice above the switches.
 fn anti_cheat_note(ui: &mut Ui, text: &str) {
     callout_glyph(ui, crate::icons::SHIELD_CHECK, GREEN, "Safe with anti-cheat.", text);
     ui.add_space(10.0);
 }
 
-/// The legacy "Create a System Restore point first" card: Windows' own
+/// The "Create a System Restore point first" card: Windows' own
 /// snapshot on top of GridLock's per-setting undo.
 #[cfg(windows)]
 fn restore_point_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
@@ -103,13 +107,13 @@ fn restore_point_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     ui.add_space(10.0);
 }
 
-// Restore Points
+// Undo
 pub fn restore(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let total = app.scan.as_ref().map_or(0, |s| s.admin_entries.as_ref().map_or(0, Vec::len) + s.user_entries.as_ref().map_or(0, Vec::len));
     let busy = app.busy.is_some();
     let mut ask_all = false;
     let mut refresh = false;
-    page_header_actions(ui, "Restore Points", "Every value GridLock changed, as it was before. Restore one change or everything.", |ui| {
+    page_header_actions(ui, "Undo", "Every value GridLock changed, as it was before. Restore one change or everything.", |ui| {
         ask_all = danger_button(ui, "Restore everything", app.scan.is_some() && total > 0 && !busy).clicked();
         refresh = button(ui, Btn::Quiet, Some(crate::icons::REFRESH_CW), "Refresh", app.scan.is_some() && !busy).clicked();
     });
@@ -230,7 +234,7 @@ fn s_(v: &Value) -> String {
     s(v)
 }
 
-// Registry Editor
+// Registry
 pub fn registry(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
@@ -246,20 +250,75 @@ pub fn registry(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         loading(ui, "Reading the system");
         return;
     }
-    let items = with_content(app, "registry", &[("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution")]);
+    let items = with_content(app, "registry", &[("speed", "Speed"), ("safe", "Safe"), ("advanced", "Advanced"), ("caution", "Caution")]);
     let items = &items[..];
     let t = tabs(ui, app, Panel::Registry, items, acts);
+    if t == "speed" {
+        snappy_card(app, ui, acts);
+    }
     let note = TIERS.iter().find(|(id, _)| *id == t).map_or("", |(_, n)| *n);
     let label = items.iter().find(|(id, _)| *id == t).map_or("", |(_, l)| *l);
     tier_section(app, ui, label, tab_icon(t).unwrap_or(crate::icons::FILE_CODE_2), note, "registry", t, acts);
 }
 
-// Network & Latency
+/// The one-click bundle above the Speed switches (Windows only: the bundle
+/// does not exist elsewhere).
+fn snappy_card(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
+    let Some(b) = app.platform.bundles().iter().find(|b| b.name == "Make Windows snappy").copied() else { return };
+    let ids = app.platform.bundle_ids(&b);
+    let held: Vec<String> = ids.iter().filter(|id| app.tweak(id).is_some_and(|t| t.has_snapshot)).cloned().collect();
+    let on = ids.iter().filter(|id| app.tweak(id).is_some_and(|t| matches!(t.detection, gridlock_core::tweak::Detection::Applied))).count();
+    card(ui, |ui| {
+        row_icon(ui, crate::icons::ZAP, accent(), &format!("{} · {on}/{} on", b.name, ids.len()), b.description, |ui| {
+            if button(ui, Btn::Primary, Some(crate::icons::ZAP), b.name, app.busy.is_none()).clicked() {
+                acts.push(Action::OpenBundle(b.id.to_string()));
+            }
+            revert_bundle_button(app, ui, acts, Some(b), &held, "Put these settings back exactly as they were");
+        });
+    });
+    ui.add_space(10.0);
+}
+
+// Connection
+
 pub fn latency(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     crate::panels::latency::show(app, ui, acts);
 }
 
-// Game FPS Boost
+// Game boost
+
+fn revert_bundle_button(
+    app: &GridLockApp,
+    ui: &mut Ui,
+    acts: &mut Vec<Action>,
+    bundle: Option<gridlock_platform::Bundle>,
+    held: &[String],
+    hint: &str,
+) {
+    let busy = app.busy.is_some();
+    let ready = app.scan.is_some();
+    if button(ui, Btn::Ghost, Some(crate::icons::ROTATE_CCW), "Revert all", ready && !busy && !held.is_empty())
+        .on_hover_text(hint)
+        .clicked()
+        && let Some(b) = bundle
+    {
+        let id = b.id.to_string();
+        let admin_held = held.iter().any(|h| app.tweak(h).is_some_and(|t| t.privilege == gridlock_core::tweak::Privilege::Admin));
+        acts.push(Action::Job(
+            "reverting".into(),
+            None,
+            Box::new(move |p| {
+                let user = gridlock_platform::rollback_bundle(p, &id, &p.user_store());
+                if !admin_held {
+                    return user;
+                }
+                let admin = p.run_admin(Request::RollbackBundle { id }, None);
+                Response { ok: user.ok && admin.ok, message: format!("{} / {}", admin.message, user.message), detail: Value::Null }
+            }),
+        ));
+    }
+}
+
 const FPS_SECTIONS: &[(&str, &str)] = &[
     ("pipeline", "Game recording and fullscreen"),
     ("scheduler", "Processor and network priority"),
@@ -277,7 +336,7 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     let ready = app.scan.is_some();
     page_header_actions(
         ui,
-        "Game FPS Boost",
+        "Game boost",
         "Every switch says what tests actually show for it. Boost everything turns on only the ones with evidence; each is reversible on its own.",
         |ui| {
             if let Some(b) = bundle
@@ -285,26 +344,7 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             {
                 acts.push(Action::OpenBundle(b.id.to_string()));
             }
-            if button(ui, Btn::Ghost, Some(crate::icons::ROTATE_CCW), "Revert all", ready && !busy && !held.is_empty())
-                .on_hover_text("Put every setting on this page back exactly as it was")
-                .clicked()
-                && let Some(b) = bundle
-            {
-                let id = b.id.to_string();
-                let admin_held = held.iter().any(|h| app.tweak(h).is_some_and(|t| t.privilege == gridlock_core::tweak::Privilege::Admin));
-                acts.push(Action::Job(
-                    "reverting".into(),
-                    None,
-                    Box::new(move |p| {
-                        let user = gridlock_platform::rollback_bundle(p, &id, &p.user_store());
-                        if !admin_held {
-                            return user;
-                        }
-                        let admin = p.run_admin(Request::RollbackBundle { id }, None);
-                        Response { ok: user.ok && admin.ok, message: format!("{} / {}", admin.message, user.message), detail: Value::Null }
-                    }),
-                ));
-            }
+            revert_bundle_button(app, ui, acts, bundle, &held, "Put every setting on this page back exactly as it was");
         },
     );
     app.banners(ui);
@@ -372,7 +412,7 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             |ui| {
                 card_sub(
                     ui,
-                    "Widely recommended, and the old GridLock had them. Checked against vendor documentation and published tests, none of them shows more FPS. They are harmless and stay available as switches, but Boost everything leaves them alone.",
+                    "Often recommended. Checked against vendor documentation and published tests, none of them shows more FPS. They are harmless and stay available as switches, but Boost everything leaves them alone.",
                 );
                 for t in &unproven {
                     tweak_row_ev(app, ui, t, acts, true);
@@ -392,7 +432,7 @@ pub fn fps(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     crate::panels::proofrun::section(app, ui, "fps-boost", "FPS Boost", acts);
 }
 
-// DeBloater
+// Apps
 /// `512 MB` / `1.2 GB` from Settings' size estimate in KB.
 #[cfg(windows)]
 fn size_kb(kb: u64) -> String {
@@ -490,7 +530,7 @@ fn installed_programs(app: &GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
 pub fn debloat(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header(
         ui,
-        "DeBloater",
+        "Apps",
         if cfg!(windows) {
             "Remove preinstalled Store apps you don't use, uninstall any program from Settings > Apps, or install trusted ones."
         } else {

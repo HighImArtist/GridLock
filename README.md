@@ -21,12 +21,12 @@ for and what to keep in mind.
 
 <table>
   <tr>
-    <td width="50%" align="center"><a href="docs/fps-boost.webp"><img src="docs/fps-boost.webp" alt="Game FPS Boost: every switch says what tests show for it"></a><br><sub>Game FPS Boost: every switch says what tests show for it</sub></td>
-    <td width="50%" align="center"><a href="docs/vpn.webp"><img src="docs/vpn.webp" alt="VPN Manager: tunnels, locations and the kill switch"></a><br><sub>VPN Manager: tunnels, locations and the kill switch</sub></td>
+    <td width="50%" align="center"><a href="docs/fps-boost.webp"><img src="docs/fps-boost.webp" alt="Game boost: every switch says what tests show for it"></a><br><sub>Game boost: every switch says what tests show for it</sub></td>
+    <td width="50%" align="center"><a href="docs/vpn.webp"><img src="docs/vpn.webp" alt="VPN: tunnels, locations and the kill switch"></a><br><sub>VPN: tunnels, locations and the kill switch</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><a href="docs/dashboard.webp"><img src="docs/dashboard.webp" alt="Dashboard"></a><br><sub>Dashboard</sub></td>
-    <td width="50%" align="center"><a href="docs/displays.webp"><img src="docs/displays.webp" alt="Display &amp; Monitors"></a><br><sub>Display &amp; Monitors</sub></td>
+    <td width="50%" align="center"><a href="docs/dashboard.webp"><img src="docs/dashboard.webp" alt="Overview"></a><br><sub>Overview</sub></td>
+    <td width="50%" align="center"><a href="docs/displays.webp"><img src="docs/displays.webp" alt="Screens"></a><br><sub>Screens</sub></td>
   </tr>
 </table>
 
@@ -36,24 +36,24 @@ for and what to keep in mind.
 
 | Module | What it does |
 |---|---|
-| **Dashboard** | Live CPU, RAM and GPU metrics, protection summary, hardening score, recent events |
-| **System Monitor** | Grouped process table with filter, sort and a protected-process gate on kill |
-| **Security Center** | Posture checks, hardening switches, hardening score; Defender scans on Windows, ClamAV on Linux |
+| **Overview** | Live CPU, RAM and GPU metrics, protection summary, hardening score, recent events |
+| **What's running** | Grouped process table with filter, sort and a protected-process gate on kill |
+| **Protection** | Posture checks, hardening switches, hardening score; Defender scans on Windows, ClamAV on Linux |
 | **Download safety** | Watches new downloads, layered verdict and quarantine, optional VirusTotal (your own key, kept in the OS credential store) |
-| **VPN Manager** | WireGuard tunnels, ping-ranked locations, kill switch (nftables on Linux; on Windows WireGuard's block-untunneled, which only blocks while the tunnel is connected) |
-| **NVIDIA Optimizer** | Latency and image-quality levers, GPU selector, driver info, before/after FPS proof |
-| **AMD Optimizer** | Linux: amdgpu performance level, power profile and cap, X3D cache mode, EPP. Windows: detection, Ryzen core parking, ULPS |
-| **Overclock Suite** | Hardware-scanned, clamped GPU profiles and throttle status; out-of-range input is refused, never silently clamped |
-| **System Tweaks** | Windows: allowlisted registry catalog. Linux: runtime tweaks (power profile, swappiness, split-lock, I/O scheduler, sysctl hardening, ...) and KDE Plasma desktop switches |
-| **FPS Boost** | Every switch labelled with what tests show for it ([EVIDENCE.md](EVIDENCE.md)); "Boost everything" turns on only the ones with evidence, one restore point per tweak |
-| **Game Profiles** | Settings bound to one game. Linux: Steam and Heroic games with per-game GameMode, MangoHud, NVIDIA Smooth Motion and threaded OpenGL, plus gaming readiness checks. Windows: per-game graphics card and fullscreen optimizations |
-| **MSI / IRQ Affinity** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
-| **DeBloater** | Windows: curated Appx removal, winget installer, and removal of any program in Settings > Apps with its own uninstaller (runtimes, Edge, WSL, WireGuard, the graphics driver and GridLock itself are protected). Linux: curated Flatpak, Snap and APT |
-| **Restore Points** | Undo for every change, per bundle or everything at once |
-| **Troubleshooter** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux. NVIDIA driver updates: on Windows NVIDIA's newest driver, downloaded from NVIDIA and signature-checked before its installer opens; on Linux the driver packages of your distribution |
-| **Display & Monitors** | Resolution, refresh rate, primary display, HDR; layout changes revert after 15 s unless kept |
-| **Network & Latency** | Bufferbloat test with grades and history, suggested fixes, A/B game-path test |
-| **Theme Builder** | Live accent recolor |
+| **VPN** | WireGuard tunnels, ping-ranked locations, kill switch (nftables on Linux; on Windows WireGuard's block-untunneled, which only blocks while the tunnel is connected) |
+| **NVIDIA** | Latency and image-quality levers, GPU selector, driver info, before/after FPS proof |
+| **AMD** | Linux: amdgpu performance level, power profile and cap, X3D cache mode, EPP. Windows: detection, Ryzen core parking, ULPS |
+| **Clocks and fans** | Hardware-scanned, clamped GPU profiles and throttle status; out-of-range input is refused, never silently clamped |
+| **Switches** | Windows: allowlisted registry catalog, plus a Speed tab on the Registry page with a one-click "Make Windows snappy" (instant right-click menu, no menu and hover delays, no animations, faster folders). Linux: runtime tweaks (power profile, swappiness, split-lock, I/O scheduler, sysctl hardening, ...) and KDE Plasma desktop switches |
+| **Game boost** | Every switch labelled with what tests show for it ([EVIDENCE.md](EVIDENCE.md)); "Boost everything" turns on only the ones with evidence, one restore point per tweak |
+| **My games** | Settings bound to one game. Linux: Steam and Heroic games with per-game GameMode, MangoHud, NVIDIA Smooth Motion and threaded OpenGL, plus gaming readiness checks. Windows: per-game graphics card and fullscreen optimizations |
+| **Interrupts** | Windows: per-device MSI mode (anti-cheat gated) and interrupt pinning. Linux: IRQ affinity |
+| **Apps** | Windows: curated Appx removal, winget installer, and removal of any program in Settings > Apps with its own uninstaller (runtimes, Edge, WSL, WireGuard, the graphics driver and GridLock itself are protected). Linux: curated Flatpak, Snap and APT |
+| **Undo** | Undo for every change, per bundle or everything at once |
+| **Fix problems** | Diagnose and repair: sfc, DISM, chkdsk, netsh on Windows; journal, failed units, firmware on Linux. NVIDIA driver updates: on Windows NVIDIA's newest driver, downloaded from NVIDIA and signature-checked before its installer opens; on Linux the driver packages of your distribution |
+| **Screens** | Resolution, refresh rate, primary display, HDR; layout changes revert after 15 s unless kept |
+| **Connection** | Bufferbloat test with grades and history, suggested fixes, A/B game-path test |
+| **Colours** | A colour for each part, or one for all of it |
 | **Updates** | Checks GitHub for a new version over HTTPS (at start and every six hours, can be switched off) and installs it in one click, only when its signature matches GridLock's release key |
 
 ## How it stays safe
@@ -131,7 +131,7 @@ curl -fsSL https://raw.githubusercontent.com/HighImArtist/GridLock/main/install.
 ```
 
 Uninstalling keeps your restore points (`/var/lib/gridlock`, `ProgramData\GridLock`),
-so undo your changes from **Restore Points** in the app first. Without the helper
+so undo your changes from **Undo** in the app first. Without the helper
 the app still runs: monitoring, checks and per-user changes work, and admin
 changes say why they are unavailable.
 

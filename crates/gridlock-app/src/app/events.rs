@@ -28,7 +28,15 @@ impl GridLockApp {
         self.drain_interceptor();
         self.sample_system();
         self.sample_gpus(ctx);
-        ctx.request_repaint_after(Duration::from_secs(1));
+        // Numbers that move are only on some pages; elsewhere a look now and then is for the download check.
+        let counting = matches!(self.dialog, Some(Dialog::KeepDisplay { .. }));
+        let secs = if counting || self.panel == Panel::Sysmon || self.gpu_shown() { 1 } else { 3 };
+        ctx.request_repaint_after(Duration::from_secs(secs));
+    }
+
+    /// The open page shows the graphics card's numbers.
+    fn gpu_shown(&self) -> bool {
+        matches!(self.panel, Panel::Dashboard | Panel::Overclock | Panel::Nvidia | Panel::Amd | Panel::Sysmon)
     }
 
     fn on_scanned(&mut self, s: Box<Scan>) {
@@ -90,7 +98,7 @@ impl GridLockApp {
         self.rescan(ctx);
     }
 
-    /// EXE Interceptor verdicts arrive from its workers.
+    /// Downloads verdicts arrive from its workers.
     fn drain_interceptor(&mut self) {
         for e in gridlock_platform::scan::interceptor::drain() {
             let when = SystemTime::UNIX_EPOCH + Duration::from_secs(e.when);
@@ -139,9 +147,8 @@ impl GridLockApp {
     }
 
     fn sample_gpus(&mut self, ctx: &egui::Context) {
-        let gpu_visible = matches!(self.panel, Panel::Dashboard | Panel::Overclock | Panel::Nvidia | Panel::Amd | Panel::Sysmon);
         let due = self.last_telemetry.is_none_or(|t| t.elapsed() >= Duration::from_secs(2));
-        if gpu_visible
+        if self.gpu_shown()
             && due
             && !self.telemetry_inflight
             && let Some(gpus) = self.scan.as_ref().map(|s| s.gpus.clone())

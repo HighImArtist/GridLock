@@ -1,4 +1,4 @@
-//! Network & Latency: connection detection and the switches the panel offers
+//! Connection: connection detection and the switches the panel offers
 //! (legacy `latency_detect` / `latency_apply`).
 //!
 //! Windows switches: Delivery Optimization caps (lever on two policy

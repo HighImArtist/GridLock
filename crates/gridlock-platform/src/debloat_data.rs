@@ -1,4 +1,4 @@
-//! GENERATED: the legacy DeBloater data (src-tauri/src/debloat.rs), copied verbatim.
+//! GENERATED: the legacy Apps data (src-tauri/src/debloat.rs), copied verbatim.
 //! (appx family, friendly name, explanation, part of one-click Auto-delete)
 pub const REMOVABLE: &[(&str, &str, &str, bool)] = &[
     (

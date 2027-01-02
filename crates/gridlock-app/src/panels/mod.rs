@@ -1,5 +1,5 @@
-//! The 19 panels (the legacy 18 and Game Profiles) and the parts they share: tweak rows,
-//! lever editors, action rows, tabs, findings, small formatting helpers.
+//! The tools' pages and the parts they share: setting rows, value editors, action rows, tabs, findings and small
+//! formatting helpers.
 
 pub mod displays;
 pub mod games;
@@ -43,7 +43,7 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
         Panel::Games => games::page(app, ui, acts),
         Panel::Debloat => optimize::debloat(app, ui, acts),
         Panel::Troubleshoot => repair::troubleshoot(app, ui, acts),
-        Panel::Theme => repair::theme(app, ui, acts),
+        Panel::Theme => repair::theme(ui, acts),
         Panel::Updates => repair::updates(app, ui, acts),
     }
 }
@@ -51,6 +51,7 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
 /// A tweak placement → the tab that shows it (palette navigation).
 pub fn tab_for(panel: &str, group: &str) -> Option<&'static str> {
     Some(match (panel, group) {
+        ("registry", "speed") => "speed",
         ("tweaks" | "registry", "safe") => "safe",
         ("tweaks" | "registry", "advanced") => "advanced",
         ("tweaks" | "registry", "caution") => "caution",
@@ -85,11 +86,6 @@ pub fn fmt_time(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", rem / 3600, (rem % 3600) / 60)
 }
 
-pub fn fmt_uptime(secs: u64) -> String {
-    let (d, h, m) = (secs / 86_400, (secs % 86_400) / 3600, (secs % 3600) / 60);
-    if d > 0 { format!("{d}d {h}h") } else { format!("{h}h {m:02}m") }
-}
-
 pub fn s(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -108,7 +104,7 @@ pub fn list(v: &Value) -> Vec<Value> {
 
 pub fn loading(ui: &mut Ui, what: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(format!("{what}…")).size(12.0).color(TEXT3));
+    ui.label(RichText::new(format!("{what}…")).size(13.5).color(TEXT3));
 }
 
 /// A `{ok:false, error}` value as a callout; true when it was one.
@@ -140,9 +136,9 @@ pub fn check_rows(ui: &mut Ui, checks: &[Check]) {
 }
 
 pub fn score_line(s: &gridlock_platform::Score) -> String {
-    let mut t = format!("{} pass, {} to check, {} off", s.pass, s.warn, s.fail);
+    let mut t = format!("{} on, {} to check, {} off", s.pass, s.warn, s.fail);
     if s.unknown > 0 {
-        t.push_str(&format!(", {} couldn't be read (not counted as passing)", s.unknown));
+        t.push_str(&format!(", {} couldn't be read", s.unknown));
     }
     t
 }
@@ -173,10 +169,11 @@ pub fn severity_color(sev: &str) -> Color32 {
     }
 }
 
-/// The icon a tab id had in the old app (`.seg` buttons carry a 14px icon).
+/// The icon of a tab.
 fn tab_icon(id: &str) -> Option<&'static str> {
     use crate::icons::*;
     Some(match id {
+        "speed" => ZAP,
         "safe" => SHIELD_CHECK,
         "advanced" => SLIDERS_HORIZONTAL,
         "caution" => TRIANGLE_ALERT,
@@ -202,7 +199,7 @@ fn tab_icon(id: &str) -> Option<&'static str> {
     })
 }
 
-/// Segmented tabs (`.seg`); returns the selected id.
+/// A page's tabs; gives the id of the open one.
 pub fn tabs(ui: &mut Ui, app: &GridLockApp, panel: Panel, items: &[(&'static str, &str)], acts: &mut Vec<Action>) -> &'static str {
     let cur = app.tab(panel, items[0].0);
     let cur = if items.iter().any(|(id, _)| *id == cur) { cur } else { items[0].0 };
@@ -213,10 +210,8 @@ pub fn tabs(ui: &mut Ui, app: &GridLockApp, panel: Panel, items: &[(&'static str
     cur
 }
 
-/// A small 0–100 line chart (`.sm-spark`): a 1.25px line over an 8% fill,
-/// no frame.
-pub fn sparkline(ui: &mut Ui, values: &std::collections::VecDeque<f32>, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
+/// The last minute of a 0 to 100 number, as a filled shape along the foot of a tile.
+pub fn sparkline(p: &egui::Painter, rect: egui::Rect, values: &std::collections::VecDeque<f32>, color: Color32) {
     if values.len() < 2 {
         return;
     }
@@ -227,17 +222,32 @@ pub fn sparkline(ui: &mut Ui, values: &std::collections::VecDeque<f32>, color: C
         .enumerate()
         .map(|(i, v)| {
             let x = rect.left() + (off + i as f32) / n * rect.width();
-            let y = rect.bottom() - 1.0 - (v.clamp(0.0, 100.0) / 100.0) * (rect.height() - 2.0);
-            egui::pos2(x, y)
+            egui::pos2(x, rect.bottom() - 2.0 - (v.clamp(0.0, 100.0) / 100.0) * (rect.height() - 4.0))
         })
         .collect();
-    let p = ui.painter();
-    let fill = color.gamma_multiply(0.08);
-    for w in pts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        p.add(egui::Shape::convex_polygon(vec![a, b, egui::pos2(b.x, rect.bottom()), egui::pos2(a.x, rect.bottom())], fill, Stroke::NONE));
+    let mut m = egui::Mesh::default();
+    for (i, at) in pts.iter().enumerate() {
+        m.colored_vertex(*at, color.gamma_multiply(0.26));
+        m.colored_vertex(egui::pos2(at.x, rect.bottom()), color.gamma_multiply(0.04));
+        if i > 0 {
+            let k = i as u32 * 2;
+            m.add_triangle(k - 2, k - 1, k);
+            m.add_triangle(k - 1, k, k + 1);
+        }
     }
-    p.add(egui::Shape::line(pts, Stroke::new(1.25, color)));
+    // the tile's corners are round: the shape stays inside them
+    p.with_clip_rect(rect.shrink2(egui::vec2(6.0, 0.0))).add(m);
+    p.with_clip_rect(rect.shrink2(egui::vec2(6.0, 0.0))).add(egui::Shape::line(pts, Stroke::new(2.0, color)));
+}
+
+/// The first sentence of a description: what a row shows. The rest is a click away.
+pub fn first_sentence(text: &str) -> &str {
+    let line = text.lines().next().unwrap_or("");
+    let end = line.match_indices(". ").map(|(i, _)| i).find(|i| {
+        let word = line[..*i].rsplit(' ').next().unwrap_or("");
+        !matches!(word, "e.g" | "i.e" | "etc" | "vs") && line[*i + 2..].starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit())
+    });
+    end.map_or(line, |i| &line[..=i])
 }
 
 // Tweaks
@@ -245,12 +255,8 @@ fn state_of(t: &TweakView) -> (String, Color32, bool, Option<String>) {
     // (tag, colour, switch on?, reason under the description)
     match &t.detection {
         Detection::Applied if t.has_snapshot => ("on".into(), GREEN, true, None),
-        Detection::Applied => {
-            ("on · already set".into(), TEXT2, true, Some("Already set on this system, not by GridLock — nothing to undo.".into()))
-        }
-        Detection::NotApplied { pending, total } if pending < total => {
-            (format!("partly · {}/{total}", total - pending), ORANGE, false, None)
-        }
+        Detection::Applied => ("already on".into(), TEXT2, true, Some("It was on before GridLock, so there is nothing to undo.".into())),
+        Detection::NotApplied { pending, total } if pending < total => (format!("{} of {total} on", total - pending), ORANGE, false, None),
         Detection::NotApplied { .. } => ("off".into(), TEXT3, false, None),
         Detection::Refused { refusal } => refusal_state(refusal),
     }
@@ -258,27 +264,28 @@ fn state_of(t: &TweakView) -> (String, Color32, bool, Option<String>) {
 
 fn refusal_state(r: &Refusal) -> (String, Color32, bool, Option<String>) {
     match r {
-        Refusal::Unsupported(r) => ("not supported".into(), TEXT3, false, Some(r.clone())),
+        Refusal::Unsupported(r) => ("not on this PC".into(), TEXT3, false, Some(r.clone())),
         Refusal::Conflict(r) => ("managed elsewhere".into(), ORANGE, false, Some(r.clone())),
-        Refusal::Unknown(r) => ("can't verify".into(), RED, false, Some(r.clone())),
+        Refusal::Unknown(r) => ("can't be read".into(), RED, false, Some(r.clone())),
         Refusal::NotAllowed(r) => ("blocked".into(), RED, false, Some(r.clone())),
     }
 }
 
-fn meta_line(tier: Tier, privilege: Privilege, persistence: Persistence, reboot: bool, relog: bool) -> String {
-    let mut meta = vec![match tier {
-        Tier::Safe => "safe",
-        Tier::Advanced => "advanced",
-        Tier::Caution => "caution",
+/// Who it is for and how long it lasts, as sentences for the explanation.
+fn terms(tier: Tier, privilege: Privilege, persistence: Persistence, reboot: bool, relog: bool) -> String {
+    let mut v = vec![match tier {
+        Tier::Safe => "Safe: it can't break anything.",
+        Tier::Advanced => "For people who know they want it.",
+        Tier::Caution => "It gives something up: read the text first.",
     }];
-    meta.push(if privilege == Privilege::Admin { "needs admin" } else { "no admin needed" });
-    meta.push(if persistence == Persistence::UntilReboot { "resets on reboot" } else { "persists" });
+    v.push(if privilege == Privilege::Admin { "It asks for your password." } else { "It needs no password." });
+    v.push(if persistence == Persistence::UntilReboot { "It lasts until the PC restarts." } else { "It stays after a restart." });
     if reboot {
-        meta.push("restart to apply");
+        v.push("It works after a restart.");
     } else if relog {
-        meta.push("sign out to apply");
+        v.push("It works after you sign in again.");
     }
-    meta.join(" · ")
+    v.join(" ")
 }
 
 /// The longer explanation for the thing with this id (a switch, lever,
@@ -311,11 +318,15 @@ fn undo_text(lever: bool, persistence: Persistence) -> String {
     s
 }
 
-fn more_for_tweak(t: &TweakView, evidence_inline: bool) -> Vec<(&'static str, String)> {
+fn more_for_tweak(t: &TweakView) -> Vec<(&'static str, String)> {
     let mut v = more_for(&t.id);
-    if !evidence_inline && let Some(e) = gridlock_platform::evidence::of(&t.id) {
+    if first_sentence(&t.desc) != t.desc {
+        v.push(("In full", t.desc.clone()));
+    }
+    if let Some(e) = gridlock_platform::evidence::of(&t.id) {
         v.push(("What tests show", format!("{} Source: {}.", e.finding, e.source)));
     }
+    v.push(("Good to know", terms(t.tier, t.privilege, t.persistence, t.needs_reboot, t.needs_relog)));
     if !t.changes.is_empty() {
         v.push(("What changes on this PC", t.changes.join("\n")));
     }
@@ -327,24 +338,18 @@ pub fn tweak_row(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<A
     tweak_row_ev(app, ui, t, acts, false);
 }
 
-/// A tweak row; with `evidence` it also carries what tests show about it
-/// (`gridlock_platform::evidence`): a tag after the name and the finding with
-/// its source under the description. Used on Game FPS Boost.
+/// A setting's row: its name, one sentence and the switch. With `evidence` it
+/// also says how well tests back it. All the rest opens with a click on the
+/// text.
 pub fn tweak_row_ev(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Vec<Action>, evidence: bool) {
     use gridlock_platform::evidence::Level;
     let (tag_text, tag_color, on, reason) = state_of(t);
-    let meta = meta_line(t.tier, t.privilege, t.persistence, t.needs_reboot, t.needs_relog);
     let ev = if evidence { gridlock_platform::evidence::of(&t.id) } else { None };
-    let mut desc = t.desc.clone();
-    if let Some(e) = ev {
-        desc.push_str(&format!("\nTested: {} ({})", e.finding, e.source));
-    }
+    let mut desc = first_sentence(&t.desc).to_string();
     if let Some(r) = &reason {
-        desc.push_str("\n→ ");
+        desc.push('\n');
         desc.push_str(r);
     }
-    desc.push('\n');
-    desc.push_str(&meta);
     let helper = app.scan.as_ref().map(|s| s.helper.clone()).unwrap_or(Ok(()));
     let needs_helper = t.privilege == Privilege::Admin && helper.is_err();
     let busy = app.busy.is_some();
@@ -360,7 +365,7 @@ pub fn tweak_row_ev(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Ve
     } else if t.needs_relog {
         tags.push(("sign out".to_string(), TEXT3));
     }
-    row_with(ui, RowSpec { name: &t.name, desc: &desc, tags, more: more_for_tweak(t, ev.is_some()), ..Default::default() }, |ui| {
+    row_with(ui, RowSpec { name: &t.name, desc: &desc, tags, more: more_for_tweak(t), ..Default::default() }, |ui| {
         let can_toggle = !busy
             && !needs_helper
             && match &t.detection {
@@ -373,19 +378,23 @@ pub fn tweak_row_ev(app: &GridLockApp, ui: &mut Ui, t: &TweakView, acts: &mut Ve
         if resp.clicked() {
             acts.push(if on { Action::OpenRestore(t.id.clone()) } else { Action::OpenPreview(t.id.clone()) });
         }
-        tag(ui, &tag_text, tag_color);
+        // plain on and off is what the switch says already
+        if !matches!(tag_text.as_str(), "on" | "off") {
+            tag(ui, &tag_text, tag_color);
+        }
     });
 }
 
-/// Every tweak placed at (panel, group), in catalog order.
+/// The settings of a page's group, the ones this PC can't use last.
 pub fn tweaks_at<'a>(app: &'a GridLockApp, panel: &str, group: &str) -> Vec<&'a TweakView> {
-    app.scan.as_ref().map(|s| s.tweaks.iter().filter(|t| t.shown_in(panel, group)).collect()).unwrap_or_default()
+    let Some(s) = &app.scan else { return Vec::new() };
+    let mut v: Vec<&TweakView> = s.tweaks.iter().filter(|t| t.shown_in(panel, group)).collect();
+    v.sort_by_key(|t| matches!(t.detection, Detection::Refused { refusal: Refusal::Unsupported(_) }));
+    v
 }
 
-/// A section of the tweaks placed at (panel, group); nothing when empty.
-/// One tier as one card (`.card` + `.opt-card-sub`): the tier name with its
-/// icon, the count on the right, what the tier means under the title, then
-/// every switch and lever of the tier; an empty state when there are none.
+/// One tier of a page as a section: what the tier means, then each of its
+/// settings; or that there are none for this system.
 #[allow(clippy::too_many_arguments)]
 pub fn tier_section(
     app: &GridLockApp,
@@ -418,7 +427,7 @@ pub fn tier_section(
                 lever_row(app, ui, l, acts);
             }
             if n == 0 && !gridlock_platform::actions::for_this_os().any(|a| a.panel == panel && a.group == group) {
-                empty(ui, "No tweaks in this tier for this system.");
+                empty(ui, "There are none of these for this system.");
             }
         },
     );
@@ -455,13 +464,13 @@ pub fn levers_at<'a>(app: &'a GridLockApp, panel: &str, group: &str) -> Vec<&'a 
     app.scan.as_ref().map(|s| s.levers.iter().filter(|l| l.shown_in(panel, group)).collect()).unwrap_or_default()
 }
 
-/// The common lever row: an editor for its domain, Preview & apply, and
-/// Restore when GridLock holds the original.
 pub fn more_for_lever(l: &LeverView) -> Vec<(&'static str, String)> {
     let mut v = more_for(&l.id);
-    if !v.is_empty() {
-        v.push(("To undo", undo_text(true, l.persistence)));
+    if first_sentence(&l.desc) != l.desc {
+        v.push(("In full", l.desc.clone()));
     }
+    v.push(("Good to know", terms(l.tier, l.privilege, l.persistence, l.needs_reboot, false)));
+    v.push(("To undo", undo_text(true, l.persistence)));
     v
 }
 
@@ -474,15 +483,12 @@ pub fn lever_row(app: &GridLockApp, ui: &mut Ui, l: &LeverView, acts: &mut Vec<A
 /// Preview & apply and, when GridLock holds the original, Restore.
 pub fn lever_row_with(app: &GridLockApp, ui: &mut Ui, l: &LeverView, icon: Option<(&str, Color32)>, acts: &mut Vec<Action>) {
     let busy = app.busy.is_some();
-    let meta = meta_line(l.tier, l.privilege, l.persistence, l.needs_reboot, false);
-    let mut desc = l.desc.clone();
+    let mut desc = first_sentence(&l.desc).to_string();
     if let Err(r) = &l.domain {
         let (_, _, _, why) = refusal_state(r);
-        desc.push_str("\n→ ");
+        desc.push('\n');
         desc.push_str(&why.unwrap_or_default());
     }
-    desc.push('\n');
-    desc.push_str(&meta);
     let mut tags = Vec::new();
     if l.needs_reboot {
         tags.push(("restart".to_string(), TEXT3));
@@ -497,7 +503,7 @@ pub fn lever_row_with(app: &GridLockApp, ui: &mut Ui, l: &LeverView, icon: Optio
         if let Ok(d) = &l.domain {
             let arg = lever_editor(app, ui, &l.id, d, acts);
             if let Some(a) = arg
-                && ink_button(ui, "Preview & apply", !busy).clicked()
+                && ghost_button(ui, "Preview & apply", !busy).clicked()
             {
                 acts.push(Action::PreviewLever(l.id.clone(), a));
             }
@@ -543,7 +549,7 @@ pub fn lever_editor(app: &GridLockApp, ui: &mut Ui, id: &str, d: &Domain, acts: 
                 }
             }
             let before = on.clone();
-            ui.label(RichText::new("Cores").size(12.0).color(TEXT3));
+            ui.label(RichText::new("Cores").size(13.5).color(TEXT3));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                 for (i, b) in on.iter_mut().enumerate() {
@@ -663,7 +669,7 @@ pub fn action_section(app: &GridLockApp, ui: &mut Ui, title: &str, panel: &str, 
     }
 }
 
-// Findings (Troubleshooter / health checks)
+// Findings (Fix problems / health checks)
 pub fn finding_rows(ui: &mut Ui, findings: &[Value], acts: &mut Vec<Action>, busy: bool) {
     for f in findings {
         let sev = s(&f["severity"]);

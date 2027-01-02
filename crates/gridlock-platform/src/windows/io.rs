@@ -13,7 +13,8 @@ use ::windows::Win32::System::Power::{
 };
 use ::windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_ANY,
-    RRF_SUBKEY_WOW6464KEY, RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+    RRF_SUBKEY_WOW6464KEY, RegCloseKey, RegDeleteKeyExW, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegSetKeyValueW,
 };
 use ::windows::core::{GUID, PCWSTR};
 use gridlock_core::{Refusal, SystemIo, Target, Value};
@@ -111,6 +112,31 @@ pub fn subkey_names(key: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// A class override counts as soon as its key exists, so after its default
+/// value is gone the key and its parent are removed too, if nothing else is in
+/// them.
+fn delete_empty_keys(h: HKEY, sub: &str) {
+    let parent = sub.rsplit_once('\\').map(|(p, _)| p);
+    for path in [Some(sub), parent].into_iter().flatten() {
+        let wpath = wide(path);
+        let mut k = HKEY::default();
+        // SAFETY: NUL-terminated name; `k` is closed below.
+        if unsafe { RegOpenKeyExW(h, PCWSTR(wpath.as_ptr()), Some(0), KEY_READ | KEY_WOW64_64KEY, &mut k) } != ERROR_SUCCESS {
+            return;
+        }
+        let (mut keys, mut values) = (1u32, 1u32);
+        // SAFETY: `k` is open; only the two counts are asked for.
+        let e = unsafe { RegQueryInfoKeyW(k, None, None, None, Some(&mut keys), None, None, Some(&mut values), None, None, None, None) };
+        // SAFETY: `k` was opened above.
+        let _ = unsafe { RegCloseKey(k) };
+        if e != ERROR_SUCCESS || keys != 0 || values != 0 {
+            return;
+        }
+        // SAFETY: NUL-terminated name; the key is empty.
+        let _ = unsafe { RegDeleteKeyExW(h, PCWSTR(wpath.as_ptr()), KEY_WOW64_64KEY.0, Some(0)) };
+    }
+}
+
 fn reg_write(key: &str, name: &str, v: Option<&Value>) -> Result<(), String> {
     let (h, sub) = hive(key)?;
     let (wsub, wname) = (wide(sub), wide(name));
@@ -118,6 +144,9 @@ fn reg_write(key: &str, name: &str, v: Option<&Value>) -> Result<(), String> {
         None => {
             // SAFETY: NUL-terminated strings that outlive the call.
             let e = unsafe { RegDeleteKeyValueW(h, PCWSTR(wsub.as_ptr()), PCWSTR(wname.as_ptr())) };
+            if name.is_empty() && sub.to_ascii_lowercase().starts_with("software\\classes\\clsid\\") {
+                delete_empty_keys(h, sub);
+            }
             if e == ERROR_FILE_NOT_FOUND { ERROR_SUCCESS } else { e }
         }
         Some(v) => {

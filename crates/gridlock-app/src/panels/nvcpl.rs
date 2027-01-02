@@ -1,5 +1,4 @@
-//! NVIDIA Optimizer → Control Panel and GPU selector tabs (legacy
-//! `NvidiaOptimizer.tsx`): the driver's real 3D settings (Windows: NVAPI
+//! NVIDIA, Control Panel and GPU selector tabs: the driver's real 3D settings (Windows: NVAPI
 //! global profile; Linux: GridLock's global application profile), each a
 //! lever with a fixed option list that goes through preview → snapshot →
 //! apply, and the per-app GPU preference.
@@ -72,9 +71,9 @@ pub fn show(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
                 note(
                     ui,
                     if cfg!(windows) {
-                        "The real Control Panel 3D settings, read and written through NVIDIA's driver API — not registry guesses. Options tagged \"perf\" favour performance. Each change is saved to Restore Points first."
+                        "The real Control Panel 3D settings, read and written through NVIDIA's driver API — not registry guesses. Options tagged \"perf\" favour performance. Each change is saved under Undo first."
                     } else {
-                        "Written to NVIDIA's documented application-profile keys, not environment hacks. Options tagged \"perf\" favour performance. Each change is saved to Restore Points first."
+                        "Written to NVIDIA's documented application-profile keys, not environment hacks. Options tagged \"perf\" favour performance. Each change is saved under Undo first."
                     },
                 );
             });
@@ -195,7 +194,7 @@ pub fn gpu_selector(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) 
                 }
                 note(
                     ui,
-                    "Pin an app to the high-performance or power-saving GPU — the same DirectX\\UserGpuPreferences switch Windows' Graphics settings page writes. Each change is saved to Restore Points first.",
+                    "Pin an app to the high-performance or power-saving GPU — the same DirectX\\UserGpuPreferences switch Windows' Graphics settings page writes. Each change is saved under Undo first.",
                 );
                 ui.add_space(6.0);
                 let cur = picked.clone().or_else(|| app.draft("gpupref.path").map(str::to_string)).unwrap_or_default();

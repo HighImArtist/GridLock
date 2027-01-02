@@ -1,4 +1,4 @@
-//! Game Profiles: settings bound to one game instead of the whole PC.
+//! My games: settings bound to one game instead of the whole PC.
 //! Linux: Steam and Heroic games with four per-game options. Windows: two
 //! per-program registry settings for the game's `.exe`.
 
@@ -7,7 +7,7 @@ use super::*;
 pub fn page(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
     page_header_actions(
         ui,
-        "Game Profiles",
+        "My games",
         "Settings that belong to one game instead of the whole PC. Each one says what tests show for it.",
         |ui| {
             if button(ui, Btn::Ghost, Some(crate::icons::REFRESH_CW), "Refresh", app.busy.is_none()).clicked() {
@@ -300,7 +300,7 @@ fn windows(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             pad(ui, |ui| {
                 note(
                     ui,
-                    "Pick the game's own .exe (not its launcher). Both settings below are stored by Windows for that program only, and each change is saved to Restore Points first.",
+                    "Pick the game's own .exe (not its launcher). Both settings below are stored by Windows for that program only, and each change is saved under Undo first.",
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -389,7 +389,7 @@ fn windows(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             row(
                 ui,
                 "Graphics driver settings",
-                "Low latency mode, power mode, shader cache and the rest of the driver's 3D settings are on NVIDIA Optimizer.",
+                "Low latency mode, power mode, shader cache and the rest of the driver's 3D settings are on NVIDIA.",
                 |ui| {
                     if ghost_button(ui, "Open", true).clicked() {
                         acts.push(Action::Nav(Panel::Nvidia));
@@ -401,7 +401,7 @@ fn windows(app: &mut GridLockApp, ui: &mut Ui, acts: &mut Vec<Action>) {
             row(
                 ui,
                 "3D V-Cache per game",
-                "On Ryzen X3D processors with two chip halves, the per-game cache or frequency preference is on AMD Optimizer.",
+                "On Ryzen X3D processors with two chip halves, the per-game cache or frequency preference is on AMD.",
                 |ui| {
                     if ghost_button(ui, "Open", true).clicked() {
                         acts.push(Action::Nav(Panel::Amd));

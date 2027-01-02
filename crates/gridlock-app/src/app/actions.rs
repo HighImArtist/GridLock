@@ -7,6 +7,7 @@ impl GridLockApp {
             match a {
                 Action::Nav(p) => {
                     self.panel = p;
+                    self.last_in.insert(area_of(p).title, p);
                     self.palette = None;
                 }
                 Action::Tab(p, t) => {
@@ -272,12 +273,11 @@ impl GridLockApp {
         });
     }
 
-    fn change_accent(&mut self, ctx: &egui::Context, c: Color32) {
+    fn change_accent(&mut self, ctx: &egui::Context, c: Option<Color32>) {
         set_accent(c);
-        self.accent_draft = c;
         apply_visuals(ctx);
         if let Err(e) = save_accent(c) {
-            self.toast = Some((format!("Accent applied, but couldn't be saved: {e}"), false, Instant::now()));
+            self.toast = Some((format!("The colour is changed, but couldn't be saved: {e}"), false, Instant::now()));
         }
     }
 

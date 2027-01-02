@@ -112,7 +112,7 @@ pub fn query(p: &Platform, key: &str) -> Value {
     }
 }
 
-/// Overclock Suite: limits, profiles and throttle state per NVIDIA GPU.
+/// Clocks and fans: limits, profiles and throttle state per NVIDIA GPU.
 fn oc(p: &Platform) -> Value {
     let mut out = Vec::new();
     for g in p.gpus() {

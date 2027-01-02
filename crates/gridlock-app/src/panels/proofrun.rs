@@ -1,4 +1,4 @@
-//! Before/after FPS proof (legacy `ProofRun.tsx`): capture a baseline with
+//! Before/after FPS proof: capture a baseline with
 //! the game running, apply the lever, capture again in the same spot, and
 //! keep the verdict GridLock derives from the frame data. Windows captures
 //! with PresentMon; Linux reads MangoHud's logs. Shown on FPS Boost, MSI
@@ -102,7 +102,7 @@ pub fn section(app: &mut GridLockApp, ui: &mut Ui, lever: &str, label: &str, act
             } else {
                 "Measure it instead of trusting it. Start the game with MangoHud, click Capture, then press MangoHud's log key in the game (Shift+F2 by default) and again after the set time. Apply the lever and repeat in the same spot. GridLock reads only that program's log, splits each capture into 5-second windows, and calls it a gain only when the change is larger than the run's own ups and downs. One before/after pair is still one sample: repeat it to be sure. FPS and frame pacing are not input lag, and a VSync or frame-rate cap hides any gain."
             })
-            .size(12.0)
+            .size(13.5)
             .color(TEXT3),
         );
         ui.add_space(6.0);
@@ -111,7 +111,7 @@ pub fn section(app: &mut GridLockApp, ui: &mut Ui, lever: &str, label: &str, act
             return;
         }
         if let Some(f) = avail["folder"].as_str() {
-            ui.label(RichText::new(format!("MangoHud logs: {f}")).size(11.0).color(TEXT4));
+            ui.label(RichText::new(format!("MangoHud logs: {f}")).size(12.5).color(TEXT4));
         }
         capture_row(ui, &capture, acts);
         capture_status(ui, &capture);
@@ -127,7 +127,7 @@ fn capture_row(ui: &mut Ui, c: &Capture, acts: &mut Vec<Action>) {
     let locked = busy || phase == "ready";
     let proc_ok = proofrun::valid_process(proc_);
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(if cfg!(windows) { "Game exe" } else { "Program" }).size(12.0).color(TEXT2));
+        ui.label(RichText::new(if cfg!(windows) { "Game exe" } else { "Program" }).size(13.5).color(TEXT2));
         let mut p = proc_.to_string();
         ui.add_enabled(
             !locked,
@@ -139,7 +139,7 @@ fn capture_row(ui: &mut Ui, c: &Capture, acts: &mut Vec<Action>) {
         if p != proc_ {
             acts.push(set_draft(&k("proc"), p));
         }
-        ui.label(RichText::new("Seconds").size(12.0).color(TEXT2));
+        ui.label(RichText::new("Seconds").size(13.5).color(TEXT2));
         let mut s = secs_raw.to_string();
         ui.add_enabled(!locked, egui::TextEdit::singleline(&mut s).desired_width(48.0).char_limit(3));
         if s != secs_raw {
@@ -197,7 +197,7 @@ fn capture_status(ui: &mut Ui, c: &Capture) {
                 "Waiting for a MangoHud log from {}: press the log key in the game now, and again after {secs} seconds.",
                 proc_.trim()
             ))
-            .size(12.0)
+            .size(13.5)
             .color(accent()),
         );
     }

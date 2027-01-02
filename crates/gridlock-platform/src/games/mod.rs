@@ -1,4 +1,4 @@
-//! Game Profiles: settings bound to one game instead of the whole PC.
+//! My games: settings bound to one game instead of the whole PC.
 //!
 //! Linux: the games Steam and Heroic have installed, and four per-game
 //! options written into the launcher's own configuration (Steam launch
@@ -314,7 +314,7 @@ mod linux {
         }
     }
 
-    /// Everything the Game Profiles page shows.
+    /// Everything the My games page shows.
     pub fn report(p: &Platform) -> Report {
         let Some(home) = home(p) else { return Report::default() };
         let f = facts(p);
@@ -368,7 +368,7 @@ mod linux {
         out
     }
 
-    /// The gaming status lines (Dashboard and Game Profiles).
+    /// The gaming status lines (Dashboard and My games).
     pub fn readiness(p: &Platform) -> Vec<crate::Check> {
         use crate::{Check, CheckState};
         let f = facts(p);
@@ -388,10 +388,10 @@ mod linux {
                     "Feral GameMode",
                     CheckState::Warn,
                     &format!(
-                        "installed, but your account is not in the group {g}: GameMode starts, but is not allowed to set the processor to full speed. Add your account on Game Profiles"
+                        "installed, but your account is not in the group {g}: GameMode starts, but is not allowed to set the processor to full speed. Add your account on My games"
                     ),
                 ),
-                None => Check::new("Feral GameMode", CheckState::Pass, "installed; switch it on per game on Game Profiles"),
+                None => Check::new("Feral GameMode", CheckState::Pass, "installed; switch it on per game on My games"),
             },
             (false, n, _) if n > 0 => Check::new(
                 "Feral GameMode",

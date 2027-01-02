@@ -1,4 +1,4 @@
-//! Troubleshooter: the health check ("Diagnose"), driver/firmware lists and
+//! Fix problems: the health check ("Diagnose"), driver/firmware lists and
 //! the gates for argument-taking repairs.
 //!
 //! * Windows: the legacy health check (`windows::diagnose`: blue screens,

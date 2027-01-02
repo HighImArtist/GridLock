@@ -142,7 +142,7 @@ pub const LINUX: &[Explain] = &[
     x(
         "gpu.nvidia.power-max.",
         "Every graphics card has a limit on how much electricity it may draw, and most cards let you raise it a little. With more power available the card can hold its highest speed for longer when a game pushes it hard.",
-        "Cards that are held back by their power limit under load. Overclock Suite shows whether yours is.",
+        "Cards that are held back by their power limit under load. Clocks and fans shows whether yours is.",
         "More heat and fan noise for a gain of a few percent at most. If the card was not held back by its power limit, nothing changes.",
     ),
     x(
@@ -197,7 +197,7 @@ pub const LINUX: &[Explain] = &[
 ];
 
 /// NVIDIA driver settings (both systems), the per-game options and the two
-/// installs on Game Profiles.
+/// installs on My games.
 pub const SETTINGS: &[Explain] = &[
     x(
         "nv.power-mode",
@@ -323,6 +323,6 @@ pub const SETTINGS: &[Explain] = &[
         "linux.gaming.install.mangohud",
         "Installs MangoHud, the overlay that shows frames per second, temperatures and how busy the processor and graphics card are while you play. It comes from your distribution's own software source.",
         "It is needed before the MangoHud switch of a game does anything.",
-        "Launchers installed as Flatpak or snap cannot see it; they need their own copy, which Game Profiles tells you about. You remove it with your package manager.",
+        "Launchers installed as Flatpak or snap cannot see it; they need their own copy, which My games tells you about. You remove it with your package manager.",
     ),
 ];

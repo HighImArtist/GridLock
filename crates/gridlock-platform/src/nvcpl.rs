@@ -1,5 +1,5 @@
 //! NVIDIA Control Panel settings (legacy `nvapi.rs` catalog + the
-//! NVIDIA Optimizer's Control Panel and GPU-selector tabs).
+//! NVIDIA's Control Panel and GPU-selector tabs).
 //!
 //! Windows: the real 3D settings of the driver's global profile through
 //! NVAPI DRS (`Target::NvDrs`), each a lever with a fixed option list, plus
@@ -348,7 +348,7 @@ pub fn catalog(p: &Platform, gpus: &[gridlock_gpu::GpuInfo]) -> crate::latency::
             meta: meta(
                 "win.nvcpl.perf-levers",
                 "Power management: prefer max performance · Low latency mode: on",
-                "Holds GPU clocks high between frames (fewer 1%-low stutters) and caps the render queue to one frame. Both are captured to Restore Points first, so this reverts cleanly — prove it with a before/after FPS capture.",
+                "Holds GPU clocks high between frames (fewer 1%-low stutters) and caps the render queue to one frame. Both are saved under Undo first, so this reverts cleanly — prove it with a before/after FPS capture.",
                 "cpl_oneclick",
             ),
         }));
@@ -489,7 +489,7 @@ impl Tweak for GpuPref {
 }
 
 /// Set one program's GPU preference (a normal engine change: original
-/// snapshotted under `win.gpu-pref.<hash>`, restorable from Restore Points).
+/// snapshotted under `win.gpu-pref.<hash>`, restorable under Undo).
 pub fn set_gpu_pref(p: &Platform, path: &str, pref: &str) -> gridlock_core::protocol::Response {
     use gridlock_core::protocol::Response;
     let path = path.trim().to_string();
@@ -523,7 +523,7 @@ pub fn set_gpu_pref(p: &Platform, path: &str, pref: &str) -> gridlock_core::prot
     };
     match t.apply(p.io(), &p.user_store()) {
         Ok(r) if r.already_applied => Response::ok(format!("{file} already uses {label}"), serde_json::Value::Null),
-        Ok(_) => Response::ok(format!("GPU preference for {file}: {label} — reversible from Restore Points"), serde_json::Value::Null),
+        Ok(_) => Response::ok(format!("GPU preference for {file}: {label} — you can put it back under Undo"), serde_json::Value::Null),
         Err(e) => Response::err(e.to_string()),
     }
 }

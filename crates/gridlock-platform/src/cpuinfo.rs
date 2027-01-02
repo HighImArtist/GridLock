@@ -1,4 +1,4 @@
-//! Read-only CPU / AMD status for the Overclock Suite and AMD Optimizer, as
+//! Read-only CPU / AMD status for the Clocks and fans and AMD, as
 //! `{ok, rows: [{name, detail, state, severity}]}`.
 //!
 //! * Windows: clock cap from `CallNtPowerInformation` (legacy `power.rs`);
@@ -150,7 +150,7 @@ pub fn throttle(p: &Platform) -> Value {
     json!({ "ok": true, "rows": rows })
 }
 
-/// Linux AMD Optimizer, Processor tab.
+/// Linux AMD, Processor tab.
 #[cfg(target_os = "linux")]
 pub fn amd_cpu(p: &Platform) -> Value {
     let root = p.root();
@@ -208,7 +208,7 @@ pub fn amd_cpu(p: &Platform) -> Value {
     json!({ "ok": true, "rows": rows })
 }
 
-/// Linux AMD Optimizer, Graphics tab.
+/// Linux AMD, Graphics tab.
 #[cfg(target_os = "linux")]
 pub fn amd_gpu(p: &Platform) -> Value {
     let root = p.root();
@@ -240,7 +240,7 @@ pub fn amd_gpu(p: &Platform) -> Value {
     json!({ "ok": true, "rows": rows })
 }
 
-/// Linux AMD Optimizer, Checks tab.
+/// Linux AMD, Checks tab.
 #[cfg(target_os = "linux")]
 pub fn amd_checks(p: &Platform) -> Value {
     let root = p.root();

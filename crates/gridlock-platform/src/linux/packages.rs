@@ -1,4 +1,4 @@
-//! Read-only package queries for the DeBloater: what is installed (apt,
+//! Read-only package queries for the Apps: what is installed (apt,
 //! snap, Flatpak) and whether an apt removal would take anything else with it.
 
 use crate::debloat::Kind;

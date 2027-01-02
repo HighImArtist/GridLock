@@ -7,9 +7,7 @@ impl GridLockApp {
         let mut items = self.palette_items(query);
         let Some((query, sel)) = &mut self.palette else { return };
         let mut chosen: Option<usize> = None;
-        // `.palette`: 620 wide, radius 10, a 46px search line, 36px items with
-        // an icon and a meta column, a hint footer.
-        let frame = Frame::new().fill(BG3).stroke(Stroke::new(1.0, BORDER2)).corner_radius(CornerRadius::same(R_XL)).shadow(egui::Shadow {
+        let frame = Frame::new().fill(BG3).corner_radius(CornerRadius::same(R_XL)).shadow(egui::Shadow {
             offset: [0, 12],
             blur: 32,
             spread: 0,
@@ -18,14 +16,14 @@ impl GridLockApp {
         let resp = egui::Modal::new(egui::Id::unique("palette")).frame(frame).show(ctx, |ui| {
             ui.set_width(620.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            Frame::new().inner_margin(Margin::symmetric(14, 0)).show(ui, |ui| {
-                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 46.0), Layout::left_to_right(Align::Center), |ui| {
+            Frame::new().inner_margin(Margin::symmetric(20, 0)).show(ui, |ui| {
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 64.0), Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    icon(ui, crate::icons::SEARCH, 16.0, TEXT3);
+                    icon(ui, crate::icons::SEARCH, 20.0, accent());
                     let te = ui.add(
                         egui::TextEdit::singleline(query)
-                            .hint_text(RichText::new("Go to a panel or find a tweak…").color(TEXT4))
-                            .font(regular(14.0))
+                            .hint_text(RichText::new("What do you want to do?").color(TEXT4))
+                            .font(medium(18.0))
                             .frame(egui::Frame::NONE)
                             .desired_width(f32::INFINITY),
                     );
@@ -47,38 +45,50 @@ impl GridLockApp {
             palette_hints(ui);
         });
         if let Some(i) = chosen {
-            let (_, _, a) = items.swap_remove(i);
-            self.choose(a, acts);
+            self.choose(items.swap_remove(i).action, acts);
             self.palette = None;
         } else if resp.should_close() || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.palette = None;
         }
     }
 
-    /// Panels and tweaks whose name or keywords match what was typed.
-    fn palette_items(&self, query: &str) -> Vec<(String, String, Action)> {
-        let mut items: Vec<(String, String, Action)> = Vec::new();
-        for (_, list) in NAV {
-            for it in list.iter() {
-                let visible = match (it.panel, &self.scan) {
-                    (Panel::Nvidia, Some(s)) => s.has_nvidia(),
-                    (Panel::Amd, Some(s)) => s.has_amd(),
-                    _ => true,
-                };
-                if visible {
-                    items.push((it.title.to_string(), format!("panel {}", it.keywords), Action::Nav(it.panel)));
-                }
+    /// Tools and settings with the typed words in them, the ones with the words in their name first.
+    fn palette_items(&self, query: &str) -> Vec<Found> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let hit = |text: &str| {
+            let text = text.to_lowercase();
+            words.iter().all(|w| text.contains(w.as_str()))
+        };
+        let (mut named, mut other) = (Vec::new(), Vec::new());
+        let mut add = |found: Found, more: &str| {
+            if hit(&found.name) {
+                named.push(found);
+            } else if hit(&[&found.name, &found.about, more].join(" ")) {
+                other.push(found);
+            }
+        };
+        for area in AREAS {
+            for t in area.tools.iter().filter(|t| self.visible(t.panel)) {
+                let found = Found { name: t.title.into(), about: t.about.into(), area, action: Action::Nav(t.panel) };
+                add(found, t.words);
             }
         }
-        if let Some(s) = &self.scan {
+        if let (Some(s), false) = (&self.scan, words.is_empty()) {
+            let area = |places: &[(String, String)]| area_of(panel_for(places.first().map_or("", |(p, _)| p)));
             for t in &s.tweaks {
-                items.push((t.name.clone(), "tweak".into(), Action::OpenPreview(t.id.clone())));
+                let about = crate::panels::first_sentence(&t.desc).to_string();
+                let found = Found { name: t.name.clone(), about, area: area(&t.places), action: Action::OpenPreview(t.id.clone()) };
+                add(found, &t.desc);
+            }
+            for l in &s.levers {
+                let panel = panel_for(l.places.first().map_or("", |(p, _)| p));
+                let about = crate::panels::first_sentence(&l.desc).to_string();
+                add(Found { name: l.name.clone(), about, area: area(&l.places), action: Action::Nav(panel) }, &l.desc);
             }
         }
-        let q = query.to_lowercase();
-        items.retain(|(n, k, _)| q.is_empty() || n.to_lowercase().contains(&q) || k.contains(&q));
-        items.truncate(12);
-        items
+        named.append(&mut other);
+        named.truncate(9);
+        named
     }
 
     /// A tweak result jumps to its panel before opening it.
@@ -100,29 +110,42 @@ impl GridLockApp {
     }
 }
 
-fn palette_rows(ui: &mut Ui, items: &[(String, String, Action)], sel: usize, chosen: &mut Option<usize>) {
-    Frame::new().inner_margin(Margin::same(6)).show(ui, |ui| {
+/// One result of the search.
+struct Found {
+    name: String,
+    about: String,
+    area: &'static Area,
+    action: Action,
+}
+
+fn palette_rows(ui: &mut Ui, items: &[Found], sel: usize, chosen: &mut Option<usize>) {
+    Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         if items.is_empty() {
-            ui.add_space(22.0);
-            ui.vertical_centered(|ui| ui.label(RichText::new("Nothing matches.").size(12.0).color(TEXT3)));
-            ui.add_space(22.0);
+            ui.add_space(26.0);
+            ui.vertical_centered(|ui| ui.label(RichText::new("Nothing here has that in its name.").size(14.0).color(TEXT3)));
+            ui.add_space(26.0);
         }
-        for (i, (n, kind, a)) in items.iter().enumerate() {
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), Sense::click());
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, n));
+        for (i, f) in items.iter().enumerate() {
+            let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.0), Sense::click());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &f.name));
             if i == sel || r.hovered() {
-                ui.painter().rect_filled(rect, CornerRadius::same(R), BG5);
+                ui.painter().rect_filled(rect, CornerRadius::same(R), BG4);
             }
-            let glyph = match a {
-                Action::Nav(p) => panel_icon(*p),
-                _ => crate::icons::TOGGLE_RIGHT,
+            let colour = area_colour(f.area.colour);
+            let sign = Rect::from_center_size(rect.left_center() + egui::vec2(27.0, 0.0), egui::vec2(32.0, 32.0));
+            let tool = matches!(f.action, Action::Nav(_));
+            ui.painter().rect_filled(sign, CornerRadius::same(9), if tool { colour } else { mix(colour, 0.16, BG3) });
+            paint_icon(ui, sign.center(), f.area.icon, 17.0, if tool { ON_INK } else { colour });
+            let line = |y: f32, text: &str, font: egui::FontId, ink: Color32| {
+                let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, ink);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 76.0);
+                let g = ui.painter().layout_job(job);
+                ui.painter().galley(egui::pos2(rect.left() + 56.0, rect.top() + y), g, ink);
             };
-            paint_icon(ui, rect.left_center() + egui::vec2(16.0, 0.0), glyph, 16.0, TEXT3);
-            ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), Align2::LEFT_CENTER, n, regular(13.0), TEXT);
-            let meta = if kind.starts_with("panel") { "panel" } else { "tweak" };
-            ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), Align2::RIGHT_CENTER, meta, regular(11.0), TEXT3);
-            if r.clicked() {
+            line(7.0, &f.name, medium(14.5), TEXT);
+            line(27.0, &f.about, regular(12.5), TEXT3);
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *chosen = Some(i);
             }
         }
@@ -130,20 +153,7 @@ fn palette_rows(ui: &mut Ui, items: &[(String, String, Action)], sel: usize, cho
 }
 
 fn palette_hints(ui: &mut Ui) {
-    Frame::new().inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            use crate::icons::{ARROW_DOWN, ARROW_UP, CORNER_DOWN_LEFT};
-            for (keys, what) in [(&[ARROW_UP, ARROW_DOWN][..], "move"), (&[CORNER_DOWN_LEFT][..], "open"), (&[][..], "close")] {
-                if keys.is_empty() {
-                    ui.label(RichText::new("esc").font(mono(11.0)).color(TEXT3));
-                }
-                for k in keys {
-                    icon(ui, k, 12.0, TEXT3);
-                }
-                ui.label(RichText::new(what).size(11.0).color(TEXT3));
-                ui.add_space(10.0);
-            }
-        });
+    Frame::new().inner_margin(Margin::symmetric(20, 11)).show(ui, |ui| {
+        ui.label(RichText::new("Arrow keys to choose, Enter to open, Esc to close").size(12.5).color(TEXT3));
     });
 }

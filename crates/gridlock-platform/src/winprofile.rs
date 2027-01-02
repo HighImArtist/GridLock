@@ -1,4 +1,4 @@
-//! Windows settings bound to one game (its `.exe`), for the Game Profiles
+//! Windows settings bound to one game (its `.exe`), for the My games
 //! page. Both live in the current user's registry, with the program's full
 //! path as the value name, exactly where Windows' own dialogs write them:
 //!
@@ -91,7 +91,7 @@ impl Tweak for ExeFso {
 
 /// Turn fullscreen optimizations off (or back to default) for one program.
 /// A normal engine change: the original is kept under `win.fso.<hash>` and
-/// can be put back from Restore Points.
+/// can be put back under Undo.
 pub fn set_fso(p: &Platform, path: &str, off: bool) -> Response {
     let path = path.trim().to_string();
     if !valid_exe_path(&path) {
@@ -114,7 +114,7 @@ pub fn set_fso(p: &Platform, path: &str, off: bool) -> Response {
     match t.apply(p.io(), &p.user_store()) {
         Ok(r) if r.already_applied => Response::ok(format!("{file} already has fullscreen optimizations {what}"), serde_json::Value::Null),
         Ok(_) => {
-            Response::ok(format!("Fullscreen optimizations for {file}: {what}. Reversible from Restore Points"), serde_json::Value::Null)
+            Response::ok(format!("Fullscreen optimizations for {file}: {what}. You can put it back under Undo"), serde_json::Value::Null)
         }
         Err(e) => Response::err(e.to_string()),
     }
